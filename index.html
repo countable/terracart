@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-c2863b68';
+    window.__shellVersion = 'shell-9baf05b3';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -2114,27 +2114,29 @@
       const out = [];
       const playable = B.marks.find(k => k.name.startsWith('MAP PLAYABLE'));
       const span = (pre) => B.spans.filter(x => x.name.startsWith(pre));
+      // Later GPS fixes and scene restarts belong in the timeline, not boot
+      // totals. Clip overlapping spans at the first playable mark as well.
+      const bootSpan = (pre) => span(pre).filter(x => x.t < (playable?.t ?? Infinity))
+        .map(x => ({ ...x, ms: Math.min(x.ms, (playable?.t ?? Infinity) - x.t) }));
       const sum = (a) => a.reduce((t, x) => t + x.ms, 0);
       out.push('TIME TO A PLAYABLE MAP: ' + (playable ? ms(playable.t) : 'still loading'));
       // WHERE IT WENT, in five lines. The full timeline below answers "when";
       // this answers "what do I fix", which is the question that gets asked
       // first and is otherwise buried in thirty tile rows.
-      const centre = span('centre tile');
+      const centre = bootSpan('centre tile');
       out.push('',
         'WHERE IT WENT (to playable)',
-        '  you (story/prompt) ' + ms(sum(span('waiting for the player'))).padStart(7),
-        '  waiting for GPS   ' + ms(sum(span('boot gate'))).padStart(8),
-        '  app.js parse      ' + ms(sum(span('app.js'))).padStart(8),
-        '  phaser assets     ' + ms(sum(span('phaser preload'))).padStart(8),
-        '  scene create      ' + ms(sum(span('scene create'))).padStart(8),
+        '  you (story/prompt) ' + ms(sum(bootSpan('waiting for the player'))).padStart(7),
+        '  waiting for GPS   ' + ms(sum(bootSpan('boot gate'))).padStart(8),
+        '  app.js parse      ' + ms(sum(bootSpan('app.js'))).padStart(8),
+        '  phaser assets     ' + ms(sum(bootSpan('phaser preload'))).padStart(8),
+        '  scene create      ' + ms(sum(bootSpan('scene create'))).padStart(8),
         // The three costliest create phases (scene_create.js _phase).
-        '     of which: ' + (span('create · ').sort((a, b) => b.ms - a.ms).slice(0, 3)
+        '     of which: ' + (bootSpan('create · ').sort((a, b) => b.ms - a.ms).slice(0, 3)
           .map(x => x.name.slice(9) + ' ' + ms(x.ms)).join(', ') || 'not split'),
         '  centre tile       ' + ms(centre.length ? Math.max(...centre.map(x => x.ms)) : 0).padStart(8),
-        '     of which: fetch ' + ms(sum(span('tile').filter(x => x.name.endsWith('fetch')
-            && x.t < (playable ? playable.t : Infinity)))).padStart(7)
-          + '  rasterize ' + ms(sum(span('tile').filter(x => x.name.endsWith('rasterize')
-            && x.t < (playable ? playable.t : Infinity)))).padStart(7),
+        '     of which: fetch ' + ms(sum(bootSpan('tile').filter(x => x.name.endsWith('fetch')))).padStart(7)
+          + '  rasterize ' + ms(sum(bootSpan('tile').filter(x => x.name.endsWith('rasterize')))).padStart(7),
         '  (background) ring ' + ms(sum(span('neighbour ring'))).padStart(8));
       // A real waterfall: every bar starts where the thing started and is as
       // long as it took, all against one scale. Overlap is the point — it shows
@@ -3246,8 +3248,8 @@
   <script src="src/particles.js?v=139210f6"></script>
   <script src="src/trail.js?v=512e3f80"></script>
   <script src="src/streets.js?v=c44693b9"></script>
-  <script src="src/street_variants.js?v=fd35d11c"></script>
-  <script src="src/street_signs.js?v=69bbefe1"></script>
+  <script src="src/street_variants.js?v=4f4cab70"></script>
+  <script src="src/street_signs.js?v=6f6d3978"></script>
   <script src="src/scenic.js?v=76288367"></script>
   <script src="src/zones.js?v=3cd2e130"></script>
   <script src="src/zone_variant_data.js?v=74cfa606"></script>
@@ -3300,7 +3302,7 @@
   <script src="src/worldgen.js?v=530c3e69"></script>
   <script src="src/castle_styles.js?v=759cb38f"></script>
   <script src="src/ground_materials.js?v=dc83f28d"></script>
-  <script src="src/textures.js?v=76200e11"></script>
+  <script src="src/textures.js?v=7a01fe54"></script>
   <script src="src/floor_wall_materials.js?v=92ba21fe"></script>
   <script src="src/save.js?v=de1480c9"></script>
   <script src="src/dialog_item_art.js?v=b98d16c0"></script>
@@ -3361,7 +3363,7 @@
   <script src="src/lighting_gpu.js?v=ad54fc09"></script>
   <script src="src/lighting.js?v=1cd2714a"></script>
   <script src="src/safety.js?v=7972cffc"></script>
-  <script src="src/render.js?v=8486263e"></script>
+  <script src="src/render.js?v=c7dbcbfa"></script>
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/enemy_protocol.js?v=d431fb24"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
@@ -3369,7 +3371,7 @@
   <script src="src/weather.js?v=63c8b3d5"></script>
   <script src="src/road_surfaces.js?v=0e8913bf"></script>
   <script src="src/street_lights.js?v=15dfa1af"></script>
-  <script src="src/road_overlay.js?v=405db8c8"></script>
+  <script src="src/road_overlay.js?v=e880837b"></script>
   <script src="src/temple_art.js?v=8e47066c"></script>
   <script src="src/wall_materials.js?v=a9593757"></script>
   <script src="src/wall_surface_renderer.js?v=13ea907e"></script>
@@ -3419,7 +3421,7 @@
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_modules.js?v=e8e1834b"></script>
   <script src="src/compass_hud.js?v=53065f56"></script>
-  <script src="src/scene_create.js?v=df02c910"></script>
+  <script src="src/scene_create.js?v=37355087"></script>
   <script src="src/scene_elevators.js?v=38e0b3e9"></script>
   <script src="src/scene_arena.js?v=f444910f"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>

@@ -1375,9 +1375,17 @@
   // convention: left of (dx, dy) is (dy, -dx)). One pass over the vertices —
   // never Streets.pointAtM per sample, which walks from the start each time.
   function sampleLine(line, mToM, step, s0, cb) {
+    const steps = sampleLineSteps(line, mToM, step, s0, cb);
+    while (!steps.next().done) {}
+  }
+
+  // A long, densely sampled road must not monopolize a raster slice. Preserve
+  // callback order (including off-tile RNG draws and early termination).
+  function* sampleLineSteps(line, mToM, step, s0, cb) {
     if (!line || line.length < 2 || !(step > 0)) return;
-    let acc = 0, next = s0 > 0 ? s0 : 0;
+    let acc = 0, next = s0 > 0 ? s0 : 0, samples = 0;
     for (let i = 1; i < line.length; i++) {
+      if ((i & 127) === 0) yield 'street sampling vertices';
       const ax = line[i - 1].x * mToM, ay = line[i - 1].y * mToM;
       const dx = line[i].x * mToM - ax, dy = line[i].y * mToM - ay;
       const seg = Math.hypot(dx, dy);
@@ -1387,6 +1395,7 @@
         const u = next - acc;
         if (cb(next, ax + ux * u, ay + uy * u, uy, -ux) === false) return;
         next += step;
+        if ((++samples & 31) === 0) yield 'street sampling';
       }
       acc += seg;
     }
@@ -2664,7 +2673,9 @@
   // ordinary buildings; only a road with no suitable wreck raises a new one.
   // Existing buildings retain their ids and footprints, so saved restoration
   // and hive defeats can resolve against the same identity after a rebuild.
-  function dressHives(ctx, out) {
+  function dressHives(ctx, out) { return root.WorldGen.runSteps(dressHivesSteps(ctx, out)); }
+
+  function* dressHivesSteps(ctx, out) {
     const WG = root.WorldGen, S = root.Streets;
     const { index, N, tx, ty, grid } = ctx;
     if (!index) return;
@@ -2676,7 +2687,7 @@
       const key = `${rec.key}|${rec.variant}`;
       if (!groups.has(key)) groups.set(key, { policy, variant: rec.variant, seats: new Map() });
       const group = groups.get(key), spans = S.tileSpans(rec.line, scale, index.extent || 4096);
-      sampleLine(rec.line, scale, WG.CELL_M, WG.CELL_M / 2, (s, x, y, nx, ny) => {
+      yield* sampleLineSteps(rec.line, scale, WG.CELL_M, WG.CELL_M / 2, (s, x, y, nx, ny) => {
         if (!S.covers(spans, s)) return;
         for (const side of [1, -1]) for (let k = 1; k <= VERGE_MAX_CELLS; k++) {
           const c = vergeCellAt(rec, x, y, nx, ny, side, k, WG.CELL_M);
@@ -2720,8 +2731,8 @@
       }
     }
   }
-  // The same, as a generator — rasterizeTileSteps drives it (one yield per
-  // dressed line), so the dressing is paid inside the sliced tile build and
+  // RasterizeTileSteps drives the bounded line and sample batches, so
+  // dressing is paid inside the sliced tile build and
   // never in the unsliced spawn pass (CLAUDE.md, the worst-block rule).
   function* dressSteps(ctx) {
     const WG = root.WorldGen, S = root.Streets;
@@ -2735,7 +2746,7 @@
     // The dressing frame (WorldGen.dressFrame): the tile's cells in frame
     // metres and the occupancy this pass claims into.
     const { cellM: frameCellM, cx, cy, claim } = WG.dressFrame(ctx);
-    dressHives(ctx, res.objects);
+    yield* dressHivesSteps(ctx, res.objects);
     const owner = variantOwner(idx, N, VERGE_MAX_CELLS);
     // Each phase sets its source theme before searching. Relocation predicates
     // apply ownership and the three-cell edge limit while searching, so blocked
@@ -2778,7 +2789,7 @@
       return null;
     };
     // ONE WALK of a VERGE_ROWS row down a line piece (the table says how).
-    const dressVerge = (rec, spans, row) => {
+    const dressVerge = function* (rec, spans, row) {
       const v = rec.variant;
       let lengthM = null;
       const D = { WG, res, tx, ty, cx, cy, rec, v, N,
@@ -2800,7 +2811,7 @@
       };
       let placed = 0, n = 0;
       const crossSeats = new Set();
-      sampleLine(rec.line, gM, step, offset, (s, x, y, nx, ny) => {
+      yield* sampleLineSteps(rec.line, gM, step, offset, (s, x, y, nx, ny) => {
         const at = { s, n: n++, rng };
         if (at.n >= samples || row.max != null && placed >= row.max) return false;
         if (row.draw) row.draw(at);
@@ -2869,13 +2880,13 @@
     };
     const marks = new Uint8Array(N * N);
     let marked = false;
-    const mark = (rec, code) => {
+    const mark = function* (rec, code) {
       const r = rec.halfW + CELL_M;
       const spans = S.tileSpans(rec.line, gM, ext);
       // A cell's width along the way and ~¾ of one across it: dense enough
       // that no cell of the band + verge is skipped (a diagonal cell is
-      // √2·CELL_M wide), cheap enough for the unsliced spawn pass.
-      sampleLine(rec.line, gM, CELL_M * 0.7, 0, (s, x, y, nx, ny) => {
+      // √2·CELL_M wide); sample batches keep this dense walk interruptible.
+      yield* sampleLineSteps(rec.line, gM, CELL_M * 0.7, 0, (s, x, y, nx, ny) => {
         if (!S.covers(spans, s)) return;
         for (let o = -r; o <= r; o += CELL_M * 0.7) {
           const ix = cellOfM(x + nx * o), iy = cellOfM(y + ny * o);
@@ -2896,7 +2907,7 @@
       return out;
     };
 
-    if (root.StreetSigns) for (const sign of root.StreetSigns.candidates({ ...idx, mvtToM:gM }, CELL_M)) {
+    if (root.StreetSigns) for (const sign of (yield* root.StreetSigns.candidatesSteps({ ...idx, mvtToM:gM }, CELL_M))) {
       const rec=sign.rec;
       // The sign belongs to the junction, not to one road's corridor: either
       // road's verge will seat it. Gone to seed keeps its life-cycle row
@@ -2927,11 +2938,11 @@
       if (!v) continue;
       yield 'street dressing';
       const row = VARIANT_BY_ID[v];
-      mark(rec, row.code);
+      yield* mark(rec, row.code);
       const spans = S.tileSpans(rec.line, gM, ext);
       if (!spans.length) continue;
       if (v === 'golden' || v === 'golden_path')
-        for (const decoration of approvedDecorationRows(v)) dressVerge(rec, spans, decoration);
+        for (const decoration of approvedDecorationRows(v)) yield* dressVerge(rec, spans, decoration);
       if (v === 'goblin_gang') {
         if (!gangStreets.has(rec.key)) gangStreets.set(rec.key, []);
         for (const [a, b] of spans) gangStreets.get(rec.key).push({ rec, a, b });
@@ -2943,7 +2954,7 @@
       if (row.coinPlacement === 'centerline') {
         const seats = res.coinSeats.get(rec.key) || new Map();
         res.coinSeats.set(rec.key, seats);
-        sampleLine(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y) => {
+        yield* sampleLineSteps(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y) => {
           if (!S.covers(spans, s)) return;
           const ix = cellOfM(x), iy = cellOfM(y);
           if (!cellOk(ix, iy)) return;
@@ -2973,7 +2984,7 @@
         // spacing.
         const step = v === 'hedgerow' ? CELL_M * HEDGE_GATE_EVERY_CELLS : BURNED_GUARD_STEP_M;
         const start = v === 'hedgerow' ? step - CELL_M / 2 : step / 2;
-        if (!habitatSeats.has(sid)) sampleLine(rec.line, gM, step, start, (s, x, y, nx, ny) => {
+        if (!habitatSeats.has(sid)) yield* sampleLineSteps(rec.line, gM, step, start, (s, x, y, nx, ny) => {
           if (habitatSeats.has(sid)) return false;
           if (!S.covers(spans, s)) return;
           for (const side of v === 'overgrown' ? [-1] : [1, -1]) {
@@ -3012,7 +3023,7 @@
             && spawnCell(grid, N, N, ix, iy, petOpts, petCls)
             && (!root.BiomeProfiles || root.BiomeProfiles.faunaAllows(kind, grid[iy * N + ix]));
           const outer = [], inner = [], seen = new Set();
-          sampleLine(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
+          yield* sampleLineSteps(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
             if (!S.covers(spans, s)) return;
             for (const side of [1, -1]) for (const [k, list] of [[2, outer], [1, inner]]) {
               const c = vergeCell(rec, x, y, nx, ny, side, k);
@@ -3037,7 +3048,7 @@
         // for every player), seated one cell behind the bush row (verge
         // k = 2) on the fast-foe gate — the street_berry garrison's one
         // ambusher, which lurkSeat slips into the nearest bush.
-        sampleLine(rec.line, gM, BERRY_RUNT_STEP_M, BERRY_RUNT_STEP_M / 2, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, BERRY_RUNT_STEP_M, BERRY_RUNT_STEP_M / 2, (s, x, y, nx, ny) => {
           if (!S.covers(spans, s)) return;
           const post = Math.floor(s / BERRY_RUNT_STEP_M);
           if (hash01(`berry-runt|${rec.key}|${post}`) >= BERRY_RUNT_CHANCE) return;
@@ -3058,7 +3069,7 @@
         // same for every player), seated a cell behind the barrel row (verge
         // k = 2, the barrels stand at k = 1) on the fast-foe gate — the
         // street_trade garrison's thief and pair of runts.
-        sampleLine(rec.line, gM, TRADE_GRUNT_STEP_M, TRADE_GRUNT_STEP_M / 2, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, TRADE_GRUNT_STEP_M, TRADE_GRUNT_STEP_M / 2, (s, x, y, nx, ny) => {
           if (!S.covers(spans, s)) return;
           const post = Math.floor(s / TRADE_GRUNT_STEP_M);
           if (hash01(`trade-grunt|${rec.key}|${post}`) >= TRADE_GRUNT_CHANCE) return;
@@ -3077,7 +3088,7 @@
         // One species per stable section, independent of its source fragments.
         const kind = row.enemyKinds[Math.floor(hash01(`slime-species|${rec.key}`) * row.enemyKinds.length)];
         const length = S.lineLengthM(rec.line, gM);
-        sampleLine(rec.line, gM, row.enemyStepM, Math.min(row.enemyStepM / 2, length / 2), (s, x, y) => {
+        yield* sampleLineSteps(rec.line, gM, row.enemyStepM, Math.min(row.enemyStepM / 2, length / 2), (s, x, y) => {
           if (!S.covers(spans, s)) return;
           const c = foeSeat(cellOfM(x), cellOfM(y));
           if (!c) return;
@@ -3090,7 +3101,7 @@
       }
       if (v === 'spider_path') {
         const sid = `street_spider_path_${tx}_${ty}_${rec.key}`;
-        if (!habitatSeats.has(sid)) sampleLine(rec.line, gM, CELL_M * 4,
+        if (!habitatSeats.has(sid)) yield* sampleLineSteps(rec.line, gM, CELL_M * 4,
           Math.min(CELL_M * 2, S.lineLengthM(rec.line, gM) / 2), (s, x, y, nx, ny) => {
           if (habitatSeats.has(sid)) return false;
           if (!S.covers(spans, s)) return;
@@ -3114,7 +3125,7 @@
         // the road must not form a clear bypass through the encounter.
         // Cross-sections retain land, occupancy and Major-and-Medium road exclusions.
         const length = S.lineLengthM(rec.line, gM);
-        sampleLine(rec.line, gM, length + CELL_M, length / 2, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, length + CELL_M, length / 2, (s, x, y, nx, ny) => {
           if (!S.covers(spans, s)) return;
           for (const side of [1, -1]) {
             const { ix, iy } = vergeCell(rec, x, y, nx, ny, side, 1);
@@ -3142,14 +3153,14 @@
           }
         });
       } else if (VERGE_ROWS[v]) {
-        for (const row of VERGE_ROWS[v]) dressVerge(rec, spans, row);
+        for (const row of VERGE_ROWS[v]) yield* dressVerge(rec, spans, row);
         if (v === 'burned') {
           // ONE FIRE SLIME PER STRETCH (lairs.js 'burned' tier): the first
           // spawnable verge cell of each (street key, stretch square) this piece
           // walks through inside the tile. The squares are tile-aligned, so a
           // stretch belongs to one tile; `burnedSeen` keeps a street that is
           // several line pieces here to one guard per stretch. No draws.
-          sampleLine(rec.line, gM, BURNED_GUARD_STEP_M, BURNED_GUARD_STEP_M / 2, (s, x, y, nx, ny) => {
+          yield* sampleLineSteps(rec.line, gM, BURNED_GUARD_STEP_M, BURNED_GUARD_STEP_M / 2, (s, x, y, nx, ny) => {
             if (!S.covers(spans, s)) return;
             const st = stretchOf(tx * ext + x / gM, ty * ext + y / gM);
             const sk = `burned:${rec.key}|${st.sx},${st.sy}`;
@@ -3181,7 +3192,7 @@
         // Cutting or burning an approach uses the ordinary shrub picked ledger.
         if (!thornyShrines.has(rec.key) && streetShrineChosen(rec.key, v)) {
           const length = S.lineLengthM(rec.line, gM), radius = THORNY_SHRINE_RADIUS_CELLS;
-          sampleLine(rec.line, gM, length + CELL_M, length / 2, (s, x, y, nx, ny) => {
+          yield* sampleLineSteps(rec.line, gM, length + CELL_M, length / 2, (s, x, y, nx, ny) => {
             if (!S.covers(spans, s)) return;
             for (const side of [1, -1]) {
               const { ix, iy } = vergeCell(rec, x, y, nx, ny, side, radius + 1);
@@ -3204,7 +3215,7 @@
         }
         // Irregular thickets leave gaps within each cluster, ending at the first
         // obstruction. A ray never jumps a building, occupied seat or road.
-        sampleLine(rec.line, gM, CELL_M / 2, CELL_M / 4, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, CELL_M / 2, CELL_M / 4, (s, x, y, nx, ny) => {
           if (!S.covers(spans, s)) return;
           const depth = side => 2 + Math.floor(hash01(`thorny-depth|${rec.key}|${Math.floor(s / CELL_M)}|${side}`) * (THORNY_VERGE_MAX_CELLS - 1));
           crossSection(rec,x,y,nx,ny,depth,brambleSeats,(ix,iy)=>{
@@ -3215,7 +3226,7 @@
         // between the thickets and past them. Seated brambles are transparent
         // to these rays; the road band takes none.
         const strayRays = new Set(brambleSeats);
-        sampleLine(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
           if (!S.covers(spans, s)) return;
           crossSection(rec,x,y,nx,ny,()=>THORNY_SCATTER_CELLS,strayRays,(ix,iy)=>{
             if (spawnOpts.roadMask?.[iy * N + ix] || brambleSeats.has(iy * N + ix)) return;
@@ -3228,12 +3239,21 @@
         if (!pilgrimSeats.has(rec.key)) pilgrimSeats.set(rec.key, new Map());
         const seats = pilgrimSeats.get(rec.key), scale = N / ext;
         const reach = (rec.halfW || 0) / CELL_M + placementVergeCellsFor(v, VERGE_MAX_CELLS, rec.size);
+        let candidates = 0;
         for (let j = 1; j < rec.line.length; j++) {
           const a = rec.line[j - 1], b = rec.line[j];
           const ax = a.x * scale, ay = a.y * scale, bx = b.x * scale, by = b.y * scale;
           const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
           for (let iy = Math.max(0, Math.floor(Math.min(ay, by) - reach)); iy < Math.min(N, Math.ceil(Math.max(ay, by) + reach)); iy++) {
-            for (let ix = Math.max(0, Math.floor(Math.min(ax, bx) - reach)); ix < Math.min(N, Math.ceil(Math.max(ax, bx) + reach)); ix++) {
+            // Restrict the search to a strip around this row's segment portion.
+            // A diagonal's full bounding box otherwise scans quadratic empty
+            // area. The exact distance predicate and accepted order stay intact.
+            const t0 = dy ? Math.max(0, Math.min((iy + .5 - reach - ay) / dy, (iy + .5 + reach - ay) / dy)) : 0;
+            const t1 = dy ? Math.min(1, Math.max((iy + .5 - reach - ay) / dy, (iy + .5 + reach - ay) / dy)) : 1;
+            if (t0 > t1) continue;
+            const x0 = ax + t0 * dx, x1 = ax + t1 * dx;
+            for (let ix = Math.max(0, Math.floor(Math.min(x0, x1) - reach)); ix < Math.min(N, Math.ceil(Math.max(x0, x1) + reach)); ix++) {
+              if ((++candidates & 255) === 0) yield 'pilgrim corridor cells';
               const t = len2 ? Math.max(0, Math.min(1, ((ix + .5 - ax) * dx + (iy + .5 - ay) * dy) / len2)) : 0;
               if ((ix + .5 - ax - t * dx) ** 2 + (iy + .5 - ay - t * dy) ** 2 > reach ** 2 + 1e-10) continue;
               if (cellOk(ix, iy)) seats.set(iy * N + ix, { ix, iy });
@@ -3243,7 +3263,7 @@
       } else if (v === 'barricade') {
         let placed = 0;
         const barricadeSeats = new Set();
-        sampleLine(rec.line, gM, BARRICADE_STEP_M, BARRICADE_STEP_M / 2, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, BARRICADE_STEP_M, BARRICADE_STEP_M / 2, (s, x, y, nx, ny) => {
           if (placed >= BARRICADE_MAX) return false;
           if (!S.covers(spans, s)) return;
           crossSection(rec,x,y,nx,ny,()=>BARRICADE_VERGE_MAX_CELLS,barricadeSeats,(ix,iy)=>{
@@ -3256,7 +3276,7 @@
             placed++;
           });
         });
-        dressVerge(rec, spans, BARRICADE_STAKE_SCATTER);
+        yield* dressVerge(rec, spans, BARRICADE_STAKE_SCATTER);
         // ONE PER STREET PER TILE: the ends are pooled by street key and
         // seated after this loop (see `streetEnds` below) — a road in the Major-and-Medium road group cut
         // into many short pieces stood a barricade at every cut.
@@ -3265,7 +3285,7 @@
         for (const p of ownedEnds(rec)) arr.ends.push(p);
       }
       if (v !== 'golden' && v !== 'golden_path')
-        for (const decoration of approvedDecorationRows(v)) dressVerge(rec, spans, decoration);
+        for (const decoration of approvedDecorationRows(v)) yield* dressVerge(rec, spans, decoration);
       // Lanterns are supplied by the shared street-lamp pass.
     }
 
@@ -3287,7 +3307,7 @@
         });
         if (!part) continue;
         const { rec } = part;
-        sampleLine(rec.line, gM, S.lineLengthM(rec.line, gM) + CELL_M, part.a + offset, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, S.lineLengthM(rec.line, gM) + CELL_M, part.a + offset, (s, x, y, nx, ny) => {
           const side = group % 2 ? -1 : 1;
           // A compact two-row stack on the opposite verge.
           let barrels = 0;
@@ -3407,7 +3427,7 @@
         const length = S.lineLengthM(rec.line, gM);
         if (v === 'overgrown') {
           const layout = overgrownLayout(length);
-          sampleLine(rec.line, gM, length + CELL_M, layout.shrineM, (s, x, y, nx, ny) => {
+          yield* sampleLineSteps(rec.line, gM, length + CELL_M, layout.shrineM, (s, x, y, nx, ny) => {
             if (!S.covers(spans, s)) return;
             const end = vergeCell(rec, x, y, nx, ny, 1, 1);
             if (hoardOk(end.ix, end.iy)) c = end;
@@ -3416,7 +3436,7 @@
           continue;
         }
         const searchAll = !!VARIANT_BY_ID[v].ventKind;
-        sampleLine(rec.line, gM, searchAll ? CELL_M : length + CELL_M,
+        yield* sampleLineSteps(rec.line, gM, searchAll ? CELL_M : length + CELL_M,
           searchAll ? Math.min(CELL_M / 2, length / 2) : length / 2, (s, x, y, nx, ny) => {
           if (c) return false;
           if (!S.covers(spans, s)) return;
@@ -3449,7 +3469,7 @@
       const length = S.lineLengthM(rec.line, gM);
       const start = Math.min(length / 2,
         row.ventStepM * (.25 + .5 * hash01(`vent-start|${rec.key}`)));
-      sampleLine(rec.line, gM, row.ventStepM, start, (s, x, y, nx, ny) => {
+      yield* sampleLineSteps(rec.line, gM, row.ventStepM, start, (s, x, y, nx, ny) => {
         if (!S.covers(spans, s)) return;
         const side = hash01(`vent-side|${rec.key}|${Math.floor(s / row.ventStepM)}`) < .5 ? 1 : -1;
         for (const direction of [side, -side]) {
@@ -3477,7 +3497,7 @@
       if (!cacheTheme || concealedCaches.has(cacheKey)) continue;
       activeVariant = rec.variant;
       const spans = S.tileSpans(rec.line, gM, ext), candidates = new Map();
-      sampleLine(rec.line, gM, CELL_M / 2, CELL_M / 2, (s, x, y, nx, ny) => {
+      yield* sampleLineSteps(rec.line, gM, CELL_M / 2, CELL_M / 2, (s, x, y, nx, ny) => {
         if (!S.covers(spans, s)) return;
         for (const side of rec.variant === 'overgrown' ? [-1] : [-1, 1])
         for (let k = 1; k <= placementVergeCellsFor(rec.variant, VERGE_MAX_CELLS, rec.size); k++) {
@@ -3521,7 +3541,7 @@
         activeVariant = v;
         // Seeded gaps leave walkable choices; cell IDs deduplicate shared pieces.
         const webSeats = new Set(res.webs.map(w => w.id));
-        sampleLine(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
+        yield* sampleLineSteps(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
           if (!S.covers(spans, s)) return;
           const slot = Math.floor(s / CELL_M);
           const offset = (hash01(`web-offset|${rec.key}|${slot}`) - .5) * CELL_M;
@@ -3536,6 +3556,7 @@
         // spaced samples. The roll depends only on its world cell identity.
         const visited = new Set(), reach = (rec.halfW || 0) / CELL_M
           + placementVergeCellsFor(v, VERGE_MAX_CELLS, rec.size);
+        let candidates = 0;
         for (let j = 1; j < rec.line.length; j++) {
           const a = rec.line[j - 1], b = rec.line[j];
           const ax = a.x * toCell, ay = a.y * toCell, bx = b.x * toCell, by = b.y * toCell;
@@ -3544,6 +3565,7 @@
             for (let ix = Math.max(0, Math.floor(Math.min(ax, bx) - reach)); ix < Math.min(N, Math.ceil(Math.max(ax, bx) + reach)); ix++) {
               const i = iy * N + ix;
               if (visited.has(i)) continue;
+              if ((++candidates & 255) === 0) yield 'spider web corridor cells';
               const t = len2 ? Math.max(0, Math.min(1, ((ix + .5 - ax) * dx + (iy + .5 - ay) * dy) / len2)) : 0;
               if ((ix + .5 - ax - t * dx) ** 2 + (iy + .5 - ay - t * dy) ** 2 > reach ** 2 + 1e-10) continue;
               visited.add(i);
@@ -3743,7 +3765,7 @@
       yield 'house barrels';
       // `${side}|${house}` → that house's rays on that side, in line order.
       const fronts = new Map();
-      sampleLine(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
+      yield* sampleLineSteps(rec.line, gM, CELL_M, CELL_M / 2, (s, x, y, nx, ny) => {
         if (!S.covers(spans, s)) return;
         for (const side of [1, -1]) {
           const ray = [];
@@ -3811,7 +3833,7 @@
       const spans = lineParts(rec, gM).filter(p => !p.variant).map(p => [p.a, p.b]);
       if (!spans.length) continue;
       yield 'plain road herbs';
-      sampleLine(rec.line, gM, 21, 10.5, (s, x, y, nx, ny) => {
+      yield* sampleLineSteps(rec.line, gM, 21, 10.5, (s, x, y, nx, ny) => {
         if (!S.covers(spans, s)) return;
         for (const side of [1, -1]) {
           const c = verge(rec, x, y, nx, ny, side);
@@ -3942,7 +3964,7 @@
     THORNY_SHRINE_RADIUS_CELLS, THORNY_VERGE_MAX_CELLS, THORNY_CLUSTER_DENSITY, THORNY_SCATTER_CELLS, THORNY_SCATTER_DENSITY, SNARE_CHEST_TIER, DEAD_END_CRATE_TIER, DEAD_END_CRATES_PER_TILE, SNARE_TRAP_RADIUS_CELLS, SNARE_MIN_TRAPS, STREET_VARIANTS, VARIANT_BY_ID, EXTRA_ENCOUNTER_TIERS, BANDIT_STORY, HIGHWAY_STORY, roadStoryFor, roadStoryAt, streetStoryAt, streetNameAt, roadAtPoint, variantByCode, labelName,
     normName, streetKey, anonKey, parishOf, sizeOfTags, isVehicleTags, variantFor, rocksFor,
     boundSectionsSteps, PATH_SECTION_MIN_M, PATH_SECTION_TARGET_M, PATH_SECTION_MAX_M, PATH_FRAGMENT_MIN_M, buildPathSectionsSteps, applyPathScenicSteps, syncPathVariants, selectionWeights, applyAffinitiesSteps, nexusExitAffinitySteps, NEXUS_EXIT_AFFINITY_M, AFFINITY_SAMPLE_M, terrainFor, paintTerrainSteps,
-    homeIndexSteps, indexFor, nameVote, lineName, sampleLine, canonicalPaths, variantAt, lineParts, displayLines, buildIndexSteps, buildIndex, areaSteps, area, suppressNexusRoadThemesSteps,
+    homeIndexSteps, indexFor, nameVote, lineName, sampleLine, sampleLineSteps, canonicalPaths, variantAt, lineParts, displayLines, buildIndexSteps, buildIndex, areaSteps, area, suppressNexusRoadThemesSteps,
     markBanditStops, streetShrineChosen, dress, dressSteps, dressHives, lampSpacingFor, lampGlowFor, stoneColorFor, lineStyles, hotRoadAt, isSlowKind,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -987,6 +987,12 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   or their source art: it checks decoded pixel parity and the mixed
   image/canvas tool fallback. The runtime painters remain fallbacks; ordinary
   surface startup must not regenerate these underground atlases.
+  Surface startup reads the selected terrain strip once for ground colours;
+  road palettes share each base layout's pixels and luminance statistics.
+  `node test/terrain-startup.cjs` checks the readback budget, ground colours
+  and road palette pixel parity against the uncached path. Terrain sprites,
+  pier planks and street-label Text canvases allocate only when drawn; their
+  pools retain slots and hide unused tails after each cell rebuild.
   Authored building preparation shares each native mesh across roof palettes
   and recolors each distinct RGB only once per palette. Emblem atlases keep
   their original pixel art in a compact 128×32 texture with matching UVs.
@@ -1006,7 +1012,10 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   use a derived plate-only index with the same chunk bounds and ordering as
   the object query, and read pressed state on every visit.
   The load profile's frame histogram covers foreground time from page load,
-  including startup. Visibility and page-cache suspensions reset its baseline;
+  including startup. Boot summary durations stop at the first playable mark;
+  later GPS relocations and scene restarts remain in the full timeline, and
+  background ring totals cover the entire recording. Visibility and page-cache
+  suspensions reset its baseline;
   visible stalls remain recorded. An unattributed gap means no named span was
   open, not proof of renderer work. Still-frame timing compares body position,
   camera peek and heading after the update; it does not imply animations stop.

@@ -2880,3 +2880,40 @@ test('street variants: MD/LG reject stale assigned variants in every paving look
     assert.eq(styles[0].variant, null);
   }
 });
+
+test('street sampling: long lines yield without changing points, normals or early stop', () => {
+  const points = [], line = [{x:0,y:0},{x:64,y:0},{x:64,y:64}];
+  const steps = StreetVariants.sampleLineSteps(line, 1, 1, 0, (...p) => points.push(p));
+  let previous = 0, result;
+  do {
+    result = steps.next();
+    assert.lte(points.length - previous, 32, 'each resumable batch bounds callback work');
+    previous = points.length;
+  } while (!result.done);
+  assert.eq(points.length, 129);
+  for (let s = 0; s <= 128; s++) {
+    assert.eq(JSON.stringify(points[s]), JSON.stringify(s <= 64
+      ? [s,s,0,0,-1] : [s,64,s-64,1,0]), 'shared vertices keep the incoming normal');
+  }
+  const stopped = [];
+  WorldGen.runSteps(StreetVariants.sampleLineSteps(line, 1, 1, 0, s => {
+    stopped.push(s); return s < 39;
+  }));
+  assert.eq(stopped.length, 40, 'false stops after exactly the rejecting callback across batches');
+  const degenerate = Array.from({length:1024}, () => ({x:1,y:1}));
+  assert.gt([...StreetVariants.sampleLineSteps(degenerate, 1, 1, 0, () => {
+    throw new Error('zero-length segments have no samples');
+  })].length, 1, 'vertex-only scans also return control');
+});
+
+test('street dressing: diagonal pilgrim corridor yields inside one road', () => {
+  const N=256, index={extent:N,dressingLines:[{key:'long-pilgrim',variant:'pilgrim',size:'minor',
+    halfW:3.5,line:[{x:2,y:2},{x:254,y:254}]}]};
+  const steps=StreetVariants.dressSteps({index,N,tx:0,ty:0,tileEdgeM:N*7,
+    grid:new Uint8Array(N*N).fill(WorldGen.T.GRASS),
+    spawnOpts:{occupied:new Set(),spawnWhy:new Uint16Array(N*N)}});
+  const labels=[]; let r;
+  do { r=steps.next(); if(!r.done) labels.push(r.value); } while(!r.done);
+  assert.gt(labels.filter(x=>x==='street sampling').length, 5, 'dense marks are interruptible');
+  assert.gt(labels.filter(x=>x==='pilgrim corridor cells').length, 5, 'corridor seating is interruptible');
+});

@@ -1255,6 +1255,11 @@ spawn-rate roll.
 - Yield during tile-wide cell/object/polygon passes in `rasterizeTileSteps`,
   including helpers via `yield*`. Keep unsliced post-rasterize work linear.
   A profile's worst-block label identifies the block ending at that yield.
+  Street dressing yields within dense line samples and corridor scans, not
+  only between roads; sample order, off-tile RNG draws and early stops stay
+  identical. Pilgrim corridor scans bound each row to the segment's nearby
+  strip before applying the exact distance gate. Street signs reject distant
+  road bounds before comparing junction geometry and yield during searches.
   Surface spawn passes select shore and surface treasure from the generated
   grid in bounded chunks before Home/starter overlays. The seeded draw order
   stays shared; the live-ground cull removes records displaced by those

@@ -16,9 +16,26 @@ const StreetSigns = (() => {
   // OTHER street (its own next section does not count) — a dead end, or the
   // clip at a tile edge — gets no sign.
   function candidates(index, cellM = 7) {
+    const steps = candidatesSteps(index, cellM);
+    let result;
+    do { result = steps.next(); } while (!result.done);
+    return result.value;
+  }
+  function* candidatesSteps(index, cellM = 7) {
     const scale = index.mvtToM || 1;
     const rows = (index.dressingLines || index.lines || []).filter(r => r.variant && r.line?.length > 1);
-    const result = [], seen = new Set();
+    const result = [], seen = new Set(), bounds = new Map();
+    const reach = cellM * 2 / scale;
+    let work = 0;
+    for (const rec of rows) {
+      let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+      for (const p of rec.line) {
+        left=Math.min(left,p.x); right=Math.max(right,p.x);
+        top=Math.min(top,p.y); bottom=Math.max(bottom,p.y);
+        if ((++work & 255) === 0) yield 'street sign bounds';
+      }
+      bounds.set(rec,{left,right,top,bottom});
+    }
     for (const rec of rows) for (const end of [0, rec.line.length - 1]) {
       const p = rec.line[end];
       const key = `${rec.tags?.layer || 0}|${rec.tags?.brunnel || ''}|${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
@@ -28,9 +45,16 @@ const StreetSigns = (() => {
       const listed = new Map();
       let meeting = null;   // the nearest OTHER road at this end
       for (const other of rows) {
+        if ((++work & 255) === 0) yield 'street sign junctions';
+        // Reject distant roads before walking their geometry. Preserve row
+        // order and exact segment scoring for every possible junction.
+        const box = bounds.get(other);
+        if (p.x < box.left-reach || p.x > box.right+reach
+          || p.y < box.top-reach || p.y > box.bottom+reach) continue;
         if ((other.tags?.layer || 0) !== (rec.tags?.layer || 0) || (other.tags?.brunnel || '') !== (rec.tags?.brunnel || '')) continue;
         let closest = null, d2 = Infinity, tangent = null;
         for (let i = 1; i < other.line.length; i++) {
+          if ((++work & 255) === 0) yield 'street sign segments';
           const a = other.line[i-1], b = other.line[i], dx = b.x-a.x, dy = b.y-a.y;
           const len2 = dx*dx+dy*dy;
           if (!len2) continue;
@@ -241,6 +265,6 @@ const StreetSigns = (() => {
     }
     return out;
   }
-  return {direction,candidates,cornerSeats,ART,vector,rows,rowTop,faceTint,mesh};
+  return {direction,candidates,candidatesSteps,cornerSeats,ART,vector,rows,rowTop,faceTint,mesh};
 })();
 if (typeof window !== 'undefined') window.StreetSigns = StreetSigns;

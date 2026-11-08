@@ -126,3 +126,34 @@
     } finally { f.close(); }
   });
 })();
+
+test('terrain pools: sparse labels and planks allocate on demand and reuse slots', () => {
+  let images = 0, texts = 0;
+  const linked = [];
+  const makeSprite = () => {
+    const sprite = {};
+    for (const method of ['setOrigin','setDisplaySize','setVisible','setAlpha','setDepth'])
+      sprite[method] = () => sprite;
+    return sprite;
+  };
+  const scene = {
+    noisePool: [], cobblePool: [], letterPool: [],
+    noiseContainer: { add: s => linked.push(s) },
+    cobbleContainer: { add: s => linked.push(s) },
+    letterContainer: { add: s => linked.push(s) },
+    add: {
+      image() { images++; return makeSprite(); },
+      text() { texts++; return makeSprite(); },
+    },
+  };
+  for (const helper of [Render.terrainSpriteAt, Render.pierSpriteAt, Render.roadLabelAt]) {
+    const first = helper(scene, 0);
+    first._inkKey = 'cached-style';
+    assert.eq(helper(scene, 0), first, 'a crossing reuses the existing slot');
+    assert.eq(helper(scene, 0)._inkKey, 'cached-style', 'cached style survives reuse');
+    assert.truthy(helper(scene, 1) !== first, 'another visible item gets its own slot');
+  }
+  assert.eq(images, 4, 'only visible terrain/plank slots allocate images');
+  assert.eq(texts, 2, 'only label anchors allocate Text canvases');
+  assert.eq(linked.length, 6, 'each slot is linked to its layer once');
+});

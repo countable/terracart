@@ -920,6 +920,29 @@ Render.terrainSpriteAt = function(scene, index) {
   return scene.noisePool[index];
 };
 
+// Sparse decoration pools grow only for actual visible anchors/planks. Slots
+// are reused across cell crossings, including each Text's cached ink style.
+Render.roadLabelAt = function(scene, index) {
+  if (!scene.letterPool[index]) {
+    const label = scene.add.text(0, 0, '', {
+      ...phaserFontUI('bold 10px'), color: UI_SHADOW,
+      stroke: '#d8cdb4', strokeThickness: 3,
+    }).setOrigin(0.5, 0.5).setAlpha(0.88).setDepth(0).setVisible(false);
+    scene.letterContainer.add(label);
+    scene.letterPool.push(label);
+  }
+  return scene.letterPool[index];
+};
+Render.pierSpriteAt = function(scene, index) {
+  if (!scene.cobblePool[index]) {
+    const sprite = scene.add.image(0, 0, 'selected_pier_deck').setOrigin(0.5, 0.5)
+      .setDisplaySize(CELL_PX, CELL_PX).setVisible(false);
+    scene.cobbleContainer.add(sprite);
+    scene.cobblePool.push(sprite);
+  }
+  return scene.cobblePool[index];
+};
+
 // Is the POLYGONAL building mode on? When it is, building cells paint as the
 // GROUND around them here and every piece of tiled building art below is
 // skipped — the footprints are drawn from their source rings by
@@ -3078,7 +3101,6 @@ Render.drawCells = function drawCells(scene) {
       // Road-name label — one compact whole-word text per anchor cell (worldgen
       // drops an anchor every ~12 road cells), laid along the road direction.
       {
-        const lt = scene.letterPool[letterIdx++];
         // Anchors exist only on road and path tiers, so this gate also keeps
         // lookups cheap.
         if (!isTilled && (isRoadType(type) || type === T_PATH)) {
@@ -3087,6 +3109,7 @@ Render.drawCells = function drawCells(scene) {
           const entry = WorldGen.tileCache.get(WorldGen.tileKey(_ringTX[_si], _ringTY[_si]));
           const info = entry && entry.roadLabels && entry.roadLabels[`${ix2}_${iy2}`];
           if (info) {
+            const lt = Render.roadLabelAt(scene, letterIdx++);
             // Anchored at the cell centre; the word overhangs neighbouring
             // cells along its rotation, which is fine — map labels do too.
             // worldgen pre-normalizes angle into (-90°, 90°] so the text is
@@ -3110,22 +3133,18 @@ Render.drawCells = function drawCells(scene) {
               bounds.top < b.bottom + gap && bounds.bottom + gap > b.top);
             if (overlaps) lt.setVisible(false);
             else roadLabelBounds.push(bounds);
-          } else {
-            lt.setVisible(false);
           }
-        } else {
-          lt.setVisible(false);
         }
       }
 
       // The PIER plank — the only sprite left on the cobblePool (a street's paving
       // is the road band's own texture, road_overlay.js).
       {
-        const cs = scene.cobblePool[cobbleIdx++];
         // Cell size, no resize: the plank art tiles edge-to-edge across
         // adjacent pier cells (vertical OR horizontal runs) and any resize
         // opens a seam. Fully opaque — it's a solid walkway.
         if (type === PIER && !isTilled) {
+          const cs = Render.pierSpriteAt(scene, cobbleIdx++);
           // Swapped only when it differs, like the ground sprite above.
           if (cs.texture.key !== 'selected_pier_deck') {
             cs.setTexture('selected_pier_deck');
@@ -3135,14 +3154,14 @@ Render.drawCells = function drawCells(scene) {
             .setTint(0xffffff)
             .setAlpha(1)
             .setVisible(true);
-        } else {
-          cs.setVisible(false);
         }
       }
 
     }
   }
   for (let i = noiseIdx; i < scene.noisePool.length; i++) scene.noisePool[i].setVisible(false);
+  for (let i = letterIdx; i < scene.letterPool.length; i++) scene.letterPool[i].setVisible(false);
+  for (let i = cobbleIdx; i < scene.cobblePool.length; i++) scene.cobblePool[i].setVisible(false);
   scene.terrainCache?.flush();
   // Mining and arriving tiles change the exposed-face mask, including seams.
   // Geometry stays retained while the compass or fractional camera position moves.

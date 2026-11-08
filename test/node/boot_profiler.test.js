@@ -37,6 +37,29 @@ function frameProfiler() {
   };
 }
 
+test('boot profiler: boot summary excludes relocation and clips overlapping work', () => {
+  const start = INDEX_HTML_SRC.indexOf('      const ms = (v) =>', INDEX_HTML_SRC.indexOf("document.getElementById('debug-load-profile')"));
+  const end = INDEX_HTML_SRC.indexOf('      // A real waterfall', start);
+  const summary = new Function('B', INDEX_HTML_SRC.slice(start, end) + '\nreturn out.join("\\n");');
+  const B = { marks: [{ name: 'MAP PLAYABLE — boot overlay hidden', t: 6110 }], spans: [
+    { name: 'centre tile (blocks the boot)', t: 4530, ms: 1580 },
+    { name: 'centre tile (blocks the boot)', t: 6810, ms: 9200 },
+    { name: 'tile 14/1/1 rasterize', t: 6000, ms: 2000 },
+    { name: 'tile 14/2/2 rasterize', t: 7000, ms: 7000 },
+    { name: 'scene create', t: 2970, ms: 1560 },
+    { name: 'scene create', t: 8000, ms: 2500 },
+    { name: 'neighbour ring (in the background)', t: 6110, ms: 10740 },
+  ] };
+  const result = summary(B);
+  assert.truthy(/centre tile\s+1\.58s/.test(result), 'later GPS relocation does not replace boot time');
+  assert.truthy(/rasterize\s+110ms/.test(result), 'only the overlap before playable is counted');
+  assert.truthy(/scene create\s+1\.56s/.test(result), 'scene restarts are not boot work');
+  assert.truthy(/ring\s+10\.74s/.test(result), 'background totals remain available');
+  assert.eq(B.spans[2].ms, 2000, 'timeline retains full spans');
+  B.marks = [];
+  assert.truthy(summary(B).includes('still loading'));
+});
+
 test('boot profiler: browser suspension is excluded without hiding foreground stalls', () => {
   const d = frameProfiler();
   d.frame(16); d.frame(16);

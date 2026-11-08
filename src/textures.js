@@ -1244,14 +1244,19 @@ function setSelectedTerrainSource(source) {
   selectedTerrainSource = source;
   selectedGroundColours.clear();
   if (!source || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 16;
+  const frames = new Set([...Object.values(SELECTED_TERRAIN).flat(), ...Object.values(SELECTED_MATERIAL_FRAMES)]);
+  const canvas = document.createElement('canvas');
+  canvas.width = (Math.max(...frames) + 1) * 16; canvas.height = 16;
   const ctx = canvas.getContext('2d');
   if (!ctx?.getImageData) return;
-  // Read each native material only once at setup, never during cell rebuilds.
-  for (const frame of new Set([...Object.values(SELECTED_TERRAIN).flat(), ...Object.values(SELECTED_MATERIAL_FRAMES)])) {
-    ctx.clearRect(0,0,16,16); ctx.drawImage(source,frame*16,0,16,16,0,0,16,16);
-    const pixels=ctx.getImageData(0,0,16,16).data, counts=new Map(); let best=0, ink=0;
-    for(let i=0;i<pixels.length;i+=4) {
+  // One readback of the native strip avoids synchronizing the GPU for every
+  // 16px material. Keep each frame's row-major order for tied colour counts.
+  ctx.drawImage(source, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, 16).data;
+  for (const frame of frames) {
+    const counts=new Map(); let best=0, ink=0;
+    for(let y=0;y<16;y++) for(let x=0;x<16;x++) {
+      const i=(y*canvas.width+frame*16+x)*4;
       if(pixels[i+3]!==255) continue;
       const c=(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2], n=(counts.get(c)||0)+1;
       counts.set(c,n); if(n>best){best=n;ink=c;}

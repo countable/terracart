@@ -68,16 +68,19 @@
 (() => {
   test('selected terrain: grass seam colour follows opaque native ground without per-cell readback', () => {
     let reads = 0;
-    const data = new Uint8ClampedArray([
-      99,199,77,255, 99,199,77,255, 135,207,94,255, 0,0,0,0,
-    ]);
-    const ctx = { clearRect() {}, drawImage() {}, getImageData() { reads++; return { data }; } };
+    const ctx = { clearRect() {}, drawImage() {}, getImageData(x,y,width,height) {
+      reads++;
+      const data = new Uint8ClampedArray(width * height * 4);
+      for(let i=0;i<data.length;i+=4) data.set(i % 16 === 12 ? [0,0,0,0]
+        : i % 16 === 8 ? [135,207,94,255] : [99,199,77,255], i);
+      return { data };
+    } };
     const doc = { createElement: () => ({ getContext: () => ctx }) };
     const art = new Function('document', 'lerp', TEXTURES_SRC +
       '\nreturn { setSelectedTerrainSource, selectedGrassBaseColor };')(doc, (a,b,t) => a + (b-a)*t);
     art.setSelectedTerrainSource({ width:112, height:16 });
     const bakedReads = reads;
-    assert.truthy(bakedReads > 2, 'cache all selected material inks at atlas setup');
+    assert.eq(bakedReads, 1, 'one atlas read caches all selected material inks');
     for (let i=0; i<100; i++) assert.eq(art.selectedGrassBaseColor(0, 0x7b8d4e), 0x63c74d);
     assert.eq(reads, bakedReads, 'looking up fills and borders never reads pixels');
     assert.eq(art.selectedGrassBaseColor(12, 0x123456), 0x123456, 'castle shading remains independent');

@@ -219,3 +219,20 @@ test('street lamps: approved silhouettes retain restoration and suppression rule
   }
 });
 })();
+
+test('street signs: distant geometry is rejected before vertex scans and junction work yields', () => {
+  const near=[
+    {key:'east',variant:'hedgerow',halfW:3.5,line:[{x:0,y:0},{x:100,y:0}]},
+    {key:'north',variant:'pilgrim',halfW:3.5,line:[{x:0,y:0},{x:0,y:-100}]},
+  ];
+  const expected=StreetSigns.candidates({mvtToM:1,lines:near});
+  let reads=0;
+  const far=Array.from({length:80},(_,i)=>({key:'far-'+i,variant:'pilgrim',halfW:3.5,
+    line:Array.from({length:32},(_,j)=>({get x(){reads++;return 1000+i*1000+j;},y:1000}))}));
+  const steps=StreetSigns.candidatesSteps({mvtToM:1,lines:[...near,...far]});
+  let r, batches=0;
+  do {r=steps.next();if(!r.done)batches++;} while(!r.done);
+  assert.eq(JSON.stringify(r.value),JSON.stringify(expected),'distant dead ends cannot change local signs');
+  assert.lt(reads,80000,'far roads pay one bounds scan, not one full vertex scan per endpoint');
+  assert.gt(batches,20,'large junction searches return control throughout the scan');
+});

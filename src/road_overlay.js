@@ -769,16 +769,29 @@
       lip: css(toward(stone, dark ? 0 : 255, LABEL_LIP_LIFT)),
     });
   }
+  // Many themes share the same sparse stone layout. Read its pixels and
+  // measure contrast once, rather than flushing a canvas for every palette.
+  const roadPixelSources = new WeakMap();
+  function roadPixelSource(canvas) {
+    let source = roadPixelSources.get(canvas);
+    if (!source) {
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      source = {pixels, ...stoneLuminance(pixels.data)};
+      roadPixelSources.set(canvas, source);
+    }
+    return source;
+  }
   function recolorRoadTile(variant,restored) {
     const base=baseRoadTile(variant,restored);
     if(variant==='burned')return base;
     if (!base) return null;
     const c=document.createElement('canvas');c.width=base.width;c.height=base.height;
-    const g=c.getContext('2d');g.drawImage(base,0,0);
-    const pixels=g.getImageData(0,0,c.width,c.height),data=pixels.data;
-    const source=stoneLuminance(data);
+    const g=c.getContext('2d');
+    const source=roadPixelSource(base);
+    const pixels=g.createImageData(c.width,c.height),data=pixels.data;
+    data.set(source.pixels.data);
     const reference=baseRoadTile('promenade',restored);
-    const contrast=stoneLuminance(reference.getContext('2d').getImageData(0,0,reference.width,reference.height).data);
+    const contrast=roadPixelSource(reference);
     const target=themeColor(variant,restored);
     // A mixed theme picks each stone's colour off its sparse-layout slot
     // (the nearest stone centre, sparseRoadTile's 16-row staggered grid).

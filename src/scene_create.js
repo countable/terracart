@@ -654,59 +654,12 @@ class SceneCreate {
     this.fogImage = this.add.image(0, 0, 'fogwash').setOrigin(0, 0).setVisible(false);
     this.fogContainer.add(this.fogImage);
 
-    // Noise overlay pool — one image per visible cell, set to a hashed noise frame.
+    // Populate these pools on demand. Street anchors and pier cells are sparse;
+    // preallocating a Text canvas and two images for every cell delays startup.
     this.terrainCache = new Render.TerrainCache(this);
     this.noisePool = [];
-    for (let i = 0; i < (VIEW_CELLS + 2) * (VIEW_CELLS + 2); i++) {
-      const s = this.add.image(0, 0, 'ra_terrain_source', 15).setOrigin(0, 0)
-        .setDisplaySize(CELL_PX, CELL_PX).setVisible(false);
-      this.noiseContainer.add(s);
-      this.noisePool.push(s);
-    }
-
-    // Ground-decoration sprite pool. It carried the road/path cobbles as well
-    // as the pier planks until Sep 2026; a street's paving is the road band's
-    // own texture now (road_overlay.js), so the PIER plank is all that is left
-    // on it. The pool and its container keep the name — the layer order is
-    // pinned on it (tools/layer_audit.js).
     this.cobblePool = [];
-    for (let i = 0; i < (VIEW_CELLS + 2) * (VIEW_CELLS + 2); i++) {
-      const s = this.add.image(0, 0, 'pier', 0).setOrigin(0.5, 0.5)
-        .setDisplaySize(CELL_PX, CELL_PX).setVisible(false);
-      this.cobbleContainer.add(s);
-      this.cobblePool.push(s);
-    }
-
-    // Native Rogue lamp frames are already preloaded with the world art.
-    // They join the standing-object pass and need no per-colour canvas bake.
-
-    // Road-label pool: compact whole-word street names (one anchor every ~12
-    // road cells, rotated along the road by render.js). Each label is inked
-    // from the surface it is printed on (RoadOverlay.labelInk, applied by
-    // render.js): glyphs cut deeper than the stone, a halo in the stone's own
-    // tone, and a light lip below, so the word reads as engraved in the road.
-    // A road cell is only PART stone, though: the ground the road was painted
-    // over shows around the band, and the stone-toned halo carries the word
-    // over that ground too.
-    // Pool is sized one slot per visible cell because render walks cells — at
-    // most one anchor can occupy a cell, and most slots simply stay invisible.
-    // (letterContainer itself is created earlier, next to cobbleContainer, so it
-    // sits below the rampart back wall + objects.)
     this.letterPool = [];
-    for (let i = 0; i < (VIEW_CELLS + 2) * (VIEW_CELLS + 2); i++) {
-      // Street names share the native UI face used by other small labels.
-      // Alpha 0.88, not the old 0.72: at three-quarter alpha the dark ink
-      // washed toward its own pale halo and the street name read as a smudge
-      // rather than as lettering. Still short of full opacity so it stays
-      // map-printed rather than stamped on.
-      const t = this.add.text(0, 0, '', {
-        // Compact enough to share junctions with neighbouring road names.
-        ...phaserFontUI('bold 10px'), color: UI_SHADOW,
-        stroke: '#d8cdb4', strokeThickness: 3,
-      }).setOrigin(0.5, 0.5).setAlpha(0.88).setDepth(0).setVisible(false);
-      this.letterContainer.add(t);
-      this.letterPool.push(t);
-    }
 
     this.objectPool = [];
     // Turrets use their own pool within the shared world container.
