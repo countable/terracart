@@ -3,8 +3,8 @@
 //
 // Hard penalizes the receiving player's damage after armour. Enemy stats,
 // ordinary populations and lair eligibility remain shared with Easy so players
-// can fight the same creatures together; hard's extra landcover enemies are a
-// reserve the world seats for everyone and easy hides. Tutorial, economy and crop-pest rules
+// can fight the same creatures together; the extra landcover enemies are a
+// reserve the world seats for everyone (both modes now show all of it). Tutorial, economy and crop-pest rules
 // retain their per-save settings below.
 //
 // app.js pins save.mode at boot; an unset or pre-mode save defaults to Easy.
@@ -65,7 +65,9 @@
       // Landcover enemies (HabitatSpawns species density rows). The world seats
       // the largest mode's figure for everyone; a smaller mode hides the
       // reserve (HabitatSpawns.reserveVisible), never rerolls the base.
-      landEnemyCountMul: 1,
+      // Easy matches hard's figure (owner, Nov 2026), so it shows the whole
+      // reserve too; the table keeps the knob for a mode that wants fewer.
+      landEnemyCountMul: 1.5,
       // STREET GANGS (StreetVariants.STREET_GANGS — every themed street holds
       // one, the same for everyone): the equally likely numbers of its
       // members easy shows, from the gang's tail — half the streets none, a
@@ -76,7 +78,7 @@
       // bushes this mode shows a foe hiding in. The world seats the largest
       // mode's share for everyone; a smaller share shows the bushes whose
       // roll is under it (bushAmbushVisible) — a subset, never a reroll.
-      bushAmbushShare: 0.03,
+      bushAmbushShare: 0.05,   // owner, Nov 2026: raised from 3%
       crowCountMul: 0.5,        // visibility share of generated habitat Crows
                                  // as many wild crows on easy (a quieter sky,
                                  // fewer birds casing your field)

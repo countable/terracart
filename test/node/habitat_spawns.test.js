@@ -124,7 +124,7 @@
     assert.eq(signature(notCrow(generate(fixture(), [], 'easy', { has: () => true }))), signature(notCrow(baseline)),
       'personal amnesty is a visibility overlay rather than a population reroll (it hides crows, the crop raiders)');
   });
-  test('habitat populations: hard shows half again the landcover enemies from a shared reserve', () => {
+  test('habitat populations: both modes show half again the landcover enemies from a shared reserve', () => {
     const landEnemies = cs => cs.filter(c => c.id.startsWith('enemy_habitat_'));
     const easyEntry = fixture(), hardEntry = fixture();
     const easy = landEnemies(generate(easyEntry)), hard = landEnemies(generate(hardEntry, [], 'hard'));
@@ -132,9 +132,10 @@
     assert.lt(easyEntry.habitatPopulation.totals.reserve.requested, 25, 'reserve derives from cell rates');
     assert.eq(hardEntry.habitatPopulation.totals.reserve.placed, easyEntry.habitatPopulation.totals.reserve.placed,
       'both modes generate the same reserve');
-    assert.falsy(easy.some(c => c._landEnemyReserve), 'easy hides the reserve');
-    assert.eq(hard.length - easy.length, hardEntry.habitatPopulation.totals.reserve.placed, 'hard shows the same generated reserve');
-    assert.eq(signature(hard.filter(c => !c._landEnemyReserve)), signature(easy), 'the base population is untouched');
+    // Easy matches hard's landEnemyCountMul (owner, Nov 2026): both show the whole reserve.
+    for (const [mode, cs, entry] of [['easy', easy, easyEntry], ['hard', hard, hardEntry]])
+      assert.eq(cs.filter(c => c._landEnemyReserve).length, entry.habitatPopulation.totals.reserve.placed, `${mode} shows the generated reserve`);
+    assert.eq(signature(hard), signature(easy), 'both modes show the same population');
   });
   test('habitat populations: safety holes remove candidate cells without relocating or refilling quotas', () => {
     const plain = fixture(), holes = fixture();

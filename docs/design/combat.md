@@ -355,7 +355,7 @@ mechanics.
   hedge with any live foe on its cell wiggles on `LURK_BUSH_BEAT` (render.js
   `Render.foeCells`), the nest bush's wiggle on a quicker beat.
   BUSH AMBUSHERS: a share of the world's wild bushes hold one
-  (`Difficulty` `bushAmbushShare`: easy 3%, hard 15%; placement in
+  (`Difficulty` `bushAmbushShare`: easy 5%, hard 15%; placement in
   [generation](generation.md)). They are ordinary ambushers whose home is
   their bush, so `lurkSpot` picks it and they return to it.
   THE SNAKE'S HIDE: a row whose `ambush` is `{ hide: 'grass' }` lurks in a

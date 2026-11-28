@@ -80,7 +80,10 @@ test('enemy habitats: beach candidates become crabs; Excluded water cannot host 
     assert.includes(['giant_crab', 'jellyfish'], c.kind);
     assert.eq(c._surfaceSpawn.cx % 4 === 0, c.kind === 'jellyfish', 'jellyfish live in water; crabs live on sand');
   }
-  assert.falsy(run(false).some(c => /pirate|giant_crab|jellyfish/.test(c.kind)));
+  // Plain sand's own landcover row (Terrain:SAND) may still seat a crab;
+  // only the shore population needs the shore mask.
+  const shoreOnly = c => !(c._spawnSource === 'zone-density' && c._spawnOwner === 'Terrain:SAND');
+  assert.falsy(run(false).filter(shoreOnly).some(c => /pirate|giant_crab|jellyfish/.test(c.kind)));
   const sig = cs => cs.map(c => `${c.id}:${c.kind}:${c.x},${c.y}`).join('|');
   assert.eq(sig(run(true, [beach[0].id], sample.tx)), sig(beach.slice(1)), 'defeat removes one seat without rerolling survivors');
   assert.truthy(Combat.isEnemyKind('crab'), 'the tameable shore crab attacks while wild');

@@ -2,9 +2,11 @@
 (function (root) {
   'use strict';
   const rows = [];
-  // Per-visit odds (owner, Nov 2026: every rate doubled from .15/.35/.6). A
-  // rare encounter is never certain, so the former .6 rows stop at .9.
-  const add = (kind, owners, extra = {}) => rows.push(Object.freeze({ kind, owners, chance: .3, ...extra }));
+  // Per-visit odds (owner, Nov 2026: doubled from .15/.35/.6, then doubled
+  // again from .3/.7/.9). A rare encounter is never certain, so every row
+  // stops at CHANCE_CAP.
+  const CHANCE_CAP = .9;
+  const add = (kind, owners, extra = {}) => rows.push(Object.freeze({ kind, owners, ...extra, chance: Math.min(CHANCE_CAP, extra.chance ?? .6) }));
   add('thorn_ball', ['Roads and paths:berry'], { trigger: true });
   add('dire_toad', ['Roads and paths:causeway'], { water: true });
   add('sproutling', ['Roads and paths:overgrown']);
@@ -15,7 +17,7 @@
   add('fungusaur', ['Terrain:WETLAND', 'Nexus:mushroom_grove']);
   add('corrupticore', ['Terrain:RESIDENTIAL']);
   add('tidal_force', ['Nexus:mystic_reef'], { water: true });
-  add('leviathan', ['Nexus:pirate_cove'], { water: true, chance: .7 });
+  add('leviathan', ['Nexus:pirate_cove'], { water: true, chance: .9 });
   add('lichling', ['stones'], { chance: .9 });
   add('velox', ['Terrain:FOREST', 'Nexus:ancient_grove']);
   add('watcher', ['Roads and paths:promenade']);
@@ -26,13 +28,13 @@
   add('roc', ['Nexus:marine_meadow']);
   add('judge', ['tar']);
   for (const [kind, floors, chance, water] of [
-    ['giant_rat', [1], .9], ['locylady', [1], .7, true], ['beheld', [5]],
-    ['cockathrice', [4]], ['craggan', [6]], ['shadow_scorpion', [3], .7],
-    ['gargirl', [3]], ['infernal', [6]], ['stirgling', [4, 5], .7],
+    ['giant_rat', [1], .9], ['locylady', [1], .9, true], ['beheld', [5]],
+    ['cockathrice', [4]], ['craggan', [6]], ['shadow_scorpion', [3], .9],
+    ['gargirl', [3]], ['infernal', [6]], ['stirgling', [4, 5], .9],
     ['ifrit', [6]], ['darkling', [2]], ['spook', [1], .9], ['nocturnus', [2]],
     ['grey_mage', [5]], ['portacular', [2]], ['black_dragon', [7]],
     ['blue_dragon', [7]], ['white_dragon', [7]], ['yellow_dragon', [7]],
-  ]) add(kind, [], { floors, chance: chance ?? .3, water: !!water });
+  ]) add(kind, [], { floors, chance: chance ?? .6, water: !!water });
   const ROWS = Object.freeze(rows), BY_KIND = Object.fromEntries(rows.map(r => [r.kind, r]));
   const familyVariants = {
     tar: ['flint_field', 'broken_depot', 'seep', 'work_yard', 'black_ring'],

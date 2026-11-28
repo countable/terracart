@@ -1,15 +1,15 @@
 // BUSH AMBUSHERS (environment_populations.js BUSH_AMBUSHERS; owner, Nov 2026:
-// "15% of bushes should have ambushes", easy 3%, thieves and slimes by area).
+// "15% of bushes should have ambushes", easy 5%, thieves and slimes by area).
 (function () {
   const EP = EnvironmentalPopulations, easy = Difficulty.PROFILES.easy, hard = Difficulty.PROFILES.hard;
   const bushIds = n => Array.from({ length: n }, (_, i) => `wp_${i % 97}_${Math.floor(i / 97)}_${i % 13}_${i % 31}`);
 
-  test('bush ambush: the difficulty table owns the shares (easy 3%, hard 15%)', () => {
-    assert.eq(easy.bushAmbushShare, 0.03);
+  test('bush ambush: the difficulty table owns the shares (easy 5%, hard 15%)', () => {
+    assert.eq(easy.bushAmbushShare, 0.05);
     assert.eq(hard.bushAmbushShare, 0.15);
   });
 
-  test('bush ambush: about 15% of hard bushes hide a foe, 3% of easy, and easy is a subset of hard', () => {
+  test('bush ambush: about 15% of hard bushes hide a foe, 5% of easy, and easy is a subset of hard', () => {
     let seated = 0, onHard = 0, onEasy = 0;
     const ids = bushIds(20000);
     for (const id of ids) {
@@ -22,7 +22,7 @@
     }
     assert.eq(seated, onHard, 'the world seats exactly the largest mode\'s share');
     assert.inRange(onHard / ids.length, 0.14, 0.16, `hard share ${onHard / ids.length}`);
-    assert.inRange(onEasy / ids.length, 0.025, 0.035, `easy share ${onEasy / ids.length}`);
+    assert.inRange(onEasy / ids.length, 0.045, 0.055, `easy share ${onEasy / ids.length}`);
     assert.truthy(EP.bushAmbushVisible({ kind: 'slime' }, easy), 'no other foe is hidden by this lane');
   });
 

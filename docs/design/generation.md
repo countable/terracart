@@ -17,8 +17,9 @@ access or tile lifecycle mechanics.
 ## Habitat populations
 
 - `RareEncounters` owns the additional named rare monsters independently of
-  ambient density. Rare visits roll 30%, uncommon visits 70%, and species described
-  as present roll 90% (doubled from 15/35/60; no encounter is ever certain); each
+  ambient density. Rare visits roll 60% and the rows that were
+  uncommon or present roll 90% (doubled twice from 15/35/60, capped at 90%: no
+  encounter is ever certain); each
   species has at most one seat per area visit. Dragons
   each roll independently on L7. These are per-save visit encounters and are never
   broadcast as shared world IDs. Their roster rows have no generic surface/cave pool.
@@ -111,8 +112,9 @@ access or tile lifecycle mechanics.
   cells and remain separate feature requests, not credits against a quota.
   `entry.habitatPopulation` reports requested candidates, placements and spatial
   shortfalls. Zero eligible area produces zero requests, not a deferred allowance.
-- Hard-mode reserve candidates use the same species rates multiplied by the
-  maximum additional `landEnemyCountMul` share, placed after base candidates.
+- Reserve candidates use the same species rates multiplied by the maximum
+  additional `landEnemyCountMul` share, placed after base candidates. Easy and
+  hard both sit at 1.5× today, so both show the whole reserve.
   Finite street rows may mark specific members as mode reserves too. Every mode
   materializes the same shared bodies; `HabitatSpawns.reserveVisible` shows its
   share without rerolling identities. Counts are expected density, not an exact
