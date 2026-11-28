@@ -123,7 +123,8 @@
   // roadside lane, so a park or wasteland still refuses its blocked crops.
   const AMBIENT_FORAGE = Object.freeze({
     share: 0.12, salt: 0x616d6266, cropSalt: 0x63726f70, prefix: 'wa',
-    terrains: Object.freeze([T.GRASS, T.RESIDENTIAL, T.COMMERCIAL, T.INDUSTRIAL, T.PARK, T.SCHOOL,
+    // Not RESIDENTIAL: its small-road variants already populate it (owner, Nov 2026).
+    terrains: Object.freeze([T.GRASS, T.COMMERCIAL, T.INDUSTRIAL, T.PARK, T.SCHOOL,
       T.PITCH, T.PLAYGROUND, T.FOREST, T.GROVE, T.CHURCHYARD, T.WASTELAND]),
     crops: Object.freeze([['mushroom', 0.3], ['berry', 0.25], ['flowers', 0.2], ['flint', 0.15], ['marigold', 0.1]]),
   });
