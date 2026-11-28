@@ -275,9 +275,8 @@ class SceneCreate {
 
     _phase('authored buildings');
     // Bake terrain patterns and building textures once. The reviewed
-    // building models are only registered here; their materials are baked
-    // after the map is up (the warm-up below), or sooner for a building that
-    // is already in view (AuthoredBuildings.modelFor).
+    // building models are only registered here; each material is baked the
+    // first time a building asks for it (AuthoredBuildings.modelFor).
     AuthoredBuildings.prepare(this, { review: false, defer: true });
     _phase('biome textures');
     makeBiomeTextures(this, CELL_PX);
@@ -1476,11 +1475,10 @@ class SceneCreate {
         _endTiles?.();
         window.__boot?.mark('MAP PLAYABLE — boot overlay hidden');
         this._bootOverlayGone = true; window.__bootStatus?.(1);
-        // The reviewed building materials the first tile did not need, one
-        // model a tick, so a later tile's shop never bakes during a rebuild.
-        const warm = this.time?.addEvent?.({ delay: 150, loop: true, callback: () => {
-          if (!AuthoredBuildings.warm(this)) warm.remove(false);
-        } });
+        // No warm-up of the reviewed building materials: each model bakes on
+        // its first ask (AuthoredBuildings.modelFor). Baking every role and
+        // tier ahead held ~140 MB of skins a map mostly never shows, which an
+        // iPhone 12 cannot spare (rendering.md, performance notes).
         // No launch card here: the STAY SAFE message is the loading screen
         // itself (index.html #safety), already read and acknowledged.
         // The map is the player's now, so responsiveness beats throughput:
