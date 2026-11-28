@@ -362,8 +362,9 @@ spawn-rate roll.
   The plants take the ordinary wildplant cull and `BiomeProfiles.vergeAllows`
   (any soft ground the biome does not block) instead of the biome's flora list.
 - Ambient forage (`BiomeProfiles.AMBIENT_FORAGE`) seats a weighted forage
-  crop on a uniform share of ordinary landcover cells (grass, residential,
-  commercial, parks, schools, forest and similar), each rolled off its cell
+  crop on a uniform share of ordinary landcover cells (grass, commercial,
+  parks, schools, forest and similar; not residential, which its small-road
+  variants populate), each rolled off its cell
   hash in the final-grid pass. It is ordinary ambient scatter (`wa_` ids):
   the spawn gate keeps Excluded ground such as farmland, orchards and golf
   bare, and Nexus and Road Variant areas replace it. Survivors pass
