@@ -255,10 +255,16 @@
     assert.eq(plan('quarry-stronghold', rect(3, 3)).landmarks.length, 0);
     const cells = rect(30, 30), a = plan('quarry-strip-mine', cells), b = plan('quarry-strip-mine', cells.slice().reverse());
     assert.eq(JSON.stringify([...a.background]), JSON.stringify([...b.background]));
-    const candidates = [...a.background].filter(([i]) => {
-      const x = i % N, y = Math.floor(i / N); return (x + y) % 7 === 0 || (y % 7 === 2 && x - 4 > 23);
+    // Mushrooms fill the bare rings after the Sapphires are chosen, so they
+    // are not candidates.
+    const candidates = [...a.background].filter(([i, m]) => {
+      const x = i % N, y = Math.floor(i / N); return m !== 'mushroom' && ((x + y) % 7 === 0 || (y % 7 === 2 && x - 4 > 23));
     });
     assert.eq([...a.background.values()].filter(m => m === 'crystal').length, Math.round(candidates.length / 4));
+    // Owner, Nov 2026: about stripMineMushroomShare of the cut grows a mushroom.
+    const mushrooms = [...a.background.values()].filter(m => m === 'mushroom').length;
+    const share = ZoneVariantData.quarryLayouts.stripMineMushroomShare;
+    assert.inRange(mushrooms / cells.length, share * 0.25, share, 'mushrooms grow in the leftover cut');
   });
   test('quarry layout: clipped scatter survives changed component bounds and has no finite rewards', () => {
     const cells = rect(30, 30), extended = rect(45, 45);

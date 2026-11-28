@@ -1337,15 +1337,16 @@
   // written before this existed rebuild identically.
   function starterHomeWildplant(scene, rec) {
     const c = worldMetersToAbsCell(scene, rec.x, rec.y);
-    return WorldGen.makeWildplant(HomeArea.STARTER_MUSHROOM.crop, rec.x, rec.y, rec.id, {
-      ...HomeArea.STARTER_MUSHROOM,
+    const row = HomeArea.starterWildplant(rec.k) || HomeArea.STARTER_MUSHROOM;
+    return WorldGen.makeWildplant(row.crop, rec.x, rec.y, rec.id, {
+      ...row,
       _synthetic: true, _ix: c.cellIX, _iy: c.cellIY,
     });
   }
 
   // Which of a tile's two streams a frozen starter record belongs in.
   function starterHomeStream(scene, entry, rec) {
-    if (rec.k === 'mushroom') {
+    if (HomeArea.starterWildplant(rec.k)) {
       entry.wildplants = entry.wildplants || [];
       return { list: entry.wildplants, make: () => scene._starterHomeWildplant(rec) };
     }
@@ -1371,6 +1372,9 @@
   // the pocket stays tidy for the crate trail and the soil plot, apart from one
   // token tree and one token rock so the first thing to chop and mine is in
   // sight of Home; everything else seats in the ring just outside it.
+  // The starter-home record's version: bumped when the quota table gains a
+  // kind, so an older finished record tops itself up once (v2: berry, flint).
+  const STARTER_HOME_V = 2;
   function provisionStarterHome(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats) {
     const grid = entry.grid;
     if (!grid || typeof HomeArea === 'undefined' || typeof WorldGen === 'undefined') return;
@@ -1534,7 +1538,11 @@
       // tile that hasn't loaded — measured on a real spawn at cell iy=213 of a
       // 222-cell tile, which left the whole southern arc bare. Later passes see
       // more of the map. Bounded, so a genuinely hemmed-in spawn stops trying.
-      if (frozen.done || (frozen.tries || 0) >= 4) return;
+      // A record older than the current quota table (v < STARTER_HOME_V) earns
+      // one fresh top-up, so a save whose plan was finished before the berry
+      // bushes and the flint joined it still gets them.
+      const current = (frozen.v || 1) >= STARTER_HOME_V;
+      if ((frozen.done && current) || (current && (frozen.tries || 0) >= 4)) return;
     }
 
     // ── First pass: audit, then fill only the gaps ─────────────────────
@@ -1804,10 +1812,30 @@
     // Taking its cell before the queue runs keeps it a short walk out.
     // Its own bearing (due north) so it doesn't land in the same
     // neighbourhood as the token pair or read as part of the scenery.
+    // atan2 (what a cell's own bearing is measured with) returns -PI..PI, and
+    // seatAt's shortest-arc test assumes both sides are in that range.
+    const wrapPi = (b) => b - 2 * Math.PI * Math.floor((b + Math.PI) / (2 * Math.PI));
     let ladderWanted = 0;
     if (plan.need.ladder > 0) {
       ladderWanted = 1;
       seatOrWiden('ladder', ringCells, -Math.PI / 2);
+    }
+    // Berry bushes, then the flint, each in its own band (HomeArea.STARTER_BANDS):
+    // the bushes just past the pocket, the flint a little further out. Seated
+    // before the ring queue so they get the near cells, spread evenly round
+    // the compass from their own phase. Only a spawn whose band has no ground
+    // at all (a pier, a riverbank) widens them, like every other kind.
+    let bandWanted = 0;
+    for (const [kind, phase] of [['berry', Math.PI / 4], ['flint', -Math.PI * 3 / 4]]) {
+      const count = plan.need[kind] || 0;
+      if (!count) continue;
+      const [lo, hi] = HomeArea.STARTER_BANDS[kind];
+      const cells = bandCells(lo, hi);
+      for (let n = 0; n < count; n++) {
+        bandWanted++;
+        const bearing = wrapPi((2 * Math.PI * n) / count + phase);
+        if (!seatAt(kind, cells, bearing)) seatOrWiden(kind, ringCells, bearing);
+      }
     }
     // Round-robin the kinds into the queue so the seating ORDER is fair — every
     // kind gets a pick of the good cells each round, instead of the last pool
@@ -1824,9 +1852,6 @@
     // the per-kind phase keeps two kinds from marching in lockstep on the same
     // bearings the whole way round.
     const KIND_PHASE = { tree: 0, rock: Math.PI / 2, wreck: Math.PI, mushroom: Math.PI * 1.5 };
-    // atan2 (what a cell's own bearing is measured with) returns -PI..PI, and
-    // seatAt's shortest-arc test assumes both sides are in that range.
-    const wrapPi = (b) => b - 2 * Math.PI * Math.floor((b + Math.PI) / (2 * Math.PI));
     const pools = [['tree', plan.need.tree], ['rock', plan.need.rock],
                    ['wreck', plan.need.wreck], ['mushroom', plan.need.mushroom]];
     const queue = [];
@@ -1838,7 +1863,7 @@
       }
     }
     for (const q of queue) seatOrWiden(q.kind, ringCells, q.bearing);
-    const wanted = tokensWanted + ladderWanted + queue.length;
+    const wanted = tokensWanted + ladderWanted + bandWanted + queue.length;
 
     // Freeze BOTH halves — what was added and what was tamed. Without the
     // second, a rebuild regenerates the naturals at full tier and the home
@@ -1847,7 +1872,7 @@
     for (const rec of placed) { delete rec.cx; delete rec.cy; }
     const prev = scene.save.starterHome;
     scene.save.starterHome = {
-      v: 1,
+      v: STARTER_HOME_V,
       placed: (prev && prev.placed ? prev.placed : []).concat(placed),
       tamed: [...new Set((prev && prev.tamed ? prev.tamed : []).concat(tamed))],
       // Everything this pass set out to seat actually found a cell, so there

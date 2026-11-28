@@ -168,6 +168,15 @@ access or tile lifecycle mechanics.
   include tile-boundary cuts: this does not claim to stitch an entire OSM path
   across tiles. Variety's three snakes are likewise section-owned requests,
   separate from ambient density, and remain inside the winning corridor.
+  Each friendly path theme names its own animals as `pathFauna` length rows
+  on its `StreetVariants` row (one per `perPathM` of that theme's path cells
+  in the tile, capped at `max`): cats on Lantern Row, dogs at a Barricade,
+  crabs on the Promenade, deer and rabbits on a Greenway, rabbits on Berry
+  Trail, Grassy Lane and Rocky Path, deer on Old Growth Path, crows on the
+  Haunt and chickens on the Way of Variety. Slime, Spider, geyser and Golden
+  paths declare none. Rows walk in declared order, so an added species never
+  moves an earlier one's seats; the pass reads `T.PATH` cells only, so a
+  Small road wearing the same row gains nothing.
 - Bush ambushers (`EnvironmentalPopulations.BUSH_AMBUSHERS`, `bushes`) run
   last, after path fauna and before the per-player cull, so no earlier seat
   moves. Each wild bush (`BUSH_CROPS`, never a nest or golden bush) rolls once
@@ -342,6 +351,14 @@ spawn-rate roll.
   Existing grass IDs remain unchanged; a newly shared grass cell receives a
   `_grass` suffix only when its underlying plant already owns that ID.
   School fields retain common PetNip and rarer Nettle beneath the cover.
+- Major-and-Medium road verges (`WorldGen.ROAD_CLASS_MAJOR_VERGE`, never road
+  ground) carry the `BiomeProfiles.VERGE_SCATTER` rows: pickable mushrooms
+  beside MD and LG roads, berry bushes beside MD roads only. Each row rolls
+  its share per cell off its own salt in the final-grid pass; the first row to
+  fire keeps the cell, and a row's `prefix` is its saved id prefix. A verge
+  cell's road is the nearest painted `ROAD_MD`/`ROAD_LG` cell within two cells.
+  The plants take the ordinary wildplant cull and `BiomeProfiles.vergeAllows`
+  (any soft ground the biome does not block) instead of the biome's flora list.
   Plain Small-road verges
   sample herb seats on both sides every 21 metres; PetNip is the common roll,
   Nettle the rare one. The ordinary spawn gate excludes unsafe seats, road
@@ -1213,6 +1230,10 @@ spawn-rate roll.
   unloaded neighbours never count as boundary evidence. Ordinary hazard,
   transport, private-ground and occupancy gates still apply; tier ownership is
   unchanged. This adds no ambient vent or sinkhole inside the quarry.
+- Strip mines grow pickable mushrooms in the leftover cut: after the stone
+  rings and Sapphires, each remaining cell rolls its own salt against
+  `quarryLayouts.stripMineMushroomShare` (clipped strip mines apply it after
+  their crystal/stone/barrel bands), so no earlier material moves.
 - Rocky Road/Path also opts into the shared cave-in lifecycle: an 8% roll on
   first contact starts a 2–5-cell cluster with a five-second warning. Two clear
   sections every eight dressing samples leave room for interior collapses. Bounded

@@ -6254,6 +6254,43 @@
           cellId('wp', tx, ty, ix, iy), { _ix: ix, _iy: iy }));
       }
     }
+    // ROADSIDE SCATTER (BiomeProfiles.VERGE_SCATTER): each row takes its
+    // share of the Major-and-Medium road verge cells, each rolled off its own
+    // cell hash, so no other stream moves. `_verge` sends them through
+    // vergeAllows in the occupancy sweep; the wildplant cull below still applies.
+    if (roadClass && BiomeProfiles.VERGE_SCATTER) {
+      // Which Major-and-Medium road is this verge cell's? The nearest painted
+      // ROAD_MD / ROAD_LG cell, ring 1 then ring 2: a narrow band can mask a
+      // row it paints no road terrain on, leaving its verge two cells out.
+      const vergeRoadAt = (ix, iy) => {
+        for (let r = 1; r <= 2; r++) {
+          for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            const x = ix + dx, y = iy + dy;
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            const t = grid[y * w + x];
+            if (t === T.ROAD_MD || t === T.ROAD_LG) return t;
+          }
+        }
+        return null;
+      };
+      for (let iy = 0; iy < h; iy++) {
+        if ((iy & 7) === 0) yield 'verge scatter rows';
+        for (let ix = 0; ix < w; ix++) {
+          // The verge is never road ground (roadMask 0), though the band bit
+          // marks every cell it so much as grazes, verge included.
+          if (!(roadClass[iy * w + ix] & ROAD_CLASS_MAJOR_VERGE)) continue;
+          for (const row of BiomeProfiles.VERGE_SCATTER) {
+            if (((murmurMix32(cellHash(tx, ty, ix, iy) ^ row.salt) >>> 0) / 4294967296) >= row.share) continue;
+            if (row.roads && !row.roads.includes(vergeRoadAt(ix, iy))) continue;
+            const { mx, my } = cellCenterMeters(ix, iy);
+            const id = cellId(row.prefix, tx, ty, ix, iy);
+            wildplants.push(makeWildplant(ambientBush(row.crop, id), mx, my, id, { _ix: ix, _iy: iy, _verge: true }));
+            break;
+          }
+        }
+      }
+    }
     let streetRockRefused = null;
     // Post-pass: mineralrock cleanup. The polygon feature loop processes
     // landuse, roads, and buildings in MVT-supplied order, so a mineralrock
@@ -6605,7 +6642,7 @@
       wpOccI++;
       const t = grid[wp._iy * w + wp._ix];
       const cellKey = `${wp._ix}_${wp._iy}`;
-      const grows = (wp._yard ? BiomeProfiles.yardAllows(wp.crop, t) : BiomeProfiles.allows(wp.crop, t))
+      const grows = (wp._yard ? BiomeProfiles.yardAllows(wp.crop, t) : wp._verge ? BiomeProfiles.vergeAllows(wp.crop, t) : BiomeProfiles.allows(wp.crop, t))
         && !(parkCells && parkCells[wp._iy * w + wp._ix] && BiomeProfiles.exclusive(wp.crop));
       const cover = wp.crop === 'longgrass' && grassTerrains.has(t);
       const free = cover ? !grassBlockedCells.has(cellKey) && !grassCoverCells.has(cellKey) : !occupiedCells.has(cellKey);
