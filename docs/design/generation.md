@@ -343,10 +343,13 @@ spawn-rate roll.
   `_grass` suffix only when its underlying plant already owns that ID.
   School fields retain common PetNip and rarer Nettle beneath the cover.
 - Major-and-Medium road verges (`WorldGen.ROAD_CLASS_MAJOR_VERGE`, never road
-  ground) grow pickable mushrooms on `BiomeProfiles.VERGE_MUSHROOMS.share` of
-  their cells, each rolled off its own cell hash in the final-grid pass. They
-  take the ordinary wildplant cull and `BiomeProfiles.vergeAllows` (any soft
-  ground the biome does not block) instead of the biome's flora list.
+  ground) carry the `BiomeProfiles.VERGE_SCATTER` rows: pickable mushrooms
+  beside MD and LG roads, berry bushes beside MD roads only. Each row rolls
+  its share per cell off its own salt in the final-grid pass; the first row to
+  fire keeps the cell, and a row's `prefix` is its saved id prefix. A verge
+  cell's road is the nearest painted `ROAD_MD`/`ROAD_LG` cell within two cells.
+  The plants take the ordinary wildplant cull and `BiomeProfiles.vergeAllows`
+  (any soft ground the biome does not block) instead of the biome's flora list.
   Plain Small-road verges
   sample herb seats on both sides every 21 metres; PetNip is the common roll,
   Nettle the rare one. The ordinary spawn gate excludes unsafe seats, road

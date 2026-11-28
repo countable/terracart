@@ -12,7 +12,7 @@
 
   test('verge mushrooms: a primary road grows mushrooms on its verge, never on road ground', () => {
     const r = build('primary');
-    const verge = r.wildplants.filter(p => p._verge);
+    const verge = r.wildplants.filter(p => p._verge && p.crop === 'mushroom');
     assert.gt(verge.length, 0, 'the verge holds roadside mushrooms');
     for (const p of verge) {
       assert.eq(p.crop, 'mushroom');
@@ -26,6 +26,17 @@
     assert.lte(verge.length, vergeCells * BiomeProfiles.VERGE_MUSHROOMS.share * 2.5, 'about the table share, not every cell');
     assert.eq(JSON.stringify(build('primary').wildplants.filter(p => p._verge).map(p => p.id)),
       JSON.stringify(verge.map(p => p.id)), 'the same tile seats the same mushrooms');
+  });
+
+  test('verge berries: medium (MD) roads scatter berry bushes on the verge; large (LG) roads do not', () => {
+    const bush = p => p._verge && (p.crop === 'berry' || p.crop === 'goldenberry');
+    const md = build('secondary').wildplants.filter(bush);
+    assert.gt(md.length, 0, 'a secondary road grows roadside berry bushes');
+    for (const p of md) assert.truthy(p.id.startsWith('wvb_'), `${p.id} keeps its own id prefix`);
+    assert.eq(build('primary').wildplants.filter(bush).length, 0, 'none beside a primary road');
+    // The berry row never takes a cell the mushroom row already holds.
+    const mdAll = build('secondary').wildplants.filter(p => p._verge);
+    assert.eq(new Set(mdAll.map(p => p.id.split('_').slice(-2).join())).size, mdAll.length);
   });
 
   test('verge mushrooms: minor streets have no Major-and-Medium verge mushrooms', () => {
