@@ -113,8 +113,16 @@ const Multiplayer = (function () {
   // Override with window.MP_SERVER_URL (set in index.html) for testing.
   const DEFAULT_URL = 'wss://155-138-151-254.sslip.io';   // server/deploy/create_instance.sh output
   const SEND_HZ = 8;             // position frames per second while moving
-  const HEARTBEAT_MS = 5000;     // resend even when still, so peers don't go stale
-  const PEER_STALE_MS = 20000;   // drop a peer we haven't heard from (out of range / gone)
+  // Resend even when nothing changed, so peers don't go stale. This is the only
+  // traffic of a player standing still, and a phone's cellular radio stays in
+  // its high-power state for several seconds after every frame: at 5 s it
+  // never idled. 15 s lets it; PEER_STALE_MS keeps two beats of margin.
+  const HEARTBEAT_MS = 15000;
+  const PEER_STALE_MS = 35000;   // drop a peer we haven't heard from (out of range / gone)
+  // A turn of the body alone is news only past this angle. Peers draw a
+  // four-way sprite, and a hand-held compass never settles to the frame's two
+  // decimals — keyed on those, a player standing still sent at SEND_HZ.
+  const FACING_SEND_DOT = Math.cos(20 * Math.PI / 180);
   const PING_TTL_MS = 300000;    // how long a ping marker stays on the map (5 min)
   const PING_ARROW_MAX_M = 300;  // an off-screen ping within this many metres gets an edge arrow
   const PING_ARROW_INSET = 14;   // how far inside the view edge the arrow sits
@@ -1554,8 +1562,9 @@ const Multiplayer = (function () {
     if (S.status === 'online') {
       const f = posFrame(scene);
       const prev = S.lastSent;
-      const changed = !prev || f.x !== prev.x || f.y !== prev.y || f.fx !== prev.fx || f.fy !== prev.fy || f.m !== prev.m || f.d !== prev.d
-        || f.e !== prev.e || f.g !== prev.g || f.v !== prev.v;
+      const changed = !prev || f.x !== prev.x || f.y !== prev.y || f.m !== prev.m || f.d !== prev.d
+        || f.e !== prev.e || f.g !== prev.g || f.v !== prev.v
+        || f.fx * prev.fx + f.fy * prev.fy < FACING_SEND_DOT * Math.hypot(f.fx, f.fy) * Math.hypot(prev.fx, prev.fy);
       if ((changed && now - S.lastSend >= 1000 / SEND_HZ) || now - S.lastSend >= HEARTBEAT_MS) {
         send({ t: 'p', ...f }); S.lastSend = now; S.lastSent = f;
       }

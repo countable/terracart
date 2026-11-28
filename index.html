@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-caca4cf6';
+    window.__shellVersion = 'shell-76d08af0';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=323ca22b" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=c333d0c4" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -3365,7 +3365,7 @@
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/enemy_protocol.js?v=d431fb24"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
-  <script src="src/multiplayer.js?v=b53b709b"></script>
+  <script src="src/multiplayer.js?v=4c0d3e79"></script>
   <script src="src/weather.js?v=63c8b3d5"></script>
   <script src="src/road_surfaces.js?v=0e8913bf"></script>
   <script src="src/street_lights.js?v=6ce8bec6"></script>
@@ -3410,7 +3410,7 @@
   <script src="src/geo.js?v=63ed1fae"></script>
   <script src="src/art_thumbs.js?v=92c8e2e9"></script>
   <script src="src/modal_shell.js?v=b5a99969"></script>
-  <script src="src/scene_geo.js?v=9108f6d9"></script>
+  <script src="src/scene_geo.js?v=f0d131b4"></script>
   <script src="src/npc.js?v=4362dd63"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
   <script src="src/scene_creatures.js?v=8a2a9a3a"></script>
@@ -3498,7 +3498,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=323ca22b';
+      const APP_SRC = 'src/app.js?v=c333d0c4';
       // How long the gate waits for that first fix before giving up and
       // booting at the default origin. A cold GPS start can take far longer
       // than this indoors, so app.js keeps its capture-then-reload path as a

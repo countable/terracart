@@ -1014,6 +1014,15 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   `BASELINE_DIR` containing the previous authored-building/palette sources.
 - Respect `FPS_LIMIT` and its elapsed-time cadence adapter. The default stays
   30 fps for battery life; `?fps=0` follows the display, including 120 Hz.
+  A lower rate goes through the adapter's `loop.setStepFps`, which can slow
+  the capped loop but never raise it: a story dialog (`_storyPause`) steps at
+  `STORY_PAUSE_FPS` because the held, dimmed map has nothing to show faster.
+  Power outside the loop follows the same idea of doing nothing for nobody:
+  `WakeIdle` (`scene_geo.js`) holds the screen wake lock only while the
+  player touches the screen or the body travels, so an abandoned phone
+  reaches its own screen timeout and the hidden page pauses the loop and
+  GPS; a standing player's presence frame is a 15 s heartbeat, and facing
+  alone is resent only past `FACING_SEND_DOT` (`multiplayer.js`).
   Wall-clock housekeeping must not count game steps. Feed Phaser's measured
   display interval to the adaptive tile-slice budget so a long slice cannot
   hide an 8.3 ms refresh as a 16.7 ms frame. Per-frame tile scans use

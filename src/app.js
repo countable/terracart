@@ -396,6 +396,11 @@ const FPS_LIMIT = (() => { const v = urlNumParam('fps'); return v == null ? FPS_
 // DOM/story backstops keep a wall-clock cadence when ?fps=0 follows a 90 or
 // 120 Hz display. Counting steps made this four times more frequent at 120 Hz.
 const HOUSEKEEPING_POLL_MS = 1000 / 3;
+// The loop's cadence while a story dialog holds the world (_storyPause): foes
+// stand still and the map sits dimmed behind the card, so a third of the
+// steps draws the same picture. Sprite cycles and the light clock tick at
+// 10 Hz anyway. The cap returns on the first step after the card closes.
+const STORY_PAUSE_FPS = 10;
 // THE STORY HOLD (_storyHeld): how long the player goes without a tap
 // (walking does not count) before held story panels come up on their own.
 const STORY_IDLE_MS = 3000;
@@ -406,14 +411,22 @@ function installFrameCadence(loop) {
   if (!loop.hasFpsLimit) return;       // ?fps=0 retains Phaser's uncapped loop
   const originalStep = loop.stepLimitFPS;
   const originalReset = loop.resetDelta;
-  let phase = 0;
+  const baseInterval = loop._limitRate;
+  let phase = 0, interval = baseInterval;
   loop.smoothStep = false;
   loop.resetDelta = function () {
     phase = 0;                         // boot, focus and resume discard old debt
     return originalReset.apply(this, arguments);
   };
+  // Slow the cadence below the cap (never above it) while the map has nothing
+  // to show at full rate; 0 or a rate past the cap restores the cap. Safe to
+  // call from inside a step: the gate below restores this interval, not the
+  // one it started with.
+  loop.setStepFps = function (fps) {
+    interval = fps > 0 ? Math.max(baseInterval, 1000 / fps) : baseInterval;
+    this._limitRate = interval;
+  };
   loop.stepLimitFPS = function (time) {
-    const interval = this._limitRate;
     phase += Math.max(0, time - this.lastTime);
     const due = phase + 1e-7 >= interval;
     if (due) phase = Math.max(0, phase - Math.floor((phase + 1e-7) / interval) * interval);
@@ -3440,6 +3453,10 @@ class MapScene extends Phaser.Scene {
     // (wanderCreatures). Read once per frame, before any damage lane.
     this._storyPause = this._storyDialogOpen();
     Conditions.setDialogShield(this.save, this._storyPause);
+    if (this._storyCadence !== this._storyPause) {
+      this._storyCadence = this._storyPause;
+      this.game?.loop?.setStepFps?.(this._storyPause ? STORY_PAUSE_FPS : 0);
+    }
     // Keep body.modal-open honest. The MutationObserver in
     // _installModalPadGate misses an overlay that is REMOVED from the document
     // (the story and safety cards are), and a latched class hides the entire
