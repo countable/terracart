@@ -231,11 +231,22 @@ mechanics.
   the row's `tome` column (`_readTome`); an "every foe in sight" spell is a
   `CAST_ROWS` row (`_castOnFoes`); the slot guard is `_selectedConsumable`,
   the spend `_spendScroll` / `_consumeSelected`. Never a hand-written handler.
+- A WAND is an `items.js` `WAND_SPEC` row: a kept unique relic with charges.
+  Each use spends one (`spendWandCharge`); the last starts its rest
+  (`WAND_COOLDOWN_MS`, a tome's hour), after which every charge returns at
+  once, and a half-used wand keeps its count. The ledger is
+  `save.wandCharges[id]`; a torch shortens a rest and the Potion of Time ends
+  it. A scroll wand (`of`) has five charges, its scroll's tier plus one, and
+  its Cast row (`CONSUMABLE_SPEC[id].wand`) casts that scroll through the
+  scroll's own lane with nothing spent (`_castWand`; a method-only scroll
+  names its core in `WAND_CASTS`). A cast that finds no target keeps the
+  charge. Scrolls a tome channels (raven, thunder) get no wand, and neither
+  does the Treasure Map. Mute blocks wands like scrolls.
 - Lantern (saved item id `evertorch`) is a T6 timed supply: two hours of blue light, with expiry
   saved through `Buffs.evertorch`. Another extends that expiry. Ordinary
   Torches keep their short, scene-local timer; either flame ignites melee foes.
   Lighting a Torch (first or another) brings every running item cooldown —
-  the bite, each resting tome, the throw recovery — closer by the larger of
+  the bite, each resting tome or wand, the throw recovery — closer by the larger of
   5 s or 5% of that timer's own wait (`CONSUMABLE_SPEC.torch`
   `cooldownCutMs` / `cooldownCutFrac`, applied by
   `PlayerTime.shortenItemCooldowns` in `_useTimedBuff`).

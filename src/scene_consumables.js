@@ -105,6 +105,10 @@ const CAST_ROWS = {
     note: (s, n, felled, id) => s.flashLoot(`❄ ${n} enem${n === 1 ? 'y' : 'ies'} chilled for ${shortDuration(CONSUMABLE_SPEC.frost_powder.durationMs)}`, '#9ad8ff', 1.8, id) },
 };
 
+// A scroll whose effect is a method of its own (no buff, no CAST_ROWS row):
+// the core a wand casts, the scroll's wrapper adding only the spend.
+const WAND_CASTS = { fireball_scroll: '_castFireball', moonbeam_scroll: '_castMoonbeam' };
+
 class SceneConsumables {
   // Eat one of the selected food stack (consumes 1, restores FOOD_ENERGY[id]).
   // Returns true if eaten, false if not edible / nothing selected.
@@ -120,7 +124,7 @@ class SceneConsumables {
   // is refused in one place however the action was reached.
   _selectedConsumable(id) {
     const item = ITEM_BY_ID[id];
-    if ((item?.scroll || item?.tome) && Conditions.spellsBlocked(this.save)) return null;
+    if ((item?.scroll || item?.tome || item?.wand) && Conditions.spellsBlocked(this.save)) return null;
     const sel = getSelectedSlot(this.save);
     return sel && sel.id === id && (sel.count ?? 0) > 0 ? sel : null;
   }
@@ -193,6 +197,7 @@ class SceneConsumables {
     const row = CONSUMABLE_SPEC[id];
     if (!row) return false;
     if (row.tome) return this._readTome(id);
+    if (row.wand) return this._castWand(id);
     if (row.buff) return this._useTimedBuff(id);
     if (CAST_ROWS[id]) return this._castOnFoes(id);
     return typeof this[row.method] === 'function' ? this[row.method](id) : false;
@@ -387,6 +392,36 @@ class SceneConsumables {
     persistSave(this.save);
   }
 
+  // ── The Wands ─────────────────────────────────────────────────────────────
+  // A scroll wand (items.js WAND_SPEC `of`, its CONSUMABLE_SPEC row's `wand`)
+  // casts its scroll's own effect through that scroll's lane — the timed
+  // buff, the CAST_ROWS cast, or WAND_CASTS' core method — with nothing
+  // spent but one charge. A cast that finds no target keeps the charge.
+  // The last charge starts the wand's rest (spendWandCharge).
+  _castWand(id) {
+    const of = CONSUMABLE_SPEC[id]?.wand;
+    if (!of || !this._selectedConsumable(id)) return false;
+    if (!(wandChargesLeft(this.save, id) > 0)) {
+      this.flashAtPlayer(Macros.waitLine('The wand rests', wandReadyIn(this.save, id)));
+      return false;
+    }
+    const row = CONSUMABLE_SPEC[of];
+    const cast = row.buff ? this._useTimedBuff(of, { spend: false })
+      : CAST_ROWS[of] ? this._castOnFoes(of, { spend: false, noun: 'wand' })
+      : WAND_CASTS[of] ? this[WAND_CASTS[of]]() : false;
+    if (!cast) return false;
+    spendWandCharge(this.save, id);
+    persistSave(this.save);
+    this.buildInventoryDOM?.();
+    const left = wandChargesLeft(this.save, id);
+    this.flashLoot(`${left > 0 ? `${WAND_SPEC[id].name} · ${left} left` : 'The wand falls quiet.'}`, '#cfe6ff', 1.8, id);
+    return true;
+  }
+  // The button gate (CONSUMABLE_SPEC usable): no flash, just grey.
+  wandUsable(id) {
+    return !Conditions.spellsBlocked(this.save) && wandChargesLeft(this.save, id) > 0;
+  }
+
   drinkHealingPotion() {
     if (!this._selectedConsumable('healing_potion')) return false;
     const restored = this._restoreEnergy(HEALING_POTION_ENERGY);
@@ -555,11 +590,16 @@ class SceneConsumables {
   // duration (Buffs.extend — a second reading banks on top), the scroll spent.
   useMoonbeamScroll() {
     const sel = this._selectedConsumable('moonbeam_scroll');
-    if (!sel || Combat.playerDowned(this.save.energy) || Conditions.attacksBlocked(this.save)) return false;
-    Buffs.extend(this.save, this, 'moonbeam', CONSUMABLE_SPEC.moonbeam_scroll.durationMs);
-    this._moonbeamLastT = performance.now();
+    if (!sel || !this._castMoonbeam()) return false;
     this._spendScroll(sel.id);
     this.flashLoot('🌙 The moonbeam answers.', '#cfe6ff', 1.8, sel.id);
+    return true;
+  }
+  // The beam itself, shared by the scroll and the Wand of Moonbeam.
+  _castMoonbeam() {
+    if (Combat.playerDowned(this.save.energy) || Conditions.attacksBlocked(this.save)) return false;
+    Buffs.extend(this.save, this, 'moonbeam', CONSUMABLE_SPEC.moonbeam_scroll.durationMs);
+    this._moonbeamLastT = performance.now();
     return true;
   }
   // The beam on the shots' layer, lifted to the shots' chest height: a soft
@@ -879,13 +919,18 @@ class SceneConsumables {
 
   useFireballScroll() {
     const sel = this._selectedConsumable('fireball_scroll');
-    if (!sel || Combat.playerDowned(this.save.energy)) return false;
+    if (!sel || !this._castFireball()) return false;
+    return this._spendScroll(sel.id);
+  }
+  // The fireball itself, shared by the scroll and the Wand of Fireballs.
+  _castFireball() {
+    if (Combat.playerDowned(this.save.energy)) return false;
     const { x, y } = playerWorldM(this);
     const heading = Combat.shotHeading('bow', x, y, this.facing);
     const shot = Combat.spawnFireball(x, y, heading, this.cellM, CONSUMABLE_SPEC.fireball_scroll);
     if (!shot) return false;
     this.loosePlayerShot(shot);
-    return this._spendScroll(sel.id);
+    return true;
   }
 
   // The map's mark EXTENDS like every timed thing (Buffs.laterOf): a second

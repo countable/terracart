@@ -580,6 +580,33 @@ function placeOnEmptyCell(ctx, { itemId, energyKey, ground = isTillableCell, ext
 }
 
 
+// A player-placed wildplant (a barricade, wand-sown grass) joins the saved
+// overlay save.barricades — every record there is a placed wildplant, its
+// `crop` saying which — and the live tile, where PlacedFloor.restoreBarricades
+// puts it back after every rebuild. A cleared cell can be filled again: the
+// stable cell id starts a new life.
+function commitPlacedWildplant(save, entry, piece) {
+  const id = piece.id;
+  save.picked = (save.picked || []).filter(old => old !== id);
+  save.burnedObjects = (save.burnedObjects || []).filter(old => old !== id);
+  save.barricades = (save.barricades || []).filter(old => old.id !== id);
+  save.barricades.push(piece);
+  entry.wildplants = (entry.wildplants || []).filter(old => old.id !== id);
+  entry.wildplants.push(WorldGen.makeWildplant(piece.crop, piece.x, piece.y, piece.id, piece));
+}
+
+// Ground a wand may sow: surface soil a hoe would take, outdoors, inside the
+// 'minor' spawn policy (so never a street surface, water or a building).
+function wandSowable(ctx, entry) {
+  const { scene, cell, cwmx, cwmy } = ctx;
+  if (!PlacedFloor.isSurface(scene.depth) || !isTillableCell(cell) || !entry?.grid) return false;
+  if (scene.homeInside?.(cwmx, cwmy)) return false;
+  const N = entry.cellsPerEdge, i = cell.iy * N + cell.ix;
+  if (WorldGen.isRoadTerrain(entry.grid[i]) || entry.roadMask?.[i]) return false;
+  if (WorldGen.variantOwnerAt?.(entry, i) === 'home') return false;
+  return WorldGen.isSpawnCell(entry.grid, N, N, cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'minor');
+}
+
 // Only the open Home interior yields building taps to its furnishings. A
 // roof/wall hit from outside keeps the existing architectural priority.
 function homeFurnitureTap(ctx, building) {
@@ -1706,17 +1733,46 @@ const TAP_HANDLERS = [
       && !(PlacedFloor.isSurface(scene.depth) && (scene.tilledSet?.has(cellKey) || scene.placedRockSet?.has(cellKey)))
       && at.plantedIdx < 0 && at.fireIdx < 0 && at.scarecrowIdx < 0 && at.magicTrapIdx < 0 && at.furnitureIdx < 0;
     if (!free) { scene.flash("Can't place a barricade here.", sx, sy); return true; }
-    // A cleared cell can be built on again; its stable id starts a new life.
-    save.picked = save.picked.filter(old => old !== id);
-    save.burnedObjects = (save.burnedObjects || []).filter(old => old !== id);
-    save.barricades = save.barricades.filter(old => old.id !== id);
-    save.barricades.push(piece);
-    entry.wildplants = (entry.wildplants || []).filter(old => old.id !== id);
-    entry.wildplants.push(WorldGen.makeWildplant(piece.crop, piece.x, piece.y, piece.id, piece));
+    commitPlacedWildplant(save, entry, piece);
     consumeSelected(save);
     ctx.dirty = true;
     scene.buildInventoryDOM();
     scene.flash('Barricade placed.', sx, sy);
+    return true;
+  }},
+
+  // 2-wand-sow) With a sowing wand selected (items.js WAND_SPEC `sows`), tap
+  // ground a hoe would take (isTillableCell, the 'minor' spawn policy,
+  // outdoors on the surface) and a free cell grows the row's crop for one
+  // charge. Occupied ground, or a resting wand (its wait shown), is refused
+  // with a flash; the wand itself is never spent. Taps on props, creatures and crops were
+  // claimed by their own handlers above.
+  { name: 'wand-sow', try: (ctx) => {
+    const { scene, save, sx, sy, cell, cellKey, cwmx, cwmy } = ctx;
+    const sel = getSelectedSlot(save);
+    const spec = sel && typeof WAND_SPEC !== 'undefined' ? WAND_SPEC[sel.id] : null;
+    if (!(spec?.sows && sel.count > 0)) return false;
+    if (Conditions.spellsBlocked(save)) { scene.flash('Your magic is silenced.', sx, sy); return true; }
+    const name = ITEM_BY_ID[spec.sows]?.name || spec.sows;
+    if (!(wandChargesLeft(save, sel.id) > 0)) {
+      scene.flash(Macros.waitLine('The wand rests', wandReadyIn(save, sel.id)), sx, sy);
+      return true;
+    }
+    const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
+    if (!wandSowable(ctx, entry)) { scene.flash(`${name} won't grow here.`, sx, sy); return true; }
+    const id = WorldGen.cellId(`sown_${spec.sows}`, cell.tx, cell.ty, cell.ix, cell.iy);
+    const piece = WorldGen.makeWildplant(spec.sows, cwmx, cwmy, id,
+      { playerOwned: true, placed: true, depth: 0 });
+    if (!furnitureCellFree(ctx) || scene.tilledSet?.has(cellKey)
+        || spentSets(scene, save).burnedGround?.(piece)) {
+      scene.flash(`${name} won't grow here.`, sx, sy);
+      return true;
+    }
+    spendWandCharge(save, sel.id);
+    commitPlacedWildplant(save, entry, piece);
+    ctx.dirty = true;
+    scene.buildInventoryDOM();
+    scene.flash(`${name} grows · ${wandChargesLeft(save, sel.id)} left`, sx, sy);
     return true;
   }},
 

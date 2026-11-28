@@ -586,7 +586,12 @@ spawn-rate roll.
   barricades reuse the wild obstacle's art, slowing, damage and axe/fire/kit
   clearing rules; floor-tagged records survive reloads without reappearing
   after removal. Chopping a crafted barricade returns its recipe wood cost
-  without a shiny bonus.
+  without a shiny bonus. `save.barricades` holds every player-placed
+  wildplant, its `crop` naming which (`interact.js commitPlacedWildplant`).
+  The T2 Wand of Grass (`WAND_SPEC.grass_wand`, 20 charges) is the other
+  writer: held, a tap on free surface soil a hoe would take (`isTillableCell`,
+  the `minor` spawn policy, never a road band, Home or a cave) grows
+  player-owned long grass for one charge. It never regrows once picked.
 - Indoor mall POIs retain their original map cells instead of migrating to
   building frontage. `WorldGen.indoorMallPoisSteps` classifies each source
   building component independently: at least 4,000 m², at least 9 distinct
