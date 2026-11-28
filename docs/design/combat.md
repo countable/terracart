@@ -336,6 +336,9 @@ mechanics.
   target standing IN a CONCEALING cell (a bush, a hedge, a mid-to-large tree)
   while the viewer is not directly adjacent — except within HEARING
   (`Visibility.HEAR_CELLS`, 2 cells), where a foe notices what it cannot see.
+  LONG GRASS (`Visibility.grassHide`, the `GRASS_HIDE` bit) is stronger: a
+  body standing in it is FULL-hidden from any foe outside that same cell, with
+  no hearing exception (`grassHiddenFrom`); picked grass hides no one.
   Ordinary rocks give no cover. The same rules hide actors from the player
   (`Visibility.hidden`: anything behind partial cover, or concealed in a cell
   more than one away, is undrawn and cannot be targeted; scenery goes only
@@ -361,7 +364,7 @@ mechanics.
   THE SNAKE'S HIDE: a row whose `ambush` is `{ hide: 'grass' }` lurks in a
   LONG-GRASS cell instead (`Visibility.grassHide`, the grid's `GRASS_HIDE`
   bit; `concealingCellNear`'s `hide` argument, `ambushHide`). Long grass
-  conceals nobody, so the snake stays drawn and only the grass's shiver over
+  hides nothing from the player, so the snake stays drawn and only the grass's shiver over
   it (`Render.lurkBush`) gives it away; its slow pursuit (under a walk) and
   poisoning bite (its row's `condition`) are the row's, as are its size (the
   coil fills its frame, so the row's `artScale` trims it below its sheet's gremling) and
