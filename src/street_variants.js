@@ -287,7 +287,6 @@
       // (WorldGen.isSpawnCell(…, creatureSpawnClass(kind))) keeps every fast
       // animal out of it.
       lampGlow: '#ffb347',
-      pathFauna: { cat: { perPathM: 150, max: 3, salt: 'pathfauna|cat' } },
       story: 'street_lantern', title: 'Lantern Row',
       body: 'Lamp posts line the road, close enough to light the whole street. You walk between the rows of lamps.',
       flash: 'Lamp posts, cold and waiting.' },
@@ -303,7 +302,6 @@
       stone: { weathered: '#8c806b', restored: '#a19276' }, lampDensity: 1,
       words: /(gate|wall|fort|\btor\b|mauer|castle|burg|bastion|guard|wache|barrack|kaserne|armou?ry)/i,
       lampGlow: '#ffc171',
-      pathFauna: { dog: { perPathM: 200, max: 2, salt: 'pathfauna|dog' } },
       story: 'street_barricade', title: 'The barricade',
       body: 'Rough barricades cross the road and reach into the verges. Iron spikes stand between the wooden barriers.',
       flash: 'Barricades. Goblins held it.' },
@@ -321,11 +319,6 @@
       story: 'street_toadstool', title: 'Toadstool Lane',
       body: 'Red toadstools crowd the verge, and the air smells of damp earth. You step around their spotted caps.',
       flash: 'Toadstools. They glow at dusk.' },
-    // PATH FAUNA: a walking path's own animals are its row's `pathFauna`
-    // (EnvironmentalPopulations.path): one per `perPathM` of that theme's
-    // path cells in the tile, at most `max`, seated on the adjacent verge.
-    // It reads only T.PATH cells, so a Small road wearing the same row adds
-    // none. Hostile themes (slime, spider, geyser, gold) declare no animals.
     // SCENIC PATHS (src/scenic.js) — a third SIZE, 'path', appended LAST so
     // no older row's code moves. pathWeight supplies the light path pool;
     // share stays zero for the Small-road pool. Scenic classification reads a
@@ -335,16 +328,14 @@
     // shared ledger key with a painting per landscape, told on the first scenic metre
     // restored (app.js _ripenStreets), the `flash` on later walks.
     { id: 'promenade', materialLooks: { tree: 'conifer_tree' }, pathWeight: .12, terrain: 'SAND', affinities: ['coastal', 'formal'], size: 'path', share: 0, rung: 'uncommon',
-      pathFauna: { metal_slime: { perPathM: 300, max: 2, salt: 'pathfauna|metal_slime' },
-        crab: { perPathM: 150, max: 3, salt: 'pathfauna|crab' } },
+      pathFauna: { metal_slime: { perPathM: 300, max: 2, salt: 'pathfauna|metal_slime' } },
       stone: { weathered: '#9c8d70', restored: '#b1a07c' },
       lampGlow: '#ffd16a',
       story: 'street_scenic', title: 'The promenade',
       body: 'The path runs along the water. You listen to it lapping against the shore as you walk.',
       flash: 'The promenade. Walk it slow.' },
     { id: 'greenway', materialLooks: { tree: 'mossy_tree' }, pathWeight: .20, terrain: 'GRASS', affinities: ['woodland'], size: 'path', share: 0, rung: 'uncommon',
-      pathFauna: { deer: { perPathM: 100, max: 4, salt: 'pathfauna|deer' },
-        rabbit: { perPathM: 150, max: 3, salt: 'pathfauna|rabbit' } },
+      pathFauna: { deer: { perPathM: 100, max: 4, salt: 'pathfauna|deer' } },
       stone: { weathered: '#74866c', restored: '#91a084' },
       lampGlow: '#a8e07a',
       story: 'street_scenic', art: 'street_greenway', title: 'A greenway',
@@ -441,7 +432,6 @@
       flash: 'Berry bushes line the lane.' },
     { id: 'berry_trail', materialLooks: { tree: 'mossy_tree' }, pathWeight: .04, terrain: 'GRASS', affinities: ['cultivated', 'woodland'], size: 'path', share: 0, rung: 'uncommon',
       bushMix: BERRY_LANE_BUSHES, encounterVergeCell: 2,
-      pathFauna: { rabbit: { perPathM: 100, max: 4, salt: 'pathfauna|rabbit' } },
       extraEncounters: [{ tier: 'street_forest_bear', chance: 1 }],
       stone: { weathered: '#7d7a64', restored: '#948f74' }, lampGlow: '#f2c14e',
       story: 'street_berry_trail', art: 'street_berry_trail', title: 'Berry Trail',
@@ -466,7 +456,6 @@
       flash: 'Barrels and goblin grunts.' },
     { id: 'rocky_path', caveIns: { chance: .08, clusterMinCells: 2, clusterMaxCells: 5 }, materialLooks: { tree: 'conifer_tree' }, baseline: true, size: 'minor', share: 0.24, pathWeight: 0.24, rung: 'common',
       terrain: 'ROCK', placementVergeCells: 1, affinities: ["ruined"],
-      pathFauna: { rabbit: { perPathM: 200, max: 2, salt: 'pathfauna|rabbit' } },
       stone: { weathered: '#929088', restored: '#929088' }, lampGlow: '#d8cf9c',
       story: 'street_rocky_path', art: 'street_rocky_path', title: 'Rocky Road / Path', label: 'Rocky Road',
       body: 'Loose stones and low rocks line this simple route.', flash: 'Rocky Road / Path.' },
@@ -480,25 +469,21 @@
     { id: 'grassy_lane', materialLooks: { tree: 'mossy_tree' }, baseline: true, size: 'minor', share: 0.28, pathWeight: 0.28, rung: 'common',
       terrain: 'GRASS', pathTerrainInfluence: true, affinities: ["cultivated"],
       hiddenPets: ['cat', 'dog', 'chicken'],
-      pathFauna: { rabbit: { perPathM: 100, max: 4, salt: 'pathfauna|rabbit' } },
       stone: { weathered: '#83916c', restored: '#83916c' }, lampGlow: '#d8cf9c',
       story: 'street_grassy_lane', art: 'street_grassy_lane', title: 'Grassy Lane',
       body: 'Grass covers the road and its grassy verges.', flash: 'Grassy Lane.' },
     { id: 'old_growth_path', cacheTheme: 'old_growth_path', materialLooks: { tree: 'conifer_tree' }, baseline: true, size: 'minor', share: 0.2, pathWeight: 0.2, rung: 'common',
       terrain: 'FOREST', pathTerrainInfluence: true, affinities: ["woodland"],
-      pathFauna: { deer: { perPathM: 150, max: 3, salt: 'pathfauna|deer' } },
       stone: { weathered: '#69745b', restored: '#69745b' }, lampGlow: '#d8cf9c',
       story: 'street_old_growth_path', art: 'street_old_growth_path', title: 'Old Growth Path',
       body: 'Mature trees shade a path edged with mushrooms.', flash: 'Old Growth Path.' },
     { id: 'haunted_forest_path', cacheTheme: 'haunted_forest_path', graveAmbush: { chance: 1 / 3, radiusCells: 1 }, materialLooks: { tree: 'dead_tree' }, haunting: true, baseline: true, size: 'minor', share: 0.12, pathWeight: 0.12, rung: 'common',
       terrain: 'FOREST', groundFamily: 'brownSoil', affinities: ["woodland", "ruined"],
-      pathFauna: { crow: { perPathM: 100, max: 4, salt: 'pathfauna|crow' } },
       stone: { weathered: '#524f5c', restored: '#524f5c' }, lampGlow: '#d8cf9c',
       story: 'street_haunted_forest_path', art: 'street_haunted_forest_path', title: 'Haunt',
       body: 'Dead trees crowd the way. Old headstones stand among the mushrooms.', flash: 'Haunt.' },
     { id: 'way_of_variety', habitatEnemies: { kinds: ['snake'], count: 3 }, materialLooks: { tree: 'mossy_tree' }, baseline: true, size: 'minor', share: 0.16, pathWeight: 0.16, rung: 'common',
       terrain: 'GRASS', affinities: ["cultivated", "woodland"],
-      pathFauna: { chicken: { perPathM: 150, max: 3, salt: 'pathfauna|chicken' } },
       stone: { weathered: '#9a9278', restored: '#9a9278' }, lampGlow: '#d8cf9c',
       story: 'street_way_of_variety', art: 'street_way_of_variety', title: 'Way of Variety',
       body: 'Herbs, crops, mushrooms, rocks and pots crowd the way, with occasional copper and rose quartz.', flash: 'Way of Variety.' },

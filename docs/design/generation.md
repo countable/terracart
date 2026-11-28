@@ -168,15 +168,17 @@ access or tile lifecycle mechanics.
   include tile-boundary cuts: this does not claim to stitch an entire OSM path
   across tiles. Variety's three snakes are likewise section-owned requests,
   separate from ambient density, and remain inside the winning corridor.
-  Each friendly path theme names its own animals as `pathFauna` length rows
-  on its `StreetVariants` row (one per `perPathM` of that theme's path cells
-  in the tile, capped at `max`): cats on Lantern Row, dogs at a Barricade,
-  crabs on the Promenade, deer and rabbits on a Greenway, rabbits on Berry
-  Trail, Grassy Lane and Rocky Path, deer on Old Growth Path, crows on the
-  Haunt and chickens on the Way of Variety. Slime, Spider, geyser and Golden
-  paths declare none. Rows walk in declared order, so an added species never
-  moves an earlier one's seats; the pass reads `T.PATH` cells only, so a
-  Small road wearing the same row gains nothing.
+  A road or path theme's ordinary animals are fauna rows of its
+  `HabitatSpawns.DENSITY_ROWS` entry (`Roads and paths:<id>`), the same table
+  every variant uses: cats on Lantern Row, dogs at a Barricade, rabbits on a
+  Greenway and Berry Trail, rabbits and dogs on Rocky, rabbits, butterflies
+  and chickens on Grassy Lane, deer and rabbits on Old Growth, crows on the
+  Haunt, chickens, rabbits and butterflies on the Way of Variety. A theme with
+  no fauna row borrows the fauna rows of the land underneath (`densityRows`);
+  one with its own keeps exactly those, so its rates sit above the land's.
+  `pathFauna` stays only for the three section- or length-counted exceptions
+  (Promenade metal slimes, Greenway deer, Park Path butterflies); add new
+  path animals as density rows, not `pathFauna` rows.
 - Bush ambushers (`EnvironmentalPopulations.BUSH_AMBUSHERS`, `bushes`) run
   last, after path fauna and before the per-player cull, so no earlier seat
   moves. Each wild bush (`BUSH_CROPS`, never a nest or golden bush) rolls once
