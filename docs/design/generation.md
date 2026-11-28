@@ -168,6 +168,15 @@ access or tile lifecycle mechanics.
   include tile-boundary cuts: this does not claim to stitch an entire OSM path
   across tiles. Variety's three snakes are likewise section-owned requests,
   separate from ambient density, and remain inside the winning corridor.
+  Each friendly path theme names its own animals as `pathFauna` length rows
+  on its `StreetVariants` row (one per `perPathM` of that theme's path cells
+  in the tile, capped at `max`): cats on Lantern Row, dogs at a Barricade,
+  crabs on the Promenade, deer and rabbits on a Greenway, rabbits on Berry
+  Trail, Grassy Lane and Rocky Path, deer on Old Growth Path, crows on the
+  Haunt and chickens on the Way of Variety. Slime, Spider, geyser and Golden
+  paths declare none. Rows walk in declared order, so an added species never
+  moves an earlier one's seats; the pass reads `T.PATH` cells only, so a
+  Small road wearing the same row gains nothing.
 - Bush ambushers (`EnvironmentalPopulations.BUSH_AMBUSHERS`, `bushes`) run
   last, after path fauna and before the per-player cull, so no earlier seat
   moves. Each wild bush (`BUSH_CROPS`, never a nest or golden bush) rolls once
