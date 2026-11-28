@@ -66,15 +66,18 @@ test('residential yard flora: street ownership only removes older plants inside 
   const r = rasterize();
   const rocks = r.objects.filter((o) => o.kind === 'mineralrock');
   for (const o of rocks) assert.truthy(o._street, `${o.id} is a street rock, not lot rubble`);
-  const source = r.caveSource.wildplants.filter((p) => !isYard(p));
+  // Ambient forage (`wa_`) is a later, separate lane; pin the older stream only.
+  const source = r.caveSource.wildplants.filter((p) => !isYard(p) && !p.id.startsWith('wa_'));
   // The final-grid grass fill now dresses the unmapped border around this
   // residential polygon. Keep pinning the original non-grass biome stream.
   const sourceIds = source.filter((p) => p._biome !== T.GRASS).map((p) => p.id).sort();
   assert.eq(fnv1a(sourceIds.join('|')), OLDER_PLANTS_BEFORE.hash, 'the older plant stream did not reroll');
   assert.eq(sourceIds.length, OLDER_PLANTS_BEFORE.n);
   const expected = source.filter((p) => !r.streetArea[cellIdx(p)]).map((p) => p.id).sort();
-  const older = r.wildplants.filter((p) => !isYard(p) && !p._street).map((p) => p.id).sort();
+  const older = r.wildplants.filter((p) => !isYard(p) && !p._street && !p.id.startsWith('wa_')).map((p) => p.id).sort();
   assert.eq(older.join('|'), expected.join('|'), 'only owned corridor plants are cleared');
+  for (const p of r.wildplants.filter((w) => w.id.startsWith('wa_')))
+    assert.falsy(r.streetArea[cellIdx(p)], `${p.id}: ambient forage yields to a Road Variant area`);
 });
 
 test('residential yard flora: shrubs grow on residential cells without long grass', () => {
@@ -120,7 +123,9 @@ test('residential yard flora: never on a road, a road band, a building or its mo
   const { wildplants, objects, grid, roadMask } = rasterize();
   const taken = new Map();
   for (const o of objects) taken.set(cellIdx(o), o.id);
-  for (const p of wildplants) {
+  // Grass cover reserves no seat (a herb may grow beneath it), so it is not
+  // an occupant here.
+  for (const p of wildplants.filter((w) => w.crop !== 'longgrass')) {
     const i = cellIdx(p);
     assert.falsy(taken.has(i), `${p.id} shares a cell with ${taken.get(i)}`);
     taken.set(i, p.id);
@@ -162,7 +167,8 @@ test('residential yard flora: a lawn-wide grass scatter still dies on residentia
   const { wildplants, grid } = WorldGen.rasterizeTile(layers, CPE, TX, TY, TILE_EDGE_M);
   for (const p of wildplants) {
     if (grid[cellIdx(p)] !== T.RESIDENTIAL) continue;
-    assert.truthy(isYard(p) || p.crop === 'mushroom', `${p.id} (${p.crop}) spilled onto a residential cell`);
+    // Ambient forage (`wa_`, BiomeProfiles.AMBIENT_FORAGE) is seated on its own cell's terrain.
+    assert.truthy(isYard(p) || p.crop === 'mushroom' || p.id.startsWith('wa_'), `${p.id} (${p.crop}) spilled onto a residential cell`);
   }
 });
 

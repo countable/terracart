@@ -93,7 +93,8 @@ test('grass fill: fields keep herbs below grass with separate persistent pickup 
     const mask = W.runSteps(W.grassFillSteps(TX, TY, N));
     assert.eq(cover.size, mask.reduce((sum, v) => sum + v, 0), cls + ' uses the shared clustered mask');
     for (let i = 0; i < mask.length; i++) assert.eq(cover.has(`${i % N}_${Math.floor(i / N)}`), !!mask[i], 'all three terrains agree cell-for-cell');
-    const herbs = r.wildplants.filter(p => p.crop !== 'longgrass' && p._biome === type);
+    // Ambient forage (`wa_`, BiomeProfiles.AMBIENT_FORAGE) is its own lane with its own IDs.
+    const herbs = r.wildplants.filter(p => p.crop !== 'longgrass' && p._biome === type && !p.id.startsWith('wa_'));
     if (cls !== 'pitch') assert.gt(herbs.length, 0, 'ordinary herbs survive');
     const hidden = herbs.filter(herb => cover.has(cellKey(herb)));
     if (cls !== 'pitch') {
