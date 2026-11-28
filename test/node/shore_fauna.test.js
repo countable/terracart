@@ -112,7 +112,8 @@ function pathPopulation(block = false, caught = new Set(), variant = 'promenade'
   return pathLift().call({ tileEdgeM: NB * CM }, [], pathCells, NB, 3, 4, CM, grid, { spawnWhy }, caught, entry);
 }
 test('path fauna: promenade-defined metal slimes stand beside paths with stable defeat identities', () => {
-  const ordinary = pathPopulation(), relocated = pathPopulation(true);
+  const slimes = (...args) => pathPopulation(...args).filter(c => c.kind === 'metal_slime');
+  const ordinary = slimes(), relocated = slimes(true);
   assert.eq(ordinary.length, Math.min(2, Math.floor(NB * CM / 300)));
   assert.gt(ordinary.length, 0);
   assert.eq(StreetVariants.VARIANT_BY_ID.promenade.pathFauna.metal_slime.perPathM, 300);
@@ -121,21 +122,45 @@ test('path fauna: promenade-defined metal slimes stand beside paths with stable 
   assert.eq(ordinary.map(c => c.id).join(), relocated.map(c => c.id).join(), 'safety leaves identities intact');
   for (const c of [...ordinary, ...relocated]) assert.eq(Math.abs(cellOf(c) % NB - 30), 1, 'every slime is adjacent to the path');
   for (const c of relocated) assert.gte(Math.floor(cellOf(c) / NB), NB - 5, 'restricted path verges remain empty');
-  assert.eq(pathPopulation(false, new Set(ordinary.map(c => c.id))).length, 0, 'defeated slimes remain gone');
+  assert.eq(slimes(false, new Set(ordinary.map(c => c.id))).length, 0, 'defeated slimes remain gone');
   assert.eq(pathLift().call({ tileEdgeM: NB * CM }, [], [], NB, 3, 4, CM, new Uint8Array(NB * NB).fill(T.SAND), {}, new Set()).length, 0, 'a pathless beach has no metal slime');
 });
 
 test('path fauna: Greenway deer use safe verges and stable catch identities', () => {
-  const a=pathPopulation(false,new Set(),'greenway'), b=pathPopulation(true,new Set(),'greenway');
+  const deer=(...args)=>pathPopulation(...args).filter(c=>c.kind==='deer');
+  const a=deer(false,new Set(),'greenway'), b=deer(true,new Set(),'greenway');
   assert.eq(a.length,Math.min(4,Math.floor(NB*CM/100)));
   assert.gt(a.length,0);
-  assert.truthy(a.every(c=>c.kind==='deer'));
   assert.eq(a.map(c=>c.id).join(),b.map(c=>c.id).join());
   for(const c of b) {
     assert.eq(Math.abs(cellOf(c)%NB-30),1);
     assert.gte(Math.floor(cellOf(c)/NB),NB-5);
   }
-  assert.eq(pathPopulation(false,new Set(a.map(c=>c.id)),'greenway').length,0);
+  assert.eq(deer(false,new Set(a.map(c=>c.id)),'greenway').length,0);
+});
+
+// Owner, Nov 2026: "there should be more animals along paths depending on
+// variant". Each friendly path theme declares its own animals as pathFauna
+// rows; the hostile themes stay bare, and a plain path adds none.
+test('path fauna: each path theme seats its own declared animals beside the path', () => {
+  const expected = { lantern: ['cat'], barricade: ['dog'], promenade: ['crab', 'metal_slime'], greenway: ['deer', 'rabbit'],
+    berry_trail: ['rabbit'], rocky_path: ['rabbit'], grassy_lane: ['rabbit'], old_growth_path: ['deer'],
+    haunted_forest_path: ['crow'], way_of_variety: ['chicken'] };
+  for (const [variant, kinds] of Object.entries(expected)) {
+    const rows = StreetVariants.VARIANT_BY_ID[variant].pathFauna, placed = pathPopulation(false, new Set(), variant);
+    assert.eq(Object.keys(rows).sort().join(), kinds.join(), `${variant} declares its animals`);
+    for (const kind of kinds) {
+      const mine = placed.filter(c => c.kind === kind);
+      assert.eq(mine.length, Math.min(rows[kind].max, Math.floor(NB * CM / rows[kind].perPathM)), `${variant} ${kind} count follows its row`);
+      for (const c of mine) assert.eq(Math.abs(cellOf(c) % NB - 30), 1, `${variant} ${kind} stands beside the path`);
+    }
+    assert.eq(new Set(placed.map(c => c.id)).size, placed.length, `${variant} ids are unique`);
+    assert.eq(new Set(placed.map(cellOf)).size, placed.length, `${variant} seats are distinct`);
+    assert.eq(placed.map(c => c.id).join(), pathPopulation(false, new Set(), variant).map(c => c.id).join(), `${variant} is deterministic`);
+    assert.eq(pathPopulation(false, new Set(placed.map(c => c.id)), variant).length, 0, `${variant} caught animals stay gone`);
+  }
+  for (const variant of ['golden_path', 'slime_trail', 'spider_path', 'poison_path', 'fire_path', 'paralysis_path', 'confusion_path', ''])
+    assert.eq(pathPopulation(false, new Set(), variant).length, 0, `${variant || 'plain'} paths add no animals`);
 });
 
 test('path fauna: each Park Path keeps one butterfly type, 1–3 seats and stable catches', () => {

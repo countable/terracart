@@ -765,7 +765,9 @@ pixels and decorative details do not define additional tap cells.
   existing Old Trade Road record remains valid for returning players.
 - Tapping a dilapidated section repairs it, and tapping a mended section with
   lamps relights them (`road-repair` handler); a mended section with no lamps,
-  or one out of reach, flashes its street's title instead. The tap is read
+  or one out of reach, flashes its street's title instead. A walking path is
+  never dilapidated, so a tap on one never asks to repair it; its lamps light
+  as the feet pass. The tap is read
   at its own point inside the cell (`StreetVariants.roadAtPoint`, through
   interact.js `roadUnderTap`), because most road cells are only partly
   covered by their band and some are crossed by two ways. Each band that

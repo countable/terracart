@@ -3,8 +3,9 @@
     const at = SCENE_SRC.indexOf('  ' + name + '('), end = SCENE_SRC.indexOf('\n  }\n', at);
     return new Function(`return ({ ${SCENE_SRC.slice(at, end + 4)} });`)()[name];
   }
+  const ADDED = {promenade:['crab'],greenway:['rabbit']};
   function sample() {
-    const totals = {shore: {}, path: {}}, counts = [], signatures = [];
+    const totals = {shore: {}, path: {}}, counts = [], signatures = [], added = {};
     const add = (type, list, tag) => {
       for (const c of list) totals[type][c.kind] = (totals[type][c.kind] || 0) + 1;
       counts.push([tag,list.length]);
@@ -29,10 +30,14 @@
         for(let y=0;y<N;y++) { const i=y*N+x;grid[i]=WorldGen.T.PATH;cells.push(i);if(mode==='holes'&&y<N/2) {spawnWhy[i-1]=WorldGen.SPAWN_WHY.RESTRICTED;spawnWhy[i+1]=WorldGen.SPAWN_WHY.RESTRICTED;} }
         const entry={grid,cellsPerEdge:N,tileEdgeM:edge,streetArea:new Uint8Array(N*N).fill(1),streetAreaVariants:new Uint8Array(N*N).fill(StreetVariants.VARIANT_BY_ID[variant].code)};
         const out=method('spawnPathVariantFauna').call(scene,[],cells,N,tx,ty,cellM,grid,{spawnWhy},new Set(),entry);
-        add('path',out,`path:${N}:${seed}:${variant}:${mode}`);
+        // Species added to these rows after the baseline (promenade crabs,
+        // greenway rabbits) are counted apart: the recorded hashes below must
+        // keep proving the original species never moved.
+        add('path',out.filter(c=>!ADDED[variant]?.includes(c.kind)),`path:${N}:${seed}:${variant}:${mode}`);
+        for(const c of out) if(ADDED[variant]?.includes(c.kind)) added[c.kind]=(added[c.kind]||0)+1;
       }
     }
-    return {totals,samples:counts.length,countsHash:fnv1a(JSON.stringify(counts)),identitiesAndSeatsHash:fnv1a(JSON.stringify(signatures))};
+    return {totals,added,samples:counts.length,countsHash:fnv1a(JSON.stringify(counts)),identitiesAndSeatsHash:fnv1a(JSON.stringify(signatures))};
   }
   // Recorded from main64cda139 before consolidation: 576 layouts spanning
   // four lengths,16 world seeds, restricted shoreline/verge holes and Nexus
@@ -44,6 +49,7 @@
       shore:{crab:2176,gull:448,sea_turtle:656},
       path:{deer:384,azure_butterfly:104,violet_butterfly:32,amber_butterfly:88,pink_butterfly:48,metal_slime:128},
     }));
+    assert.eq(JSON.stringify(result.added), JSON.stringify({crab:288,rabbit:288}),'later rows add their own animals');
     assert.eq(result.countsHash,3104163229,'every layout retains its count');
     assert.eq(result.identitiesAndSeatsHash,3891409059,'all baseline IDs and seats remain stable');
   });

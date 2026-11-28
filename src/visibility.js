@@ -11,10 +11,13 @@ const Visibility = (() => {
   // bit marks a CONCEALING cell — a bush, a hedge, a mid-to-large tree — whose
   // occupant is hidden from every viewer that is not directly adjacent.
   const CONCEAL = 4;
-  // A GRASS HIDE: a long-grass cell. It covers and conceals nobody (the grass
-  // is knee-high), but a grass lurker (a snake's roster row `ambush.hide`
-  // 'grass' — creature_ai.js lurkSpot) waits in one; concealingCellNear reads
-  // this bit for that hide and CONCEAL for the ordinary one.
+  // A GRASS HIDE: a long-grass cell. It hides nothing from the PLAYER (the
+  // grass is knee-high, so a snake lurking in one stays drawn), but a body
+  // crouched in it is unseen by FOES outside that very cell — no hearing
+  // exception (sightCover, grassHiddenFrom). A grass lurker (a snake's roster
+  // row `ambush.hide` 'grass' — creature_ai.js lurkSpot) waits in one;
+  // concealingCellNear reads this bit for that hide and CONCEAL for the
+  // ordinary one.
   const GRASS_HIDE = 8;
   const HIDE_BITS = { cover: CONCEAL, grass: GRASS_HIDE };
   function grassHide(o) { return !!o && o.kind === 'wildplant' && o.crop === 'longgrass'; }
@@ -227,13 +230,26 @@ const Visibility = (() => {
     const d = absCellDelta(scene, a.cellIX, a.cellIY, b.cellIX, b.cellIY);
     return Math.max(Math.abs(d.dx), Math.abs(d.dy)) > 1;
   }
+  // THE GRASS HIDE: a body standing in long grass is hidden from every viewer
+  // not standing in that same cell.
+  function grassHiddenFrom(scene, s, ax, ay, bx, by) {
+    const b = worldMetersToAbsCell(scene, bx, by);
+    if (!(hideBitsAt(s, b.cellIX, b.cellIY) & GRASS_HIDE)) return false;
+    const a = worldMetersToAbsCell(scene, ax, ay);
+    const d = absCellDelta(scene, a.cellIX, a.cellIY, b.cellIX, b.cellIY);
+    return d.dx !== 0 || d.dy !== 0;
+  }
   // What a VIEWER at (ax, ay) sees of a body at (bx, by): the ray's cover
-  // (coverBetween), raised to PARTIAL when the body stands concealed. The one
-  // sight question of the foes (Combat.seesTarget, the guards).
+  // (coverBetween); FULL when the body crouches in long grass outside the
+  // viewer's cell; else raised to PARTIAL when the body stands concealed. The
+  // one sight question of the foes (Combat.seesTarget, the guards).
   function sightCover(scene, ax, ay, bx, by) {
     const cover = api.coverBetween(scene, ax, ay, bx, by);
-    if (cover !== CLEAR || !ready(scene)) return cover;
-    return concealedFrom(scene, state(scene), ax, ay, bx, by) ? PARTIAL : CLEAR;
+    if (cover === FULL || !ready(scene)) return cover;
+    const s = state(scene);
+    if (grassHiddenFrom(scene, s, ax, ay, bx, by)) return FULL;
+    if (cover !== CLEAR) return cover;
+    return concealedFrom(scene, s, ax, ay, bx, by) ? PARTIAL : CLEAR;
   }
   function playerCover(scene, x, y) {
     if (!ready(scene)) return CLEAR;

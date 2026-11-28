@@ -1014,6 +1014,15 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   `BASELINE_DIR` containing the previous authored-building/palette sources.
 - Respect `FPS_LIMIT` and its elapsed-time cadence adapter. The default stays
   30 fps for battery life; `?fps=0` follows the display, including 120 Hz.
+  A lower rate goes through the adapter's `loop.setStepFps`, which can slow
+  the capped loop but never raise it: a story dialog (`_storyPause`) steps at
+  `STORY_PAUSE_FPS` because the held, dimmed map has nothing to show faster.
+  Power outside the loop follows the same idea of doing nothing for nobody:
+  `WakeIdle` (`scene_geo.js`) holds the screen wake lock only while the
+  player touches the screen or the body travels, so an abandoned phone
+  reaches its own screen timeout and the hidden page pauses the loop and
+  GPS; a standing player's presence frame is a 15 s heartbeat, and facing
+  alone is resent only past `FACING_SEND_DOT` (`multiplayer.js`).
   Wall-clock housekeeping must not count game steps. Feed Phaser's measured
   display interval to the adaptive tile-slice budget so a long slice cannot
   hide an 8.3 ms refresh as a 16.7 ms frame. Per-frame tile scans use
@@ -1024,7 +1033,12 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   use a derived plate-only index with the same chunk bounds and ordering as
   the object query, and read pressed state on every visit.
   The load profile's frame histogram covers foreground time from page load,
-  including startup. Visibility and page-cache suspensions reset its baseline;
+  including startup. Its POWER section reports what frame times cannot: held
+  foreground time per `__boot.state` name (wake lock, GPS watch, story
+  cadence), relay frames per `__boot.bump`, and the charge lost where the
+  Battery Status API exists (Chrome on Android). Hidden time is excluded and
+  the battery baseline restarts on resume or a charger change; a drain rate
+  needs ten unplugged minutes. Visibility and page-cache suspensions reset its baseline;
   visible stalls remain recorded. An unattributed gap means no named span was
   open, not proof of renderer work. Still-frame timing compares body position,
   camera peek and heading after the update; it does not imply animations stop.
@@ -1332,7 +1346,10 @@ the reach rim within the existing player-light radius.
   run only while `Gear.roadAutoRepair(save)` holds, and the sweep also waits
   for `Trail.repairEnabled(save)` (the first road-tap decision); disabled
   sweeps clear sight history, so startup, GPS fixes and body movement cannot
-  repair on their own.
+  repair on their own. Walking paths are pre-repaired: every
+  `Streets.restoredList` caller passes `Streets.isWalkingPath(tags)` (a lamp
+  its `path`) as `pre`, which answers the whole line restored, and
+  `_visitStreetLamps` lights path lamps without the ring.
   The reach sweep rejects tile squares outside the padded reach, then
   caches eligible line records, bounds and tile spans on each tile entry. A new
   entry or replacement `layers` array invalidates the geometry, so a cell move

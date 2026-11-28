@@ -676,6 +676,46 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
       `the opening screen shows the ring in ${quads.size}/4 quadrants: ${[...quads].join(',')}`);
   });
 
+  test('starter home seating: four berry bushes near Home, a flint a little further out', () => {
+    // Owner, Nov 2026: berry bushes in their near band, the flint past them.
+    const scene = makeScene(), entry = makeEntry();
+    run(scene, entry);
+    const of = crop => (entry.wildplants || []).filter(w => String(w.id).startsWith('starter_') && w.crop === crop);
+    const bushes = of('berry'), flint = of('flint');
+    assert.eq(bushes.length, SH_HA.QUOTA.berry, 'four berry bushes');
+    assert.eq(flint.length, SH_HA.QUOTA.flint, 'one flint');
+    const [blo, bhi] = SH_HA.STARTER_BANDS.berry, [flo, fhi] = SH_HA.STARTER_BANDS.flint;
+    for (const b of bushes) assert.inRange(cellsOut(b), blo - 1, bhi + 1, `${b.id} sits in the berry band`);
+    for (const f of flint) {
+      assert.inRange(cellsOut(f), flo - 1, fhi + 1, `${f.id} sits in the flint band`);
+      assert.gt(cellsOut(f), Math.max(...bushes.map(cellsOut)) - 1, 'the flint lies past the bushes');
+    }
+    assert.eq(new Set(bushes.map(b => Math.sign(Math.round(b.x / CELL_M - SPAWN - 0.5)) + ',' + Math.sign(Math.round(b.y / CELL_M - SPAWN - 0.5)))).size, 4,
+      'the bushes spread around the compass');
+    // A rebuild restores the same records.
+    const ids = [...bushes, ...flint].map(w => w.id).sort().join();
+    const again = makeEntry();
+    run(scene, again);
+    assert.eq(again.wildplants.filter(w => ['berry', 'flint'].includes(w.crop) && String(w.id).startsWith('starter_')).map(w => w.id).sort().join(), ids);
+  });
+
+  test('starter home seating: a finished pre-berry save tops up the bushes and flint once', () => {
+    const scene = makeScene(), entry = makeEntry();
+    run(scene, entry);
+    // Rewind to a v1 record that never had the new kinds.
+    const old = scene.save.starterHome;
+    old.placed = old.placed.filter(r => r.k !== 'berry' && r.k !== 'flint');
+    old.v = 1; old.done = true;
+    const before = old.placed.length;
+    const fresh = makeEntry();
+    run(scene, fresh);
+    const now = scene.save.starterHome;
+    assert.eq(now.v, 2);
+    assert.eq(now.placed.length, before + SH_HA.QUOTA.berry + SH_HA.QUOTA.flint, 'only the new kinds are added');
+    run(scene, makeEntry());
+    assert.eq(scene.save.starterHome.placed.length, now.placed.length, 'and only once');
+  });
+
   test('starter home seating: the food lands in the WILD PLANT stream', () => {
     // A mushroom is picked, not chopped: it belongs in entry.wildplants,
     // carrying a `crop` and the wildplant stream's own kind — not in
@@ -683,7 +723,7 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     // put it in the tap path for chopping and out of the one for foraging.
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
-    const shrooms = (entry.wildplants || []).filter(w => String(w.id).startsWith('starter_'));
+    const shrooms = (entry.wildplants || []).filter(w => String(w.id).startsWith('starter_mushroom_'));
     assert.eq(shrooms.length, SH_HA.QUOTA.mushroom, 'every mushroom is a wild plant');
     for (const w of shrooms) {
       assert.truthy(SH_HA.isStarterMushroom(w), `${w.id} carries the mushroom crop`);
@@ -702,7 +742,7 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     // now come from each item's index within its OWN pool.
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
-    const shrooms = (entry.wildplants || []).filter(w => String(w.id).startsWith('starter_'));
+    const shrooms = (entry.wildplants || []).filter(w => String(w.id).startsWith('starter_mushroom_'));
     const quads = new Set(shrooms.map((w) => {
       const dx = w.x / CELL_M - (SPAWN + 0.5), dy = w.y / CELL_M - (SPAWN + 0.5);
       return (dy < 0 ? 'N' : 'S') + (dx < 0 ? 'W' : 'E');
