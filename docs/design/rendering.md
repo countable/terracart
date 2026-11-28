@@ -1033,7 +1033,12 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   use a derived plate-only index with the same chunk bounds and ordering as
   the object query, and read pressed state on every visit.
   The load profile's frame histogram covers foreground time from page load,
-  including startup. Visibility and page-cache suspensions reset its baseline;
+  including startup. Its POWER section reports what frame times cannot: held
+  foreground time per `__boot.state` name (wake lock, GPS watch, story
+  cadence), relay frames per `__boot.bump`, and the charge lost where the
+  Battery Status API exists (Chrome on Android). Hidden time is excluded and
+  the battery baseline restarts on resume or a charger change; a drain rate
+  needs ten unplugged minutes. Visibility and page-cache suspensions reset its baseline;
   visible stalls remain recorded. An unattributed gap means no named span was
   open, not proof of renderer work. Still-frame timing compares body position,
   camera peek and heading after the update; it does not imply animations stop.

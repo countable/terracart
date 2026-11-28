@@ -3456,6 +3456,7 @@ class MapScene extends Phaser.Scene {
     if (this._storyCadence !== this._storyPause) {
       this._storyCadence = this._storyPause;
       this.game?.loop?.setStepFps?.(this._storyPause ? STORY_PAUSE_FPS : 0);
+      window.__boot?.state?.('story cadence', this._storyPause);
     }
     // Keep body.modal-open honest. The MutationObserver in
     // _installModalPadGate misses an overlay that is REMOVED from the document

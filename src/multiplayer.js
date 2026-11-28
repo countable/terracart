@@ -356,7 +356,10 @@ const Multiplayer = (function () {
     return { e, g, v };
   }
   function send(msg) {
-    if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(msg));
+    if (!S.ws || S.ws.readyState !== 1) return;
+    S.ws.send(JSON.stringify(msg));
+    // The load profile's POWER section: every frame wakes the radio.
+    if (typeof window !== 'undefined') window.__boot?.bump?.(msg.t === 'p' ? 'presence frames' : 'other relay frames');
   }
 
   // All enemy channels share the relay's cap, regardless of where their

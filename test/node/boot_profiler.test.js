@@ -32,6 +32,7 @@ function frameProfiler() {
     boot: window.__boot,
     frame(ms) { now += ms; nextFrame(now); },
     wait(ms) { now += ms; },
+    now: () => now,
     hidden(value) { document.hidden = value; handlers.get('visibilitychange')(); },
     event(name) { handlers.get(name)(); },
   };
@@ -52,6 +53,51 @@ test('boot profiler: browser suspension is excluded without hiding foreground st
   d.frame(400);
   assert.eq(d.boot.live.worst, 400, 'a real foreground stall remains visible');
   assert.eq(d.boot.hitches[0].during, 'unattributed (no named span)');
+});
+
+test('boot profiler: power states count held foreground time and stop while hidden', () => {
+  const d = frameProfiler(), B = d.boot;
+  B.state('screen wake lock', true); B.state('screen wake lock', true);   // idempotent
+  d.wait(60000);
+  B.state('GPS watch', true);
+  d.wait(60000);
+  d.hidden(true); d.wait(600000); d.hidden(false);
+  d.wait(60000);
+  B.state('screen wake lock', false);
+  d.wait(60000);
+  for (let i = 0; i < 8; i++) B.bump('presence frames');
+  const fg = 240000, lines = B.powerLines(fg).join('\n');
+  assert.eq(B.power.states['screen wake lock'].ms, 180000, 'ten hidden minutes are not held time');
+  assert.eq(B.power.states['screen wake lock'].n, 1);
+  assert.includes(lines, 'screen wake lock:');
+  assert.truthy(/screen wake lock:\s+3\.0 min \(75%\), 1x$/m.test(lines), lines);
+  assert.truthy(/GPS watch:\s+3\.0 min \(75%\), 1x, on now$/m.test(lines), lines);
+  assert.includes(lines, '8 presence frames (2.0/min)');
+  assert.includes(lines, 'battery: not readable on this browser');
+});
+
+test('boot profiler: battery drain needs an unplugged stretch and restarts on resume', () => {
+  const d = frameProfiler(), B = d.boot;
+  const bat = { level: 0.9, charging: false };
+  B.power.rebase = () => { B.power.battery = { bat, level0: bat.level, t0: d.now() }; };
+  B.power.rebase();
+  d.wait(5 * 60000); bat.level = 0.89;
+  assert.includes(B.powerLines(1).join('\n'), '90% → 89% over 5.0 min in the foreground — needs 10 min');
+  d.wait(25 * 60000); bat.level = 0.84;
+  assert.includes(B.powerLines(1).join('\n'), '90% → 84% over 30.0 min in the foreground (~12%/h)');
+  d.hidden(true); d.wait(3600000); bat.level = 0.5; d.hidden(false);
+  assert.includes(B.powerLines(1).join('\n'), '50% → 50% over 0.0 min', 'an hour in the pocket is not this game');
+  bat.charging = true;
+  assert.includes(B.powerLines(1).join('\n'), 'charging — unplug');
+});
+
+test('boot profiler (pin): the report prints POWER and the held states are wired', () => {
+  assert.includes(INDEX_HTML_SRC, "for (const line of B.powerLines(");
+  assert.includes(SCENE_GEO_SRC, "window.__boot?.state?.('screen wake lock', true)");
+  assert.includes(SCENE_GEO_SRC, "window.__boot?.state?.('screen wake lock', false)");
+  assert.includes(ALL_SRC['geo.js'], "window.__boot?.state?.('GPS watch', on)");
+  assert.includes(APP_JS_SRC, "window.__boot?.state?.('story cadence', this._storyPause)");
+  assert.includes(MULTIPLAYER_SRC, "window.__boot?.bump?.(msg.t === 'p' ? 'presence frames' : 'other relay frames')");
 });
 
 test('boot profiler: page cache lifecycle also resets the frame baseline', () => {

@@ -30,6 +30,9 @@ const Geo = (function () {
   let lastFix = null;
   const subs = new Set();
 
+  // The load profile's POWER section: how long the watch was really live.
+  function _power(on) { if (typeof window !== 'undefined') window.__boot?.state?.('GPS watch', on); }
+
   function _onFix(pos) {
     lastFix = pos;
     // Copy first — a subscriber may unsubscribe from inside its callback.
@@ -48,7 +51,7 @@ const Geo = (function () {
     // what a cold GPS start reports on its way to the first fix.
     if (err && err.code === 1 /* PERMISSION_DENIED */ && watchId != null) {
       try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
-      watchId = null;
+      watchId = null; _power(false);
       if (teardownTimer) { clearTimeout(teardownTimer); teardownTimer = null; }
     }
     for (const sub of [...subs]) {
@@ -64,6 +67,7 @@ const Geo = (function () {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return false;
     try {
       watchId = navigator.geolocation.watchPosition(_onFix, _onErr, OPTS);
+      _power(true);
     } catch (_) {
       watchId = null;
       return false;
@@ -97,7 +101,7 @@ const Geo = (function () {
       teardownTimer = null;
       if (subs.size) return;               // someone re-subscribed in the meantime
       try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
-      watchId = null;
+      watchId = null; _power(false);
     }, RELEASE_GRACE_MS);
   }
 
