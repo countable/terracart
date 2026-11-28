@@ -5525,6 +5525,9 @@ class MapScene extends Phaser.Scene {
   // castle turret's kill leaves the coin and nothing else.
   resolveDefeat(victim, source = 'player') {
     if (victim._rareIllusion) { this._damageEnemy(victim, 1, source); return; }
+    // Every defeat path (a pet's bite, a peer's kill, the player's blow) meets
+    // the boss-piece gate here: a serpent head is beaten, never caught.
+    if (this._bossPieceFelled?.(victim, source)) return;
     const save = this.save;
     save.caught = save.caught || [];
     if (save.caught.includes(victim.id)) return;

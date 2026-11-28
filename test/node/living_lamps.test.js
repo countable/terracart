@@ -210,6 +210,23 @@ test('living lamps: a WALKING PATH is pre-repaired and its lamps light as the fe
   });
 });
 
+// Regression: a fresh save walking a lit footway banked metres, and banked
+// metres are Trail.repairEnabled's opt-in, so the "Fix it?" question was
+// skipped. The lamp still lights; the walk banks nothing until opted in.
+test('living lamps: before the repair opt-in a path lamp lights but banks nothing', () => {
+  const entry = mkEntry('footway');
+  withTile(entry, () => {
+    const s = scene({ save: { energy: 10, reachUpgrades: 0, trail: {} } });
+    assert.falsy(Trail.repairEnabled(s.save), 'a fresh save has not opted in');
+    const L = s._streetLampsForTile(0, 0, entry).find(l => l.s > 100 && l.s < 200);
+    walkAway(s); s._visitStreetLamps(T0);
+    standAt(s, L);
+    assert.eq(s._visitStreetLamps(T0), 0, 'no metres before the opt-in');
+    assert.eq(Streets.lampVisitAt(s.save, L.id), T0, 'the lamp is still lit by walking past');
+    assert.falsy(Trail.repairEnabled(s.save), 'walking by is never the opt-in');
+  });
+});
+
 test("living lamps: without the Engineer's Ring walking past relights nothing; a tap does", () => {
   const entry = mkEntry('minor');
   withTile(entry, (clock) => {

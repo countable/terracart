@@ -21,6 +21,17 @@
     assert.falsy(CreatureSpawns.gateAtEntry(s,e,x,y,'goblin'));
     s.placedRockSet.clear();assert.truthy(CreatureSpawns.gateAtEntry(s,e,x,y,'goblin'));
   }));
+  // Regression: the player's fences are one save's edit. They block the live
+  // gate on the surface only, and never a generation pass (no `live` flag),
+  // which every player with the same tile shares.
+  test('creature gate: placed fences shape only live surface checks, never generation',()=>fixture((s,e,x,y,i)=>{
+    const at=worldMetersToAbsCell(s,x,y);s.placedRockSet=new Set([cellKeyFromAbsCell(at.cellIX,at.cellIY)]);
+    assert.falsy(CreatureSpawns.passableOpts(s,e,{},null,0,0).occupied.has(i),'a generation pass ignores the fence');
+    assert.truthy(CreatureSpawns.passableOpts(s,e,{},null,0,0,true).occupied.has(i),'the live cull reads it');
+    s.depth=2;
+    assert.falsy(CreatureSpawns.passableOpts(s,e,{},null,0,0,true).occupied.has(i),'a surface fence is not a cave wall');
+    assert.truthy(CreatureSpawns.gateAtEntry(s,e,x,y,'goblin'),'underground the cell stays open');
+  }));
   test('creature gate: walls remain blocked and only declared water species use water',()=>fixture((s,e,x,y,i)=>{
     for(const terrain of [WorldGen.T.CAVE_WALL,WorldGen.T.BUILDING,WorldGen.T.EXCLUSION_ROCK]){
       e.grid[i]=terrain;assert.falsy(CreatureSpawns.gateAtEntry(s,e,x,y,'goblin'));

@@ -60,6 +60,16 @@
     }
   });
 
+  // Regression: the classic gem nexus seats depth+1 foes from a three-kind
+  // list, so floor 3 asked for a fourth and minted it with no kind.
+  test('grove program: a floor-3 gemstone cavern seats a real kind in every enemy seat', () => {
+    const p = plan2(fixture(3, 'gemstone_cavern'));
+    assert.eq(p.areas[0].kind, 'gemstone_cavern');
+    assert.gt(p.encounters.length, 3, 'floor 3 seats four foes');
+    for (const e of p.encounters)
+      assert.truthy(e.kind && EnemyRoster.get(e.kind), `seat ${e.id} has a roster kind (saw ${e.kind})`);
+  });
+
   test('grove program: a flooded cistern paints a water moat with the cache island', () => {
     const f = fixture(1, 'flooded_cistern'), anchor = f.anchor;
     const source = { kind: 'chest', poiClass: 'park', id: 'cistern-grove-source', rank: 1,

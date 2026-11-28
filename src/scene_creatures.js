@@ -780,7 +780,7 @@ class SceneCreatures {
       if (!SpawnOwnership.isProtected(plant, this.save, savedIds)) continue;
       for (const i of SpawnOwnership.tileCells(this, footprintFrame, plant, tx, ty)) held.set(i, null);
     }
-    const creatureBlockers = CreatureSpawns.passableOpts(this, entry, {}, null, tx, ty).occupied;
+    const creatureBlockers = CreatureSpawns.passableOpts(this, entry, {}, null, tx, ty, true).occupied;
     const repainted = grid !== genGrid;
     const off = (t, allowOverlap = false, cls = 'minor') => {
       const i = idxOf(t.x, t.y);
@@ -912,8 +912,6 @@ class SceneCreatures {
     }
     // Publish full prop occupancy for loot and trap placement.
     entry._spawnOpts = { roadMask: null, spawnWhy: entry.spawnWhy, gameplayTiers: entry.gameplayTiers, occupied: occupiedIdx, pois: [] };
-    // The lost miner's one seat on the level under the trailer (LostMiner.seat).
-    if (typeof LostMiner !== 'undefined') yield* LostMiner.seatSteps(this, entry, tx, ty, depth, creatures, occupiedIdx);
     const creatureOpts = CreatureSpawns.passableOpts(this, entry, entry._spawnOpts, null, tx, ty);
     const creatureOccupied = creatureOpts.occupied;
     for (const c of creatures) {
@@ -1304,6 +1302,22 @@ class SceneCreatures {
       traps = (yield* Traps.spawnCaveSteps(genGrid, N, tx, ty, entry.tileEdgeM, depth,
         anchors, occupiedIdx, WorldGen.floorProfile(depth).trapDensityMul ?? Traps.DUNGEON_DENSITY_MUL, entry))
         .filter(t => !heldByPlayer.has(t._iy * N + t._ix));
+    }
+    // The lost miner's one seat on the level under the trailer (LostMiner.seat).
+    // He belongs to one save and only until found, so he is seated last, on a
+    // private copy of the occupancy: his cell never shifts the shared monster,
+    // coin, trap or legacy-defeat layout every player sees on this tile.
+    if (typeof LostMiner !== 'undefined') {
+      const minerTaken = new Set(occupiedIdx);
+      const cellOf = (x, y) => {
+        const cx = Math.floor((x - tx * entry.tileEdgeM) / cellSizeM);
+        const cy = Math.floor((y - ty * entry.tileEdgeM) / cellSizeM);
+        if (cx >= 0 && cy >= 0 && cx < N && cy < N) minerTaken.add(cy * N + cx);
+      };
+      for (const c of creatures) cellOf(c.x, c.y);
+      for (const c of coinDrops) cellOf(c.x, c.y);
+      for (const t of traps) cellOf(t.x, t.y);
+      yield* LostMiner.seatSteps(this, entry, tx, ty, depth, creatures, minerTaken);
     }
     yield 'cave population ready';
     entry.cavePopulation = cavePopulation;

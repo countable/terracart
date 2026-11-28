@@ -825,8 +825,12 @@ class SceneStreets {
     if (!entered.length) return 0;
     let paid = 0;
     const mul = this._roadMetresMul();
+    // Walking by still lights a path's lamp, but it banks nothing until the
+    // player has opted in to repair (Trail.repairEnabled: the first repair
+    // story). Banked metres would themselves count as that opt-in.
+    const credit = Trail.repairEnabled(this.save) ? undefined : false;
     for (const L of entered) {
-      const m = Streets.visitLamp(this.save, L, now) * mul;
+      const m = Streets.visitLamp(this.save, L, now, credit) * mul;
       if (!(m > 0)) continue;
       paid += m;
       const shown = Math.round(m);
