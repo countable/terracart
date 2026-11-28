@@ -2119,7 +2119,7 @@
       const surface = global.RoadSurfaces?.familyFor(f.tags);
       if (surface && typeof Streets !== 'undefined') {
         const length = Streets.lineLengthM(line, mvtToM);
-        const repaired = Streets.intersect(Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i)) || [], [[0, length]]);
+        const repaired = Streets.intersect(Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i), Streets.isWalkingPath(f.tags)) || [], [[0, length]]);
         for (const [a, b] of Streets.subtract([[0, length]], repaired)) {
           emitSurfaceInterval(scene, g, r, proj, widthPx, surface, false, a, b, false,
             (run, start, end) => addRun(widthPx, color, run, false, null, false, start, end, surface));
@@ -2154,7 +2154,7 @@
       // band (its faint stones and joint tint) beneath them, so a repair's
       // joints show the ground, not a translucent bed under the new stones.
       const repaired = g._pass && !isRail && styles && scene.save
-        ? Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i)) : null;
+        ? Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i), Streets.isWalkingPath(f.tags)) : null;
       for (const [a, b] of repaired || []) {
         const sub = Streets.subLineM(line, mvtToM, a, b);
         if (!sub || sub.length < 2) continue;
@@ -2203,7 +2203,7 @@
       for (const r of transportLines(tiles)) {
         const { f, line, i, mvtToM, originMx, originMy, tileKey, entry, fi } = r;
         if (!RAIL_CLASSES.has((f.tags && f.tags.class) || '')) {
-          const list = S.restoredList(scene.save, tileKey, S.lineKey(f, i));
+          const list = S.restoredList(scene.save, tileKey, S.lineKey(f, i), S.isWalkingPath(f.tags));
           if (list && list.length) {
             const widthPx = widthPxFor(scene, f.tags);
             const color = restoredColorFor(f.tags);

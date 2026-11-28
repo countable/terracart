@@ -719,7 +719,11 @@ STREET RESTORATION (the road band itself)
    until carried) brings back AUTOMATIC repair: carried, a stretch that has
    sat inside the lit reach CONTINUOUSLY for a short dwell
    (`PATH_STONE_DWELL_MS`) turns to clean cobble by itself, and lamps relight
-   as the feet pass (`Gear.roadAutoRepair`). Footpaths restore too. Rail and parking aisles never
+   as the feet pass (`Gear.roadAutoRepair`). WALKING PATHS (footways,
+   cycleways, paths — `Streets.isWalkingPath`) are never dilapidated: they
+   are drawn mended from the start, owe no repair and earn no restore metres,
+   and their lamps light (and pay their visit credit) whenever the feet pass,
+   ring or no ring (`Streets.restoredList`'s `pre`). Rail and parking aisles never
    (`WorldGen.isParkingAisle` — an aisle is not a street).
  - A STRETCH IS METRES, NOT CELLS: an interval of arclength along ONE LINE of
    one way, keyed by `Streets.lineKey` (never the feature alone — merged

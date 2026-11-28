@@ -1332,7 +1332,10 @@ the reach rim within the existing player-light radius.
   run only while `Gear.roadAutoRepair(save)` holds, and the sweep also waits
   for `Trail.repairEnabled(save)` (the first road-tap decision); disabled
   sweeps clear sight history, so startup, GPS fixes and body movement cannot
-  repair on their own.
+  repair on their own. Walking paths are pre-repaired: every
+  `Streets.restoredList` caller passes `Streets.isWalkingPath(tags)` (a lamp
+  its `path`) as `pre`, which answers the whole line restored, and
+  `_visitStreetLamps` lights path lamps without the ring.
   The reach sweep rejects tile squares outside the padded reach, then
   caches eligible line records, bounds and tile spans on each tile entry. A new
   entry or replacement `layers` array invalidates the geometry, so a cell move
