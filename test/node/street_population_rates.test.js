@@ -9,6 +9,9 @@
 const lentByRoad = c => c._spawnSource === 'zone-density' && c._spawnOwner?.startsWith('Roads and paths:')
   && !HabitatSpawns.densityRows(c._spawnOwner).some(r => r.kind === c.kind);
 const FAUNA_KINDS = new Set(Object.values(HabitatSpawns.DENSITY_ROWS).flat().filter(r => r.category === 'fauna').map(r => r.kind));
+// A theme's own animals added to its row after the baseline (Nov 2026: path
+// themes name their animals in DENSITY_ROWS) are counted apart the same way.
+const themedSince = c => c._spawnSource === 'zone-density' && c._spawnOwner === 'Roads and paths:barricade' && c.kind === 'dog';
 const lendsGround = variant => !HabitatSpawns.densityRows('Roads and paths:' + variant).some(r => r.category === 'fauna');
 test('street population rates: ambient fauna and foes plus finite residents retain sampled baseline budgets', () => {
  const previous=Difficulty.mode();
@@ -37,10 +40,10 @@ test('street population rates: ambient fauna and foes plus finite residents reta
    const gang=rule=>!!(StreetVariants.STREET_GANGS[rule]||StreetVariants.STREET_HORDES[rule]);
    assert.truthy(d.creatureRequests.some(q=>gang(q.rule)),variant+' holds a street gang post');
    if(lendsGround(variant)&&layout===0)assert.truthy(creatures.some(lentByRoad),variant+' lends its ground\'s animals back');
-   const base=creatures.filter(c=>!gang(c._streetRequest)&&!lentByRoad(c));
+   const base=creatures.filter(c=>!gang(c._streetRequest)&&!lentByRoad(c)&&!themedSince(c));
    assert.truthy(creatures.filter(c=>gang(c._streetRequest)).every(c=>c._streetGang?.sid&&Number.isInteger(c._streetGang.n)),variant+' gang bodies carry their visibility tag');
    sum.sites+=d.creatureRequests.filter(q=>!gang(q.rule)).length;
-   sum.lent+=creatures.filter(lentByRoad).length;
+   sum.lent+=creatures.filter(c=>lentByRoad(c)||themedSince(c)).length;
    sum.placed+=base.length;for(const c of base)sum.byKind[c.kind]=(sum.byKind[c.kind]||0)+1;
   }
   results[mode+':'+variant]=sum;

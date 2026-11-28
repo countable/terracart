@@ -99,6 +99,8 @@ vm.createContext(ctx);
 const FILES = [
   // The game-mode table — first, because items.js / combat.js / energy.js
   // read Difficulty.get() at call time and app.js pins it at boot.
+  // The Phaser canvas-texture patch: installs only when a Phaser global exists.
+  'phaser_canvas_texture.js',
   'enemy_roster.js', 'enemy_spawns.js', 'spawn_pipeline.js', 'creature_spawns.js', 'enemy_habitats.js', 'difficulty.js',
   'sprite_layout.js',
   'mvt.js', 'util.js', 'ground_materials.js', 'floor_wall_materials.js', 'polygon_geometry.js', 'particles.js', 'trail.js',

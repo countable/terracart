@@ -334,16 +334,45 @@
     assert.includes(row.surface.biomes,'GRASS','the corridor uses the shared native snake');
   });
 
+  // Owner, Nov 2026: "more animals along paths depending on variant", and
+  // "avoid unnecessary extra spawner paths": a theme's animals are fauna rows
+  // of the shared density table, seated by the one population pass.
+  test('habitat: path themes name their animals in the shared density table, not a spawner of their own', () => {
+    const H=HabitatSpawns, T=WorldGen.T, N=32, edge=N*7;
+    const expected={lantern:['cat'],barricade:['dog'],greenway:['butterfly','rabbit'],berry_trail:['rabbit'],rocky_path:['dog','rabbit'],
+      grassy_lane:['butterfly','chicken','rabbit'],old_growth_path:['deer','rabbit'],haunted_forest_path:['crow'],way_of_variety:['butterfly','chicken','rabbit']};
+    const landMost=Math.max(...['RESIDENTIAL','COMMERCIAL','ROCK','SAND','WASTELAND'].map(name=>
+      H.densityRows('Terrain:'+name).filter(r=>r.category==='fauna').reduce((sum,r)=>sum+r.per1000,0)));
+    for(const [id,kinds] of Object.entries(expected)) {
+      const rows=H.densityRows('Roads and paths:'+id).filter(r=>r.category==='fauna');
+      assert.eq(rows.map(r=>r.kind).sort().join(),kinds.join(),id+' declares its animals');
+      assert.gt(rows.reduce((sum,r)=>sum+r.per1000,0),landMost,id+' holds more animals than the town ground it replaces');
+      const seen=new Set();
+      for(let seed=0;seed<4;seed++) {
+        const entry={cellsPerEdge:N,tileEdgeM:edge,grid:new Uint8Array(N*N).fill(id==='old_growth_path'?T.FOREST:T.GRASS),objects:[],
+          gameplayTiers:new Uint8Array(N*N).fill(GameplayTiers.CORE),streetArea:new Uint8Array(N*N).fill(1),
+          streetAreaVariants:new Uint16Array(N*N).fill(StreetVariants.VARIANT_BY_ID[id].code)};
+        const creatures=WorldGen.runSteps(H.populationSteps({tileEdgeM:edge,save:{caught:[]}},entry,seed+3,9,
+          {skipLegacy:true,category:'fauna',spawnOpts:{gameplayTiers:entry.gameplayTiers}}));
+        assert.truthy(creatures.every(c=>kinds.includes(c.kind)&&c._spawnSource==='zone-density'),id+' seats only its own animals through the density pass');
+        for(const c of creatures) seen.add(c.kind);
+      }
+      assert.eq([...seen].sort().join(),kinds.join(),id+' seats every declared animal');
+    }
+    assert.eq(StreetVariants.STREET_VARIANTS.filter(row=>row.pathFauna).map(row=>row.id).sort().join(),'greenway,parkpath,promenade',
+      'pathFauna stays with its three counted exceptions');
+  });
+
   test('habitat: a road theme with no animals falls back to the land underneath, animals only', () => {
     const H=HabitatSpawns, T=WorldGen.T, entry={cellsPerEdge:2,grid:new Uint8Array([T.GRASS,T.FOREST,T.ROAD,T.GRASS])};
     const fauna=rows=>rows.filter(r=>r.category==='fauna').map(r=>r.kind+'@'+r.per1000).join();
     const enemies=rows=>rows.filter(r=>r.category==='enemy').map(r=>r.kind).join();
-    const own=H.densityRows('Roads and paths:grassy_lane');
+    const own=H.densityRows('Roads and paths:pottery');
     assert.eq(fauna(own),'','the fixture theme has no animals of its own');
-    assert.eq(fauna(H.densityRows('Roads and paths:grassy_lane',entry,0)),fauna(H.densityRows('Terrain:GRASS',entry,0)),'grass verge: grass animals');
-    assert.eq(fauna(H.densityRows('Roads and paths:grassy_lane',entry,1)),fauna(H.densityRows('Terrain:FOREST',entry,1)),'forest verge: forest animals');
-    assert.eq(fauna(H.densityRows('Roads and paths:grassy_lane',entry,2)),'','the road surface lends nothing');
-    assert.eq(enemies(H.densityRows('Roads and paths:grassy_lane',entry,0)),enemies(own),'the theme keeps its own enemies, never the land\'s');
+    assert.eq(fauna(H.densityRows('Roads and paths:pottery',entry,0)),fauna(H.densityRows('Terrain:GRASS',entry,0)),'grass verge: grass animals');
+    assert.eq(fauna(H.densityRows('Roads and paths:pottery',entry,1)),fauna(H.densityRows('Terrain:FOREST',entry,1)),'forest verge: forest animals');
+    assert.eq(fauna(H.densityRows('Roads and paths:pottery',entry,2)),'','the road surface lends nothing');
+    assert.eq(enemies(H.densityRows('Roads and paths:pottery',entry,0)),enemies(own),'the theme keeps its own enemies, never the land\'s');
     assert.eq(fauna(H.densityRows('Roads and paths:hedgerow',entry,0)),fauna(H.densityRows('Roads and paths:hedgerow')),'a theme with animals keeps exactly its own');
     assert.eq(fauna(H.densityRows('Nexus:meadow',entry,1)),fauna(H.densityRows('Nexus:meadow')),'Nexus owners never fall back');
   });
