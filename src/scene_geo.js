@@ -151,8 +151,14 @@ class SceneGeo {
       wakePending = true;
       try {
         const lock = await navigator.wakeLock.request('screen');
-        lock.addEventListener('release', () => { if (this._wakeLock === lock) this._wakeLock = null; });
+        // 'release' fires for our own WakeIdle release and the OS's on hide
+        // alike, so the load profile's held time closes on either.
+        lock.addEventListener('release', () => {
+          if (this._wakeLock === lock) this._wakeLock = null;
+          window.__boot?.state?.('screen wake lock', false);
+        });
         this._wakeLock = lock;
+        window.__boot?.state?.('screen wake lock', true);
       } catch (e) {
         // User-facing failure modes: page not visible, battery saver, etc.
         // No need to surface — the screen just times out normally.

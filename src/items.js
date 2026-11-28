@@ -15,6 +15,7 @@
 //   PRICES, BUY_LIST, STARTING_MONEY
 //   NON_TILLABLE, isTillable, isTillableCell   (which ground takes a hoe)
 //   INV_CATS, INV_CAT_BY_KEY, invCatForItem    (the inventory's type tabs)
+//   WAND_SPEC, wandChargesLeft, wandReadyIn, spendWandCharge (a wand's charges)
 
 // Crops sheet (the crop atlas, 9 cols x 16 rows of 16x16 cells).
 // Each crop = 1 row. In-world growth: col 0 (sprout) → col 4 (harvestable).
@@ -577,6 +578,63 @@ const SERPENT_IDOLS = (typeof EnemyRoster !== 'undefined' ? EnemyRoster.SERPENT_
 // The idol that raises a serpent of `tier` (the Wood idol for an unknown tier).
 function serpentIdolId(tier) { return (SERPENT_IDOLS.find(i => i.bossTier === tier) || SERPENT_IDOLS[0])?.id; }
 
+// ── THE WANDS ──────────────────────────────────────────────────────────────
+// A wand is a kept relic with CHARGES: each use spends one, and the last one
+// starts its rest — `cooldownMs` (a tome's hour, WAND_COOLDOWN_MS) — after
+// which every charge is back at once. A half-used wand keeps what it has
+// left. The ledger is save.wandCharges[id] = { used, readyAt }, one per wand
+// kind however many copies are carried.
+//   `sows`: held, a tap on free ground grows that wildplant crop as a
+//     player-owned piece (interact.js 'wand-sow'; it never regrows once
+//     picked). The Wand of Grass, T2.
+//   `of`: the Cast button works scroll `of`'s own effect without spending a
+//     scroll (scene_consumables.js _castWand), and the wand's tier is that
+//     scroll's plus one. Only scrolls no tome already channels get a wand:
+//     the raven and thunder are the tomes'. The Treasure Map is a chart,
+//     not a spell, so it has none.
+// `frame` is the wand's cell of Icons/Items/Wands.png.
+const WAND_COOLDOWN_MS = 60 * 60 * 1000;
+const WAND_SPEC = Object.freeze({
+  grass_wand: Object.freeze({ name: 'Wand of Grass', charges: 20, sows: 'longgrass', tier: 2, frame: 0,
+    blurb: 'Touch it to bare ground and long grass springs up. Spent, it rests a while before it wakes again.' }),
+  wind_wand: Object.freeze({ name: 'Wand of Wind', charges: 5, of: 'wind_scroll', frame: 1,
+    blurb: 'A gale coiled in pale wood. Each flick hurls the nearest foes away.' }),
+  fear_wand: Object.freeze({ name: 'Wand of Fear', charges: 5, of: 'fear_scroll', frame: 2,
+    blurb: 'Its dark tip makes every watching foe remember it is mortal.' }),
+  fireball_wand: Object.freeze({ name: 'Wand of Fireballs', charges: 5, of: 'fireball_scroll', frame: 3,
+    blurb: 'The ember at its tip never quite cools. Point it, and it blooms.' }),
+  bones_wand: Object.freeze({ name: 'Wand of Bones', charges: 5, of: 'bones_scroll', frame: 4,
+    blurb: 'Old bones answer its call and rise to fight beside you.' }),
+  wraith_wand: Object.freeze({ name: 'Wand of the Wraith', charges: 5, of: 'wraith_scroll', frame: 5,
+    blurb: 'A cold shade waits in the wood, eager to hunt.' }),
+  moonbeam_wand: Object.freeze({ name: 'Wand of Moonbeam', charges: 5, of: 'moonbeam_scroll', frame: 6,
+    blurb: 'Moonlight gathers along its shaft and runs out the way you face.' }),
+});
+function wandCooldownMs(id) { return WAND_SPEC[id]?.cooldownMs ?? WAND_COOLDOWN_MS; }
+// The rest still to run on wand `id` (ms), 0 when it holds charges.
+function wandReadyIn(save, id, now = Date.now()) {
+  const rec = save?.wandCharges?.[id];
+  return rec && rec.readyAt > now ? rec.readyAt - now : 0;
+}
+function wandChargesLeft(save, id, now = Date.now()) {
+  const spec = WAND_SPEC[id];
+  if (!spec) return 0;
+  const rec = save?.wandCharges?.[id];
+  if (!rec) return spec.charges;
+  if (rec.readyAt > 0) return rec.readyAt > now ? 0 : spec.charges;
+  return Math.max(0, spec.charges - Math.max(0, rec.used | 0));
+}
+// Spend one charge; false (nothing written) when the wand is resting. The
+// last charge starts the rest.
+function spendWandCharge(save, id, now = Date.now()) {
+  const left = wandChargesLeft(save, id, now);
+  if (!(left > 0)) return false;
+  const spec = WAND_SPEC[id], ledger = save.wandCharges ||= {};
+  const used = spec.charges - left + 1;
+  ledger[id] = used >= spec.charges ? { used, readyAt: now + wandCooldownMs(id) } : { used };
+  return true;
+}
+
 const MINERAL_ICON_SHEET = {
   ...Object.fromEntries(Object.keys(FURNITURE).map(id => [id, { sheet: 'furniture_icons', get frame() { return furnitureFrame(id); } }])),
   field_scope: { sheet: 'icon_field_scope', frame: 0 },
@@ -671,6 +729,9 @@ const MINERAL_ICON_SHEET = {
   renovation_permit: { sheet: 'icon_book', frame: 48 },
   // The Magic Hammer — the RPG pack's glowing hammer (Icons/Items/MagicHammer.png, see SOURCES.md).
   magic_hammer:    { sheet: 'icon_magic_hammer', frame: 0 },
+  // The wands — one strip of the RPG pack's wands (Icons/Items/Wands.png, see
+  // SOURCES.md); each WAND_SPEC row names its frame.
+  ...Object.fromEntries(Object.entries(WAND_SPEC).map(([id, w]) => [id, { sheet: 'icon_wands', frame: w.frame }])),
   pet_collar: { sheet: 'icon_amulets', frame: 0 },
   pet_guard_collar: { sheet: 'icon_amulets', frame: 1 },
   pet_fang_charm: { sheet: 'icon_amulets', frame: 2 },
@@ -1057,6 +1118,9 @@ const CARRIED_ITEM_SPEC = {
   marketeers_guild_badge: { guildRole: 'shop', guildDiscount: 0.1 },
   traders_guild_badge: { guildRole: 'trader', guildDiscount: 0.1 },
 };
+// A wand's tier: its scroll's plus one, or the row's own (WAND_SPEC above).
+for (const [id, w] of Object.entries(WAND_SPEC)) BASE_TIER[id] = w.of ? BASE_TIER[w.of] + 1 : w.tier;
+
 const ITEMS = [
   { id: "bed_quilted", name: "Quilted Cot", kind: 'furniture', baseTier: 1 },
   { id: "washtub", name: "Washing Tub", kind: 'furniture', baseTier: 1 },
@@ -1084,6 +1148,8 @@ const ITEMS = [
   { id: 'smiths_guild_badge', name: 'Smiths’ Guild Badge', kind: 'unique_relic' },
   { id: 'marketeers_guild_badge', name: 'Shopkeepers’ Guild Badge', kind: 'unique_relic' },
   { id: 'traders_guild_badge', name: 'Traders’ Guild Badge', kind: 'unique_relic' },
+  // The wands: kept, never spent — their charges are WAND_SPEC's (wandChargesLeft).
+  ...Object.entries(WAND_SPEC).map(([id, w]) => ({ id, name: w.name, kind: 'unique_relic', wand: true })),
   { id: 'toxic_seed', name: 'Toxic Seed', kind: 'seed', plants: 'creeping_vine', grows: 'creeping_vine', baseTier: 2 },
   ...Object.keys(CROP_ROW).map(c => ({
     id: `${c}_seed`, name: `${CROP_NAMES[c]} Seed`, kind: 'seed', grows: c,
@@ -1932,6 +1998,20 @@ for (const [id, row] of Object.entries(CONSUMABLE_SPEC)) {
   row.label = scene => { const w = scene._tomeWait?.(id); return w ? `Read · ${shortDuration(w.ms)}` : 'Read'; };
 }
 
+// The scroll wands' Cast button: a tap casts outright, no confirm, like a
+// tome's Read; while the wand rests the button greys and counts it down.
+for (const [id, w] of Object.entries(WAND_SPEC)) {
+  if (!w.of) continue;
+  CONSUMABLE_SPEC[id] = { wand: w.of, verb: 'Cast', title: `Cast the ${w.name}?`, immediate: true,
+    get: w.blurb,
+    usable: scene => scene.wandUsable(id),
+    disabled: scene => !scene.wandUsable(id),
+    label: scene => {
+      const wait = wandReadyIn(scene.save, id);
+      return wait > 0 ? `Cast · ${shortDuration(wait)}` : `Cast · ${wandChargesLeft(scene.save, id)}`;
+    } };
+}
+
 // Compatibility names keep existing consumers concise while the table remains
 // the only numeric owner.
 const HEALING_POTION_ENERGY = CONSUMABLE_SPEC.healing_potion.energy;
@@ -2242,6 +2322,7 @@ const ITEM_EFFECTS = {
   pet_rest_charm: 'A quiet warmth helps a tired companion recover.',
   field_scope: 'Distant branches sharpen into view through its worn brass tube.',
   compass: 'A red needle turns toward treasure still hidden beneath the ground.',
+  ...Object.fromEntries(Object.entries(WAND_SPEC).map(([id, w]) => [id, w.blurb])),
   orb: CONSUMABLE_SPEC.orb.get,
   goblet: 'A little warmth gathers in its bowl after every sip.',
   lucky_key: 'Fortune seems to turn with this little golden key.',

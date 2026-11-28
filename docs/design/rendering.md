@@ -1002,14 +1002,24 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   and recolors each distinct RGB only once per palette. Emblem atlases keep
   their original pixel art in a compact 128×32 texture with matching UVs.
   Normal scene startup passes `{review:false, defer:true}`: it skips flat-shop
-  review variants and only registers the models, because baking all of them
-  (thirty-odd 512×1024 materials) cost half a second of the boot for a handful
-  on screen. A timer started when the boot overlay lifts calls
-  `AuthoredBuildings.warm` for one model per tick; a building that needs its
-  model sooner bakes it on first ask (`modelFor`). That first ask is the one
-  pixel read a rebuild may make, and only until the warm-up finishes seconds
-  into the session. Review tools call the default `prepare`, which bakes
-  everything before returning and can add the review variants later.
+  review variants and only registers the models. Each model bakes on its first
+  ask (`modelFor`, about 40 ms in desktop Chrome), which is the one pixel read a
+  rebuild may make, once per material and palette per session. The game never
+  warms every registered model: that held roughly 140 MB of materials and roof
+  copies the map mostly never showed, and an iPhone 12 tab was killed (Safari
+  reloaded it) when a restore pushed it over its memory limit.
+  `AuthoredBuildings.warm` remains for tools. Review tools call the default
+  `prepare`, which bakes everything before returning and can add the review
+  variants later.
+- Phaser canvas textures keep no JS-heap copy of their pixels
+  (`src/phaser_canvas_texture.js`, loaded straight after Phaser). Phaser 3.87
+  reads a canvas texture back on creation and on `update`/`draw`/`clear`, and
+  kept that ImageData only for `getPixel`. That copy roughly equalled all
+  canvas-texture memory. The patch drops it, makes `update` a plain upload, and
+  has `getPixel` read its one pixel. Keep game code off a texture's
+  `data`/`pixels`/`imageData`: read the canvas context instead.
+  Measured at phone size (390×844, DPR 3) on the live map: heap 304→140 MB,
+  canvases 112→41 MB, GPU textures 178→109 MB.
   `test/authored-startup.cjs` checks geometry and pixels against an optional
   `BASELINE_DIR` containing the previous authored-building/palette sources.
 - Respect `FPS_LIMIT` and its elapsed-time cadence adapter. The default stays
@@ -1033,7 +1043,12 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   use a derived plate-only index with the same chunk bounds and ordering as
   the object query, and read pressed state on every visit.
   The load profile's frame histogram covers foreground time from page load,
-  including startup. Visibility and page-cache suspensions reset its baseline;
+  including startup. Its POWER section reports what frame times cannot: held
+  foreground time per `__boot.state` name (wake lock, GPS watch, story
+  cadence), relay frames per `__boot.bump`, and the charge lost where the
+  Battery Status API exists (Chrome on Android). Hidden time is excluded and
+  the battery baseline restarts on resume or a charger change; a drain rate
+  needs ten unplugged minutes. Visibility and page-cache suspensions reset its baseline;
   visible stalls remain recorded. An unattributed gap means no named span was
   open, not proof of renderer work. Still-frame timing compares body position,
   camera peek and heading after the update; it does not imply animations stop.
@@ -1620,8 +1635,8 @@ continue using their existing saved identities. The full mapping is maintained
 in [low-poly building styles](../art/lowpoly-building-styles.md).
 
 Source images load through `ASSETS`. `AuthoredBuildings.prepare` registers the
-models and bakes shared materials and roof palettes; the game defers that bake
-to a warm-up after boot (see the performance notes above). In a full
+models and bakes shared materials and roof palettes; the game bakes each model
+on first ask instead (see the performance notes above). In a full
 preparation batch each source atlas is read and indexed once; its roof colors
 reuse that index, and the scratch arrays are released after preparation. A
 model baked on its own reads its source itself. `test/authored-startup.cjs`

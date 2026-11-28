@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-56b4ee8f';
+    window.__shellVersion = 'shell-832fcb9a';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=96831b5c" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=0458f1cd" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -178,6 +178,47 @@
           if (!w) w = B.counts[name] = { n: 0, sum: 0, worst: 0 };
           w.n++; w.sum += n; if (n > w.worst) w.worst = n;
         },
+        // ── Power half ─────────────────────────────────────────────────
+        // Neither half above says what a session costs the battery: most of
+        // that is the screen, the GPS and the radio, which no frame time
+        // shows. This keeps the time each of those was held (state) and the
+        // traffic sent (bump), and — where the browser exposes it, Chrome on
+        // Android — the charge the phone actually lost. The clocks stop
+        // with the page: a hidden tab is not this game's drain.
+        power: { states: {}, sent: {}, battery: null, rebase: null },
+        state(name, on) {
+          let s = B.power.states[name];
+          if (!s) s = B.power.states[name] = { on: false, since: 0, ms: 0, n: 0 };
+          if (!!on === s.on) return;
+          if (on) { s.on = true; s.since = t(); s.n++; }
+          else { s.on = false; s.ms += Math.max(0, t() - s.since); }
+        },
+        bump(name) { B.power.sent[name] = (B.power.sent[name] || 0) + 1; },
+        // The report's POWER section. `fgMs` is foreground time since load.
+        powerLines(fgMs) {
+          const P = B.power, out = [], now = t();
+          const mins = (v) => (v / 60000).toFixed(1) + ' min';
+          const pct = (v) => fgMs > 0 ? ' (' + Math.min(100, v * 100 / fgMs).toFixed(0) + '%)' : '';
+          const b = P.battery;
+          if (!b) out.push('  battery: not readable on this browser (Chrome on Android only)');
+          else if (b.bat.charging) out.push('  battery: ' + Math.round(b.bat.level * 100) + '%, charging — unplug for a drain reading');
+          else {
+            const drop = (b.level0 - b.bat.level) * 100, span = now - b.t0;
+            out.push('  battery: ' + Math.round(b.level0 * 100) + '% → ' + Math.round(b.bat.level * 100) + '% over '
+              + mins(span) + ' in the foreground'
+              + (span >= 600000 && drop >= 2 ? ' (~' + (drop * 3600000 / span).toFixed(0) + '%/h)'
+                : ' — needs 10 min and a 2% drop for a rate'));
+          }
+          for (const name of Object.keys(P.states)) {
+            const s = P.states[name], held = s.ms + (s.on ? Math.max(0, now - s.since) : 0);
+            out.push('  ' + (name + ':').padEnd(22) + mins(held).padStart(10) + pct(held) + ', ' + s.n + 'x'
+              + (s.on ? ', on now' : ''));
+          }
+          const sent = Object.keys(P.sent);
+          if (sent.length && fgMs > 0) out.push('  sent: ' + sent.map((n) => P.sent[n] + ' ' + n
+            + ' (' + (P.sent[n] * 60000 / fgMs).toFixed(1) + '/min)').join(', '));
+          return out;
+        },
         frame(ms) {
           const L = B.live;
           L.n++; L.sum += ms;
@@ -213,6 +254,19 @@
           for (const e of l.getEntries()) B.long.push({ t: Math.round(e.startTime), ms: Math.round(e.duration) });
         }).observe({ entryTypes: ['longtask'] });
       } catch (_) { /* no longtask support (Safari) — the spans still land */ }
+      // The Battery Status API: level in whole percents, so only a long
+      // unplugged stretch says anything. The baseline restarts whenever the
+      // charger changes or the page comes back.
+      try {
+        if (typeof navigator !== 'undefined' && navigator.getBattery) {
+          navigator.getBattery().then((bat) => {
+            const rebase = () => { B.power.battery = { bat, level0: bat.level, t0: t() }; };
+            rebase();
+            bat.addEventListener('chargingchange', rebase);
+            B.power.rebase = rebase;
+          }).catch(() => {});
+        }
+      } catch (_) { /* no battery reading — the held-time lines still land */ }
       let _lastFrame = 0, _pageHidden = false, _pausedAt = null;
       const _syncVisibility = () => {
         const paused = _pageHidden || document.hidden;
@@ -221,6 +275,10 @@
           const elapsed = t() - _pausedAt;
           B.suspendedMs += elapsed;
           if (B._winCur) B._winCur.t0 += elapsed;
+          // Held states did not run while hidden; the charge that went
+          // meanwhile is somebody else's.
+          for (const k in B.power.states) { const s = B.power.states[k]; if (s.on) s.since += elapsed; }
+          if (B.power.rebase) B.power.rebase();
           _pausedAt = null;
         }
         _lastFrame = 0;
@@ -2161,6 +2219,10 @@
       // The histogram is the honest answer to "does it stutter": an average
       // hides the handful of 400 ms frames that are the entire complaint.
       const L = B.live;
+      // ── What it cost the battery ───────────────────────────────────
+      // Screen, GPS and radio, which the frame times below cannot show.
+      out.push('', 'POWER  (held time is foreground time; % of ' + ms(Math.max(0, performance.now() - (B.suspendedMs || 0))) + ')');
+      for (const line of B.powerLines(Math.max(0, performance.now() - (B.suspendedMs || 0)))) out.push(line);
       if (L.n > 30) {
         const E = ['  <16ms (60fps)', ' 16-33ms (30fps)', ' 33-50ms', ' 50-83ms',
                    ' 83-133ms', '133-250ms', '250-500ms', '0.5-1s', '   >1s'];
@@ -3233,8 +3295,9 @@
   </script>
   <script>window.__boot?.mark('scripts start');</script>
   <script src="vendor/phaser.js?v=3fa1b12c"></script>
+  <script src="src/phaser_canvas_texture.js?v=1d49fb75"></script>
   <script src="src/mvt.js?v=d6d1990a"></script>
-  <script src="src/enemy_roster.js?v=891a5691"></script>
+  <script src="src/enemy_roster.js?v=ecd06d0d"></script>
 
   <script src="src/enemy_spawns.js?v=68afd492"></script>
   <script src="src/spawn_pipeline.js?v=494353d8"></script>
@@ -3246,11 +3309,11 @@
   <script src="src/particles.js?v=139210f6"></script>
   <script src="src/trail.js?v=744d9048"></script>
   <script src="src/streets.js?v=db5bb682"></script>
-  <script src="src/street_variants.js?v=76d7b02d"></script>
+  <script src="src/street_variants.js?v=e3a2bda0"></script>
   <script src="src/street_signs.js?v=69bbefe1"></script>
   <script src="src/scenic.js?v=76288367"></script>
   <script src="src/zones.js?v=3cd2e130"></script>
-  <script src="src/zone_variant_data.js?v=b939deb6"></script>
+  <script src="src/zone_variant_data.js?v=377cbdf4"></script>
   <script src="src/terrain.js?v=c89a463c"></script>
   <script src="src/zone_variants.js?v=30f0e0de"></script>
   <script src="src/shrines.js?v=1e9270dc"></script>
@@ -3267,9 +3330,9 @@
   <script src="src/home_variant.js?v=2f3ca9e5"></script>
   <script src="src/coords.js?v=85d2df4c"></script>
   <script src="src/fog.js?v=f59fad6c"></script>
-  <script src="src/biome_profiles.js?v=8ee84f14"></script>
+  <script src="src/biome_profiles.js?v=21a66947"></script>
   <script src="src/rare_encounters.js?v=176dca38"></script>
-  <script src="src/habitat_spawns.js?v=112c9293"></script>
+  <script src="src/habitat_spawns.js?v=8f7b449e"></script>
   <script src="src/environment_populations.js?v=602a6f59"></script>
   <script src="src/traps.js?v=4c90ab4d"></script>
   <script src="src/whirlwinds.js?v=a87ce5a8"></script>
@@ -3297,7 +3360,7 @@
   <script src="src/geometry.js?v=8575e0b6"></script>
   <script src="src/gameplay_tiers.js?v=cbaf80a5"></script>
   <script src="src/generated_tile_cache.js?v=043e889f"></script>
-  <script src="src/worldgen.js?v=dd8e5437"></script>
+  <script src="src/worldgen.js?v=34854179"></script>
   <script src="src/castle_styles.js?v=71a85747"></script>
   <script src="src/ground_materials.js?v=dc83f28d"></script>
   <script src="src/textures.js?v=c85d14e2"></script>
@@ -3305,11 +3368,11 @@
   <script src="src/save.js?v=de1480c9"></script>
   <script src="src/dialog_item_art.js?v=b98d16c0"></script>
   <script src="src/selected_item_art.js?v=eda888ea"></script>
-  <script src="src/items.js?v=8caf49bf"></script>
+  <script src="src/items.js?v=935deda3"></script>
   <script src="src/inventory.js?v=f8d057a5"></script>
   <script src="src/energy.js?v=5863d6c4"></script>
   <script src="src/conditions.js?v=94ca613c"></script>
-  <script src="src/player_time.js?v=7d93c1ed"></script>
+  <script src="src/player_time.js?v=23530ef8"></script>
   <script src="src/potion_effects.js?v=f044e56e"></script>
   <script src="src/crops.js?v=286067fc"></script>
   <script src="src/rest.js?v=6c0c70e0"></script>
@@ -3356,7 +3419,7 @@
   <script src="src/pet_stories.js?v=5ccaeef4"></script>
   <script src="src/story_encounters.js?v=68d554a4"></script>
   <script src="src/lost_miner.js?v=786e16a9"></script>
-  <script src="src/interact.js?v=2740f56f"></script>
+  <script src="src/interact.js?v=34b00cb2"></script>
   <script src="src/play_tips.js?v=5eb387b7"></script>
   <script src="src/lighting_gpu.js?v=ad54fc09"></script>
   <script src="src/lighting.js?v=1cd2714a"></script>
@@ -3365,7 +3428,7 @@
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/enemy_protocol.js?v=d431fb24"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
-  <script src="src/multiplayer.js?v=4c0d3e79"></script>
+  <script src="src/multiplayer.js?v=7f0c37f4"></script>
   <script src="src/weather.js?v=63c8b3d5"></script>
   <script src="src/road_surfaces.js?v=0e8913bf"></script>
   <script src="src/street_lights.js?v=6ce8bec6"></script>
@@ -3407,10 +3470,10 @@
   <script src="src/floor_sandbox.js?v=096db8be"></script>
   <script src="src/sandbox_art.js?v=ec5360fe"></script>
   <script src="src/testtools.js?v=5767ffd9"></script>
-  <script src="src/geo.js?v=63ed1fae"></script>
+  <script src="src/geo.js?v=dfe73244"></script>
   <script src="src/art_thumbs.js?v=92c8e2e9"></script>
   <script src="src/modal_shell.js?v=b5a99969"></script>
-  <script src="src/scene_geo.js?v=f0d131b4"></script>
+  <script src="src/scene_geo.js?v=4ac52b56"></script>
   <script src="src/npc.js?v=4362dd63"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
   <script src="src/scene_creatures.js?v=eb6ad625"></script>
@@ -3419,11 +3482,11 @@
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_modules.js?v=e8e1834b"></script>
   <script src="src/compass_hud.js?v=53065f56"></script>
-  <script src="src/scene_create.js?v=ec976e45"></script>
+  <script src="src/scene_create.js?v=43c566a1"></script>
   <script src="src/scene_elevators.js?v=38e0b3e9"></script>
   <script src="src/scene_arena.js?v=f444910f"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>
-  <script src="src/scene_consumables.js?v=32860442"></script>
+  <script src="src/scene_consumables.js?v=55ff94d4"></script>
   <script src="src/scene_pets.js?v=db2fac4b"></script>
   <script src="src/scene_venues.js?v=4f724a05"></script>
   <script src="src/scene_furniture.js?v=4ab27686"></script>
@@ -3498,7 +3561,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=96831b5c';
+      const APP_SRC = 'src/app.js?v=0458f1cd';
       // How long the gate waits for that first fix before giving up and
       // booting at the default origin. A cold GPS start can take far longer
       // than this indoors, so app.js keeps its capture-then-reload path as a

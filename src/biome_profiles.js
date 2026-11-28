@@ -112,6 +112,22 @@
     Object.freeze({ crop: 'berry', share: 0.05, salt: 0x62657272, prefix: 'wvb', roads: Object.freeze([T.ROAD_MD]) }),
   ]);
   const VERGE_MUSHROOMS = VERGE_SCATTER[0];
+  // AMBIENT FORAGE (owner, Nov 2026: "densify the other areas a bit
+  // uniformly"): one final-grid pass seats a forage plant on `share` of every
+  // cell of these ordinary landcovers, each cell rolled off its own hash, the
+  // crop picked by a second roll from `crops` (weights). The deliberately empty
+  // ground (farmland, orchards, golf, piers) is Excluded by the spawn gate, so
+  // the shared wildplant cull keeps it bare; Nexus and Road Variant areas
+  // replace it like any other ambient scatter (WorldGen.isGeneralAmbientRecord,
+  // prefix `wa`). Survivors pass vergeAllows, the same soft-ground rule as the
+  // roadside lane, so a park or wasteland still refuses its blocked crops.
+  const AMBIENT_FORAGE = Object.freeze({
+    share: 0.12, salt: 0x616d6266, cropSalt: 0x63726f70, prefix: 'wa',
+    // Not RESIDENTIAL: its small-road variants already populate it (owner, Nov 2026).
+    terrains: Object.freeze([T.GRASS, T.COMMERCIAL, T.INDUSTRIAL, T.PARK, T.SCHOOL,
+      T.PITCH, T.PLAYGROUND, T.FOREST, T.GROVE, T.CHURCHYARD, T.WASTELAND]),
+    crops: Object.freeze([['mushroom', 0.3], ['berry', 0.25], ['flowers', 0.2], ['flint', 0.15], ['marigold', 0.1]]),
+  });
 
   // ── Families ──────────────────────────────────────────────────────────────
   // Every biome belongs to a base family. Unknown / unwired types fall back to
@@ -569,7 +585,7 @@
 
   // The accessors. The raw tables reach app.js as the bare globals below
   // (BIOME_FAUNA / FAUNA_ORDER for the fauna spawner), not through here.
-  const api = { T, flora, staticObjects, tint, atmos, mixHex, allows, exclusive, faunaAllows, yard, yardTrees, yardAllows, patch, patchMul, FLORA_PATCH, GRASS_FILL, VERGE_SCATTER, VERGE_MUSHROOMS, vergeAllows,
+  const api = { T, flora, staticObjects, tint, atmos, mixHex, allows, exclusive, faunaAllows, yard, yardTrees, yardAllows, patch, patchMul, FLORA_PATCH, GRASS_FILL, VERGE_SCATTER, VERGE_MUSHROOMS, AMBIENT_FORAGE, vergeAllows,
     PARK_CHARACTERS, PARK_CHARACTER_IDS, CEMETERY_CHARACTER, parkCharacterAt, parkCharacter, isParkPoi };
   global.BiomeProfiles = api;
   global.BIOME_PROFILES = BIOME_PROFILES;

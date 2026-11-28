@@ -168,15 +168,17 @@ access or tile lifecycle mechanics.
   include tile-boundary cuts: this does not claim to stitch an entire OSM path
   across tiles. Variety's three snakes are likewise section-owned requests,
   separate from ambient density, and remain inside the winning corridor.
-  Each friendly path theme names its own animals as `pathFauna` length rows
-  on its `StreetVariants` row (one per `perPathM` of that theme's path cells
-  in the tile, capped at `max`): cats on Lantern Row, dogs at a Barricade,
-  crabs on the Promenade, deer and rabbits on a Greenway, rabbits on Berry
-  Trail, Grassy Lane and Rocky Path, deer on Old Growth Path, crows on the
-  Haunt and chickens on the Way of Variety. Slime, Spider, geyser and Golden
-  paths declare none. Rows walk in declared order, so an added species never
-  moves an earlier one's seats; the pass reads `T.PATH` cells only, so a
-  Small road wearing the same row gains nothing.
+  A road or path theme's ordinary animals are fauna rows of its
+  `HabitatSpawns.DENSITY_ROWS` entry (`Roads and paths:<id>`), the same table
+  every variant uses: cats on Lantern Row, dogs at a Barricade, rabbits on a
+  Greenway and Berry Trail, rabbits and dogs on Rocky, rabbits, butterflies
+  and chickens on Grassy Lane, deer and rabbits on Old Growth, crows on the
+  Haunt, chickens, rabbits and butterflies on the Way of Variety. A theme with
+  no fauna row borrows the fauna rows of the land underneath (`densityRows`);
+  one with its own keeps exactly those, so its rates sit above the land's.
+  `pathFauna` stays only for the three section- or length-counted exceptions
+  (Promenade metal slimes, Greenway deer, Park Path butterflies); add new
+  path animals as density rows, not `pathFauna` rows.
 - Bush ambushers (`EnvironmentalPopulations.BUSH_AMBUSHERS`, `bushes`) run
   last, after path fauna and before the per-player cull, so no earlier seat
   moves. Each wild bush (`BUSH_CROPS`, never a nest or golden bush) rolls once
@@ -359,6 +361,14 @@ spawn-rate roll.
   cell's road is the nearest painted `ROAD_MD`/`ROAD_LG` cell within two cells.
   The plants take the ordinary wildplant cull and `BiomeProfiles.vergeAllows`
   (any soft ground the biome does not block) instead of the biome's flora list.
+- Ambient forage (`BiomeProfiles.AMBIENT_FORAGE`) seats a weighted forage
+  crop on a uniform share of ordinary landcover cells (grass, commercial,
+  parks, schools, forest and similar; not residential, which its small-road
+  variants populate), each rolled off its cell
+  hash in the final-grid pass. It is ordinary ambient scatter (`wa_` ids):
+  the spawn gate keeps Excluded ground such as farmland, orchards and golf
+  bare, and Nexus and Road Variant areas replace it. Survivors pass
+  `vergeAllows`.
   Plain Small-road verges
   sample herb seats on both sides every 21 metres; PetNip is the common roll,
   Nettle the rare one. The ordinary spawn gate excludes unsafe seats, road
@@ -598,7 +608,12 @@ spawn-rate roll.
   barricades reuse the wild obstacle's art, slowing, damage and axe/fire/kit
   clearing rules; floor-tagged records survive reloads without reappearing
   after removal. Chopping a crafted barricade returns its recipe wood cost
-  without a shiny bonus.
+  without a shiny bonus. `save.barricades` holds every player-placed
+  wildplant, its `crop` naming which (`interact.js commitPlacedWildplant`).
+  The T2 Wand of Grass (`WAND_SPEC.grass_wand`, 20 charges) is the other
+  writer: held, a tap on free surface soil a hoe would take (`isTillableCell`,
+  the `minor` spawn policy, never a road band, Home or a cave) grows
+  player-owned long grass for one charge. It never regrows once picked.
 - Indoor mall POIs retain their original map cells instead of migrating to
   building frontage. `WorldGen.indoorMallPoisSteps` classifies each source
   building component independently: at least 4,000 m², at least 9 distinct
@@ -1133,6 +1148,10 @@ spawn-rate roll.
   Decorative palette cuts do not alter coverage, POIs, connections or finite
   finds and guards. Ancient Grove's former bramble seats remain reserved empty
   through its authored material keep chance, so gap grass cannot refill them.
+- Marine Meadow (the beach park) repeats a six-cell dune clump: long grass round
+  pale sea-flowers with a shell pair on its open side, plus gap grass drawn to
+  the clump. Its palm shrubs and driftwood stay in the POI only; background
+  palms, driftwood and barrels remain cut.
 - Mushroom groves use a Hilbert background with a 60:40 giant-to-small mushroom
   mix. Reduced material affinity distributes giant caps more evenly; the
   repeating 29-cell plan has 133 giant and 89 small mushrooms before exclusions,
