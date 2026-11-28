@@ -44,6 +44,7 @@ test('consumables: one action row names every button method', () => {
     'frost_powder', 'torch', 'starflower', 'sapphire', 'rope', 'throwing_spear', 'javelin', 'rubble', 'forgetmenot', 'wildrose', 'shiny_egg',
     'tome_reach', 'tome_raven', 'tome_thunder', 'tome_speed', 'tome_shielding', 'tome_healing', 'tome_blight', 'tome_fire_wall', 'tome_frost_aura',
     'fireball_scroll', 'explosive_flask', 'fear_scroll', 'wind_scroll', 'moonbeam_scroll', 'treasure_map', 'sleep_powder', 'psychosis_powder', 'hardworking_potion', 'grip_potion', 'poison_flask', ...SERPENT_IDOLS.map(i => i.id),
+    ...Object.keys(WAND_SPEC).filter(id => WAND_SPEC[id].of),
   ];
   const actionIds = Object.keys(CONSUMABLE_SPEC).filter(id => CONSUMABLE_SPEC[id].verb);
   assert.eq(actionIds.slice().sort().join('|'), ids.slice().sort().join('|'),
@@ -52,11 +53,13 @@ test('consumables: one action row names every button method', () => {
     const row = CONSUMABLE_SPEC[id];
     assert.truthy(ITEM_BY_ID[id], `${id}: real item`);
     assert.truthy(row && row.verb && row.title, `${id}: complete action row`);
-    assert.truthy(row.buff || row.tome || row.method || /\n  \w+_(scroll|powder): \{ noun:/.test(SCENE_SRC), `${id}: routed by a column or a method`);
+    assert.truthy(row.buff || row.tome || row.wand || row.method || /\n  \w+_(scroll|powder): \{ noun:/.test(SCENE_SRC), `${id}: routed by a column or a method`);
     // _useConsumable routes by column: a `buff` row to _useTimedBuff, a `tome`
-    // row to _readTome, a CAST_ROWS row to _castOnFoes; the rest by `method`.
+    // row to _readTome, a `wand` row to _castWand, a CAST_ROWS row to
+    // _castOnFoes; the rest by `method`.
     if (row.buff) assert.truthy(Buffs.KINDS[row.buff], `${id}: a timed buff (Buffs row ${row.buff})`);
     else if (row.tome) assert.truthy(CONSUMABLE_SPEC[row.tome.of], `${id}: a tome of ${row.tome.of}`);
+    else if (row.wand) assert.truthy(CONSUMABLE_SPEC[row.wand] && ITEM_BY_ID[row.wand].scroll, `${id}: a wand of ${row.wand}`);
     else if (new RegExp(`\\n  ${id}: \\{ noun:`).test(SCENE_SRC)) assert.truthy(true, `${id}: a CAST_ROWS row`);
     else assert.truthy(new RegExp(`\\n  (?:async )?${row.method}\\(`).test(SCENE_SRC), `${id}: MapScene implements ${row.method}`);
   }

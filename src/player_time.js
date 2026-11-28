@@ -30,6 +30,7 @@
     delete save.tomeDays;
     delete save.tomeReadyAt;
     delete save.tomeMagicCd;
+    delete save.wandCharges;  // every wand's charges back (items.js WAND_SPEC)
     scene._throwReadyAt = 0;
     scene._nextBlowT = 0;
     scene._nextShotT = {};
@@ -55,7 +56,8 @@
 
   // Bring every running ITEM cooldown closer — the same item gates reset()
   // clears: the bite (save.eatReadyAt), each resting tome
-  // (save.tomeMagicCd[id]) and the shared throw recovery
+  // (save.tomeMagicCd[id]), each resting wand (save.wandCharges[id].readyAt)
+  // and the shared throw recovery
   // (scene._throwReadyAt, a performance.now clock). Each timer loses
   // max(cutMs, frac × what is left on IT), never past ready; a timer already
   // run out is untouched. Lighting a Torch calls it (CONSUMABLE_SPEC.torch
@@ -73,6 +75,13 @@
     if (cd && typeof cd === 'object') {
       for (const id of Object.keys(cd)) {
         if (typeof cd[id] === 'number' && cd[id] > now) { cd[id] = now + cutLeft(cd[id] - now, cutMs, frac); n++; }
+      }
+    }
+    // A resting wand (items.js WAND_SPEC) wakes sooner the same way.
+    const wands = save.wandCharges;
+    if (wands && typeof wands === 'object') {
+      for (const rec of Object.values(wands)) {
+        if (typeof rec?.readyAt === 'number' && rec.readyAt > now) { rec.readyAt = now + cutLeft(rec.readyAt - now, cutMs, frac); n++; }
       }
     }
     if ((scene._throwReadyAt || 0) > perfNow) {

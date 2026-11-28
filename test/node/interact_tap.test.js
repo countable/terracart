@@ -702,6 +702,7 @@ test('TAP_HANDLERS: full handler-name list matches the known snapshot', () => {
     'light-fire',
     'place-magic-trap',
     'place-barricade',
+    'wand-sow',
     'place-rock',
     'planted',
     'fishing',
