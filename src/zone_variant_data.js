@@ -7854,6 +7854,7 @@
     },
     "foundationSizeCells": 5,
     "sapphireAbundanceMultiplier": 0.25,
+    "stripMineMushroomShare": 0.08,
     "clusterGapCells": 3,
     "sourceJoinM": 2,
     "siteNames": {

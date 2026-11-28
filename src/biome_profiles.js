@@ -96,6 +96,13 @@
   const GRASS_FILL = { crop: 'longgrass', pattern: 'grassfill', salt: S.LONGGRASS,
     terrains: Object.freeze([T.GRASS, T.SCHOOL, T.PITCH]),
     dMin: 0.08, dMax: 0.16, spacing: 16, radiusMin: 5.5, radiusMax: 7.5, dense: 0.94 };
+  // ROADSIDE MUSHROOMS (owner, Nov 2026: "scatter more mushrooms around md and
+  // lg roadsides"): one final-grid pass seats a pickable mushroom on this
+  // share of Major-and-Medium road verge cells (WorldGen.ROAD_CLASS_MAJOR_VERGE),
+  // each cell rolled independently off its own hash and this salt. The plant
+  // then passes the ordinary wildplant cull (road, pad, spawn gate) and
+  // vergeAllows below, never the biome's own flora list.
+  const VERGE_MUSHROOMS = Object.freeze({ crop: 'mushroom', share: 0.08, salt: 0x6d757368 });
 
   // ── Families ──────────────────────────────────────────────────────────────
   // Every biome belongs to a base family. Unknown / unwired types fall back to
@@ -396,6 +403,10 @@
     return GROUND.has(type);
   };
   const exclusive = (crop) => !!EXCLUSIVE_TYPES[crop];
+  // vergeAllows(crop, type): may a ROADSIDE plant (VERGE_MUSHROOMS) survive on
+  // this cell? Any soft ground the biome does not block it from — a verge is
+  // its own lane, so a grass or residential kerb grows one too.
+  const vergeAllows = (crop, type) => type !== T.GOLF && GROUND.has(type) && !get(type).blockedFlora?.includes(crop);
   // yard(type): the biome's yard-flora row (see FAMILY_PROFILE.urban.yard), or
   // null. yardAllows(crop, type): may a YARD-LANE plant survive on this cell?
   // Everything allows() tolerates, plus the yard's own crops on a cell whose
@@ -549,7 +560,7 @@
 
   // The accessors. The raw tables reach app.js as the bare globals below
   // (BIOME_FAUNA / FAUNA_ORDER for the fauna spawner), not through here.
-  const api = { T, flora, staticObjects, tint, atmos, mixHex, allows, exclusive, faunaAllows, yard, yardTrees, yardAllows, patch, patchMul, FLORA_PATCH, GRASS_FILL,
+  const api = { T, flora, staticObjects, tint, atmos, mixHex, allows, exclusive, faunaAllows, yard, yardTrees, yardAllows, patch, patchMul, FLORA_PATCH, GRASS_FILL, VERGE_MUSHROOMS, vergeAllows,
     PARK_CHARACTERS, PARK_CHARACTER_IDS, CEMETERY_CHARACTER, parkCharacterAt, parkCharacter, isParkPoi };
   global.BiomeProfiles = api;
   global.BIOME_PROFILES = BIOME_PROFILES;

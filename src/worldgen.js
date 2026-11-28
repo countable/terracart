@@ -6254,6 +6254,24 @@
           cellId('wp', tx, ty, ix, iy), { _ix: ix, _iy: iy }));
       }
     }
+    // ROADSIDE MUSHROOMS (BiomeProfiles.VERGE_MUSHROOMS): a share of the
+    // Major-and-Medium road verge cells, each rolled off its own cell hash, so
+    // no other stream moves. `_verge` sends them through vergeAllows in the
+    // occupancy sweep; the wildplant cull below still applies.
+    if (roadClass && BiomeProfiles.VERGE_MUSHROOMS) {
+      const vm = BiomeProfiles.VERGE_MUSHROOMS;
+      for (let iy = 0; iy < h; iy++) {
+        if ((iy & 7) === 0) yield 'verge mushroom rows';
+        for (let ix = 0; ix < w; ix++) {
+          // The verge is never road ground (roadMask 0), though the band bit
+          // marks every cell it so much as grazes, verge included.
+          if (!(roadClass[iy * w + ix] & ROAD_CLASS_MAJOR_VERGE)) continue;
+          if (((murmurMix32(cellHash(tx, ty, ix, iy) ^ vm.salt) >>> 0) / 4294967296) >= vm.share) continue;
+          const { mx, my } = cellCenterMeters(ix, iy);
+          wildplants.push(makeWildplant(vm.crop, mx, my, cellId('wv', tx, ty, ix, iy), { _ix: ix, _iy: iy, _verge: true }));
+        }
+      }
+    }
     let streetRockRefused = null;
     // Post-pass: mineralrock cleanup. The polygon feature loop processes
     // landuse, roads, and buildings in MVT-supplied order, so a mineralrock
@@ -6605,7 +6623,7 @@
       wpOccI++;
       const t = grid[wp._iy * w + wp._ix];
       const cellKey = `${wp._ix}_${wp._iy}`;
-      const grows = (wp._yard ? BiomeProfiles.yardAllows(wp.crop, t) : BiomeProfiles.allows(wp.crop, t))
+      const grows = (wp._yard ? BiomeProfiles.yardAllows(wp.crop, t) : wp._verge ? BiomeProfiles.vergeAllows(wp.crop, t) : BiomeProfiles.allows(wp.crop, t))
         && !(parkCells && parkCells[wp._iy * w + wp._ix] && BiomeProfiles.exclusive(wp.crop));
       const cover = wp.crop === 'longgrass' && grassTerrains.has(t);
       const free = cover ? !grassBlockedCells.has(cellKey) && !grassCoverCells.has(cellKey) : !occupiedCells.has(cellKey);

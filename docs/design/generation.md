@@ -342,6 +342,11 @@ spawn-rate roll.
   Existing grass IDs remain unchanged; a newly shared grass cell receives a
   `_grass` suffix only when its underlying plant already owns that ID.
   School fields retain common PetNip and rarer Nettle beneath the cover.
+- Major-and-Medium road verges (`WorldGen.ROAD_CLASS_MAJOR_VERGE`, never road
+  ground) grow pickable mushrooms on `BiomeProfiles.VERGE_MUSHROOMS.share` of
+  their cells, each rolled off its own cell hash in the final-grid pass. They
+  take the ordinary wildplant cull and `BiomeProfiles.vergeAllows` (any soft
+  ground the biome does not block) instead of the biome's flora list.
   Plain Small-road verges
   sample herb seats on both sides every 21 metres; PetNip is the common roll,
   Nettle the rare one. The ordinary spawn gate excludes unsafe seats, road
@@ -1213,6 +1218,10 @@ spawn-rate roll.
   unloaded neighbours never count as boundary evidence. Ordinary hazard,
   transport, private-ground and occupancy gates still apply; tier ownership is
   unchanged. This adds no ambient vent or sinkhole inside the quarry.
+- Strip mines grow pickable mushrooms in the leftover cut: after the stone
+  rings and Sapphires, each remaining cell rolls its own salt against
+  `quarryLayouts.stripMineMushroomShare` (clipped strip mines apply it after
+  their crystal/stone/barrel bands), so no earlier material moves.
 - Rocky Road/Path also opts into the shared cave-in lifecycle: an 8% roll on
   first contact starts a 2–5-cell cluster with a five-second warning. Two clear
   sections every eight dressing samples leave room for interior collapses. Bounded

@@ -73,6 +73,7 @@
   }
   function* planSteps(s, { N, tx = 0, ty = 0 }) {
     const settings = root.ZoneVariantData.quarryLayouts;
+    const STRIP_MUSHROOM_SALT = 0x6d75;
     const { min: minPatch, max: maxPatch } = settings.patchSizeCells;
     const plan = { background: new Map(), wallFrames: new Map(), finds: [], pool: [], clear: new Set(), landmarks: [] };
     const cells = s.cells.slice().sort((a, b) => a - b), covered = new Set(cells);
@@ -97,6 +98,9 @@
         if (h < d.crystal) put(x, y, 'crystal');
         else if (h < d.crystal + d.stone) put(x, y, 'stone');
         else if (h < d.crystal + d.stone + (d.barrel || 0)) put(x, y, 'barrel');
+        // A strip mine's leftover ground grows mushrooms (stripMineMushroomShare),
+        // off its own salt so the bands above keep their cells.
+        else if (id === 'quarry-strip-mine' && hash(x, y, STRIP_MUSHROOM_SALT) < settings.stripMineMushroomShare) put(x, y, 'mushroom');
       }
       return plan;
     }
@@ -287,6 +291,14 @@
         const x = i % N, y = Math.floor(i / N); return (x + y) % 7 === 0 || (y % 7 === 2 && x - left > 23);
       }).sort((a, b) => hash(a % N, Math.floor(a / N), 113) - hash(b % N, Math.floor(b / N), 113) || a - b);
       for (const i of candidates.slice(0, Math.round(candidates.length * settings.sapphireAbundanceMultiplier))) plan.background.set(i, 'crystal');
+      // MUSHROOMS in the cut (owner, Nov 2026): the bare rings between the
+      // stone ones, each cell rolled off its own salt, after the stone and
+      // the Sapphires so neither moves. put() skips any cell already taken.
+      for (let n = 0; n < cells.length; n++) {
+        if ((n & 255) === 0) yield 'quarry mushrooms';
+        const i = cells[n], x = i % N, y = Math.floor(i / N);
+        if (hash(x, y, STRIP_MUSHROOM_SALT) < settings.stripMineMushroomShare) put(x, y, 'mushroom');
+      }
     }
     if (s.a.owned) {
       if (id === 'quarry-stronghold') for (const seats of foundationSeats.slice(0, s.variant.finds.count)) {
