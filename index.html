@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-3f4de7d7';
+    window.__shellVersion = 'shell-4b7f27a4';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -178,47 +178,6 @@
           if (!w) w = B.counts[name] = { n: 0, sum: 0, worst: 0 };
           w.n++; w.sum += n; if (n > w.worst) w.worst = n;
         },
-        // ── Power half ─────────────────────────────────────────────────
-        // Neither half above says what a session costs the battery: most of
-        // that is the screen, the GPS and the radio, which no frame time
-        // shows. This keeps the time each of those was held (state) and the
-        // traffic sent (bump), and — where the browser exposes it, Chrome on
-        // Android — the charge the phone actually lost. The clocks stop
-        // with the page: a hidden tab is not this game's drain.
-        power: { states: {}, sent: {}, battery: null, rebase: null },
-        state(name, on) {
-          let s = B.power.states[name];
-          if (!s) s = B.power.states[name] = { on: false, since: 0, ms: 0, n: 0 };
-          if (!!on === s.on) return;
-          if (on) { s.on = true; s.since = t(); s.n++; }
-          else { s.on = false; s.ms += Math.max(0, t() - s.since); }
-        },
-        bump(name) { B.power.sent[name] = (B.power.sent[name] || 0) + 1; },
-        // The report's POWER section. `fgMs` is foreground time since load.
-        powerLines(fgMs) {
-          const P = B.power, out = [], now = t();
-          const mins = (v) => (v / 60000).toFixed(1) + ' min';
-          const pct = (v) => fgMs > 0 ? ' (' + Math.min(100, v * 100 / fgMs).toFixed(0) + '%)' : '';
-          const b = P.battery;
-          if (!b) out.push('  battery: not readable on this browser (Chrome on Android only)');
-          else if (b.bat.charging) out.push('  battery: ' + Math.round(b.bat.level * 100) + '%, charging — unplug for a drain reading');
-          else {
-            const drop = (b.level0 - b.bat.level) * 100, span = now - b.t0;
-            out.push('  battery: ' + Math.round(b.level0 * 100) + '% → ' + Math.round(b.bat.level * 100) + '% over '
-              + mins(span) + ' in the foreground'
-              + (span >= 600000 && drop >= 2 ? ' (~' + (drop * 3600000 / span).toFixed(0) + '%/h)'
-                : ' — needs 10 min and a 2% drop for a rate'));
-          }
-          for (const name of Object.keys(P.states)) {
-            const s = P.states[name], held = s.ms + (s.on ? Math.max(0, now - s.since) : 0);
-            out.push('  ' + (name + ':').padEnd(22) + mins(held).padStart(10) + pct(held) + ', ' + s.n + 'x'
-              + (s.on ? ', on now' : ''));
-          }
-          const sent = Object.keys(P.sent);
-          if (sent.length && fgMs > 0) out.push('  sent: ' + sent.map((n) => P.sent[n] + ' ' + n
-            + ' (' + (P.sent[n] * 60000 / fgMs).toFixed(1) + '/min)').join(', '));
-          return out;
-        },
         frame(ms) {
           const L = B.live;
           L.n++; L.sum += ms;
@@ -254,19 +213,6 @@
           for (const e of l.getEntries()) B.long.push({ t: Math.round(e.startTime), ms: Math.round(e.duration) });
         }).observe({ entryTypes: ['longtask'] });
       } catch (_) { /* no longtask support (Safari) — the spans still land */ }
-      // The Battery Status API: level in whole percents, so only a long
-      // unplugged stretch says anything. The baseline restarts whenever the
-      // charger changes or the page comes back.
-      try {
-        if (typeof navigator !== 'undefined' && navigator.getBattery) {
-          navigator.getBattery().then((bat) => {
-            const rebase = () => { B.power.battery = { bat, level0: bat.level, t0: t() }; };
-            rebase();
-            bat.addEventListener('chargingchange', rebase);
-            B.power.rebase = rebase;
-          }).catch(() => {});
-        }
-      } catch (_) { /* no battery reading — the held-time lines still land */ }
       let _lastFrame = 0, _pageHidden = false, _pausedAt = null;
       const _syncVisibility = () => {
         const paused = _pageHidden || document.hidden;
@@ -275,10 +221,6 @@
           const elapsed = t() - _pausedAt;
           B.suspendedMs += elapsed;
           if (B._winCur) B._winCur.t0 += elapsed;
-          // Held states did not run while hidden; the charge that went
-          // meanwhile is somebody else's.
-          for (const k in B.power.states) { const s = B.power.states[k]; if (s.on) s.since += elapsed; }
-          if (B.power.rebase) B.power.rebase();
           _pausedAt = null;
         }
         _lastFrame = 0;
@@ -2219,10 +2161,6 @@
       // The histogram is the honest answer to "does it stutter": an average
       // hides the handful of 400 ms frames that are the entire complaint.
       const L = B.live;
-      // ── What it cost the battery ───────────────────────────────────
-      // Screen, GPS and radio, which the frame times below cannot show.
-      out.push('', 'POWER  (held time is foreground time; % of ' + ms(Math.max(0, performance.now() - (B.suspendedMs || 0))) + ')');
-      for (const line of B.powerLines(Math.max(0, performance.now() - (B.suspendedMs || 0)))) out.push(line);
       if (L.n > 30) {
         const E = ['  <16ms (60fps)', ' 16-33ms (30fps)', ' 33-50ms', ' 50-83ms',
                    ' 83-133ms', '133-250ms', '250-500ms', '0.5-1s', '   >1s'];
@@ -3312,7 +3250,7 @@
   <script src="src/street_signs.js?v=69bbefe1"></script>
   <script src="src/scenic.js?v=76288367"></script>
   <script src="src/zones.js?v=3cd2e130"></script>
-  <script src="src/zone_variant_data.js?v=b939deb6"></script>
+  <script src="src/zone_variant_data.js?v=377cbdf4"></script>
   <script src="src/terrain.js?v=c89a463c"></script>
   <script src="src/zone_variants.js?v=30f0e0de"></script>
   <script src="src/shrines.js?v=1e9270dc"></script>
