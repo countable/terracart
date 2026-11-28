@@ -1148,6 +1148,10 @@ spawn-rate roll.
   Decorative palette cuts do not alter coverage, POIs, connections or finite
   finds and guards. Ancient Grove's former bramble seats remain reserved empty
   through its authored material keep chance, so gap grass cannot refill them.
+- Marine Meadow (the beach park) repeats a six-cell dune clump: long grass round
+  pale sea-flowers with a shell pair on its open side, plus gap grass drawn to
+  the clump. Its palm shrubs and driftwood stay in the POI only; background
+  palms, driftwood and barrels remain cut.
 - Mushroom groves use a Hilbert background with a 60:40 giant-to-small mushroom
   mix. Reduced material affinity distributes giant caps more evenly; the
   repeating 29-cell plan has 133 giant and 89 small mushrooms before exclusions,
