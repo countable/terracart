@@ -130,7 +130,7 @@ class SceneStreets {
     const rung = Streets.sectionAt(Streets.lineLengthM(rec.line, rec.mvtToM), q.s);
     const section = rung ? Streets.intersect([rung], spans) : [];
     if (!section.length) return null;
-    const todo = Streets.subtract(section, Streets.restoredList(this.save, tileKey, lineKey));
+    const todo = Streets.subtract(section, Streets.restoredList(this.save, tileKey, lineKey, Streets.isWalkingPath(rec.tags)));
     const meta = { tileKey, lineKey, line: rec.line, mvtToM: rec.mvtToM, tx, ty, tileEdgeM, tags: rec.tags };
     let lamps = 0;
     for (const L of this._streetLampsForTile(tx, ty, entry)) {
@@ -258,7 +258,7 @@ class SceneStreets {
         const spans = rec.tileSpans || (rec.tileSpans = Streets.tileSpans(line, mvtToM, rec.extent));
         iv = Streets.intersect(iv, spans);
         if (!iv.length) continue;
-        iv = Streets.subtract(iv, Streets.restoredList(this.save, tileKey, lineKey));
+        iv = Streets.subtract(iv, Streets.restoredList(this.save, tileKey, lineKey, Streets.isWalkingPath(rec.tags)));
         if (!iv.length) continue;
         // One sight for every tile, so the key carries the tile too.
         const key = `${tileKey}|${lineKey}`;
@@ -495,7 +495,7 @@ class SceneStreets {
         if (Math.abs(L.x - c.x) > pad || Math.abs(L.y - c.y) > pad) continue;
         let iv = restored.get(L.lineKey);
         if (iv === undefined) {
-          iv = Streets.restoredList(this.save, L.tileKey, L.lineKey);
+          iv = Streets.restoredList(this.save, L.tileKey, L.lineKey, L.path);
           restored.set(L.lineKey, iv);
         }
         // A lamp on a stretch still dilapidated is kept, DARK: it draws as
@@ -772,17 +772,20 @@ class SceneStreets {
     if (typeof Streets === 'undefined') return 0;
     const surface = (this.depth ?? 0) === 0;
     const reachM = surface ? reachRadiusM(this) : 0;
-    // Walk-by relighting is the Engineer's Ring's too; without it a lamp
-    // relights only when its section is tapped (_tapRoadSection).
+    // A WALKING PATH's lamps light whenever the feet come by — a path is
+    // never dilapidated (Streets.restoredList). Walk-by relighting of a
+    // ROAD's lamps is the Engineer's Ring's; without it a road lamp relights
+    // only when its section is tapped (_tapRoadSection).
     if (!surface || this._driftingHome || this.isTooFast?.() || !(reachM > 0)
-        || !this.startWorldM || !this.playerM || !Gear.roadAutoRepair(this.save)) {
+        || !this.startWorldM || !this.playerM) {
       this._lampsInRange = null;
       this._lampVisitKey = null;
       return 0;
     }
+    const ring = !!Gear.roadAutoRepair(this.save);
     const p = playerReachCell(this);
     const { x: px, y: py } = playerWorldM(this);
-    const key = `${this._streetSweepPoint()}|${reachM}|${Streets.epoch(this.save)}`;
+    const key = `${this._streetSweepPoint()}|${reachM}|${Streets.epoch(this.save)}|${ring}`;
     if (this._lampVisitKey === key) return 0;
     const lightR = ((typeof Lighting !== 'undefined' && Lighting.radiusCells)
       ? Lighting.radiusCells('cobble') : 2.5) * this.cellM;
@@ -803,12 +806,13 @@ class SceneStreets {
       const lamps = this._streetLampsForTile(tx, ty, entry);
       const restored = new Map();
       for (const L of lamps) {
+        if (!ring && !L.path) continue;
         if (HomeVariant.contains(this, L.x, L.y)) continue;
         if (Math.abs(L.x - px) > R || Math.abs(L.y - py) > R) continue;
         if (Math.hypot(L.x - px, L.y - py) > R) continue;
         let iv = restored.get(L.lineKey);
         if (iv === undefined) {
-          iv = Streets.restoredList(this.save, L.tileKey, L.lineKey);
+          iv = Streets.restoredList(this.save, L.tileKey, L.lineKey, L.path);
           restored.set(L.lineKey, iv);
         }
         if (!Streets.covers(iv, L.s)) continue;      // a dark stone is nobody's lamp yet
