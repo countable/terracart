@@ -157,7 +157,7 @@
 
   function isGeneralAmbientRecord(o) {
     return !o.placed && !o.zoneVariant &&
-      /^(?:wp|hr|hm|hmpot|ibarrel|ptree|ytree|tree|ft|mr|rb)_-?\d+_/.test(o.id || '');
+      /^(?:wp|wa|hr|hm|hmpot|ibarrel|ptree|ytree|tree|ft|mr|rb)_-?\d+_/.test(o.id || '');
   }
 
   // Zone layouts own the entire coverage, including intentionally empty motif
@@ -6291,6 +6291,28 @@
         }
       }
     }
+    // AMBIENT FORAGE (BiomeProfiles.AMBIENT_FORAGE): a uniform share of the
+    // ordinary landcover cells, each rolled off its own cell hash, so no other
+    // stream moves. `_ambientForage` sends it through vergeAllows in the
+    // occupancy sweep; the wildplant cull and Nexus/Road Variant replacement
+    // below decide what survives.
+    if (BiomeProfiles.AMBIENT_FORAGE) {
+      const af = BiomeProfiles.AMBIENT_FORAGE, terrains = new Set(af.terrains);
+      const total = af.crops.reduce((sum, [, weight]) => sum + weight, 0);
+      for (let iy = 0; iy < h; iy++) {
+        if ((iy & 7) === 0) yield 'ambient forage rows';
+        for (let ix = 0; ix < w; ix++) {
+          if (!terrains.has(grid[iy * w + ix])) continue;
+          const base = cellHash(tx, ty, ix, iy);
+          if (((murmurMix32(base ^ af.salt) >>> 0) / 4294967296) >= af.share) continue;
+          let ticket = ((murmurMix32(base ^ af.cropSalt) >>> 0) / 4294967296) * total, crop = af.crops[af.crops.length - 1][0];
+          for (const [c, weight] of af.crops) { if ((ticket -= weight) < 0) { crop = c; break; } }
+          const { mx, my } = cellCenterMeters(ix, iy);
+          const id = cellId(af.prefix, tx, ty, ix, iy);
+          wildplants.push(makeWildplant(ambientBush(crop, id), mx, my, id, { _ix: ix, _iy: iy, _ambientForage: true }));
+        }
+      }
+    }
     let streetRockRefused = null;
     // Post-pass: mineralrock cleanup. The polygon feature loop processes
     // landuse, roads, and buildings in MVT-supplied order, so a mineralrock
@@ -6642,7 +6664,7 @@
       wpOccI++;
       const t = grid[wp._iy * w + wp._ix];
       const cellKey = `${wp._ix}_${wp._iy}`;
-      const grows = (wp._yard ? BiomeProfiles.yardAllows(wp.crop, t) : wp._verge ? BiomeProfiles.vergeAllows(wp.crop, t) : BiomeProfiles.allows(wp.crop, t))
+      const grows = (wp._yard ? BiomeProfiles.yardAllows(wp.crop, t) : (wp._verge || wp._ambientForage) ? BiomeProfiles.vergeAllows(wp.crop, t) : BiomeProfiles.allows(wp.crop, t))
         && !(parkCells && parkCells[wp._iy * w + wp._ix] && BiomeProfiles.exclusive(wp.crop));
       const cover = wp.crop === 'longgrass' && grassTerrains.has(t);
       const free = cover ? !grassBlockedCells.has(cellKey) && !grassCoverCells.has(cellKey) : !occupiedCells.has(cellKey);
@@ -10320,7 +10342,7 @@
     // (test/node/tile_build_blocks.test.js) can time the build one step at
     // a time — the only way to see the thing that actually stutters, which
     // is not the total but the longest stretch between two yields.
-    rasterizeTileSteps, grassFillSteps, prepareTile, clearGeneratedTileCache,
+    rasterizeTileSteps, grassFillSteps, prepareTile, isGeneralAmbientRecord, clearGeneratedTileCache,
     setSliceBudgetMs, sliceBudgetMs, noteSliceFrameTargetMs, noteSliceFrame, sliceFrameTargetMs,
     // The shared slice driver (see driveStepsSliced): a steps generator run
     // straight through, or sliced as a turn on the heavy chain — the scene's
