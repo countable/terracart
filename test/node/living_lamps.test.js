@@ -179,6 +179,37 @@ const withTile = (entry, fn) => {
 const standAt = (s, L) => { s.playerM = { x: L.x, y: L.y }; };
 const walkAway = (s) => { s.playerM = { x: 5, y: 5 }; };
 
+test('living lamps: a WALKING PATH is pre-repaired and its lamps light as the feet pass, no ring', () => {
+  const entry = mkEntry('footway');
+  withTile(entry, (clock) => {
+    const s = scene({ save: { energy: 10, reachUpgrades: 0, trail: { greeted: true } } });
+    const lamps = s._streetLampsForTile(0, 0, entry);
+    assert.gt(lamps.length, 0, 'the path stands lamps');
+    const L = lamps.find(l => l.s > 100 && l.s < 200);
+    assert.truthy(L.path, 'a path lamp');
+    // Mended from the start: a tap finds nothing to repair, and the save holds no row.
+    const hit = s._roadSectionAt(L.x, TILE_EDGE_M / 2);
+    assert.eq(hit.todo.length, 0, 'nothing to repair on a path');
+    assert.truthy(Streets.covers(Streets.restoredList(s.save, L.tileKey, L.lineKey, L.path), L.s));
+    assert.falsy(s.save.streets, 'pre-repaired is not a save delta');
+    // Walking up lights it, without the Engineer's Ring, and pays its visit credit.
+    walkAway(s); s._visitStreetLamps(T0);
+    standAt(s, L);
+    assert.gt(s._visitStreetLamps(T0), 0, 'the first visit pays');
+    assert.eq(Streets.lampVisitAt(s.save, L.id), T0, 'lit by walking past');
+    // The frame list reads the same pre-repaired answer for a path lamp.
+    const updateSrc = SCENE_SRC.slice(SCENE_SRC.indexOf('  _updateStreetLamps() {'), SCENE_SRC.indexOf('  // THE RIPEN PASS.'));
+    assert.truthy(/Streets\.restoredList\(this\.save, L\.tileKey, L\.lineKey, L\.path\)/.test(updateSrc), 'a path lamp counts as restored');
+  });
+  // A street still waits for a tap (or the ring).
+  const road = mkEntry('minor');
+  withTile(road, () => {
+    const s = scene({ save: { energy: 10, reachUpgrades: 0, trail: { greeted: true } } });
+    const L = s._streetLampsForTile(0, 0, road).find(l => l.s > 100 && l.s < 200);
+    assert.gt(s._roadSectionAt(L.x, TILE_EDGE_M / 2).todo.length, 0, 'a road is dilapidated');
+  });
+});
+
 test("living lamps: without the Engineer's Ring walking past relights nothing; a tap does", () => {
   const entry = mkEntry('minor');
   withTile(entry, (clock) => {

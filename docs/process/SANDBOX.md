@@ -209,7 +209,7 @@ and plain-rock examples remain in the surrounding grid.
 |---|---|
 | Vector roads | Decoded `transportation` and `transportation_name` layers drive the live road overlay. |
 | Spawn safety | `roadMask`, `roadClass`, `spawnWhy` and the Major-and-Medium road group kerb buffer derive from the authored routes; the buffer is stamped one cell wider than the real one, so refusals stay conservative. |
-| Street restoration | Half of Lantern Row starts restored, so lit and unlit lamps appear on one road. |
+| Street restoration | Half of Lantern Row starts restored, so lit and unlit lamps appear on one road. Walking paths draw mended from the start; their lamps light as the player walks by. |
 | Road variant dressing | The live `StreetVariants.dress` pass places hedges, trees, fruit trees, mushrooms, coins, waystones, barricades, tar, stakes and torches. |
 | Old Trade Road | A plain Major or Medium road carries the bandit-verge bit and a hashed wagon-stop look. |
 | Street rewards | The Golden Road's idol and its coin spree, street lairs and a cafe hoard use their normal generated records. |

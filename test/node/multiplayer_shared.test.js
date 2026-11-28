@@ -649,6 +649,33 @@ test('targeting: wired through the npcTarget lane of wanderCreatures (source pin
     'the very first thing the attack asks — nothing below can land on a peer body');
 });
 
+// ── presence cadence ───────────────────────────────────────────────────────
+test('presence: a still player sends only the 15 s heartbeat, and compass tremor is not news', () => {
+  withTile(() => {
+    const { scene } = harness();
+    online(scene);
+    withRelay(scene, ({ of }) => {
+      scene.facing = { x: 0, y: 1 };
+      flush(scene, 16000);
+      const base = of('p').length;
+      for (let i = 0; i < 20; i++) {            // a hand's tremor: a few degrees either way
+        const a = (i % 2 ? 4 : -4) * Math.PI / 180;
+        scene.facing = { x: Math.sin(a), y: Math.cos(a) };
+        flush(scene, 300);
+      }
+      assert.eq(of('p').length, base, 'six seconds of tremor inside the heartbeat sends nothing');
+      scene.facing = { x: 1, y: 0 };            // a real turn
+      flush(scene, 300);
+      assert.eq(of('p').length, base + 1, 'a quarter turn is sent at once');
+      assert.eq(of('p')[base].fx, 1);
+      flush(scene, 9000);
+      assert.eq(of('p').length, base + 1, 'the old 5 s beat is gone');
+      flush(scene, 7000);
+      assert.eq(of('p').length, base + 2, 'the heartbeat still arrives inside the stale window');
+    });
+  });
+});
+
 // ── published health ───────────────────────────────────────────────────────
 test('health: presence frames carry the energy fraction, flags and sight cut, and resend on change', () => {
   withTile(() => {
@@ -657,7 +684,7 @@ test('health: presence frames carry the energy fraction, flags and sight cut, an
     withRelay(scene, ({ of }) => {
       const max = Energy.maxEnergy(scene.save);
       scene.save.energy = max;
-      flush(scene, 6000);   // past the heartbeat: a frame goes out whatever the last one was
+      flush(scene, 16000);  // past the heartbeat: a frame goes out whatever the last one was
       const p = of('p');
       assert.eq(p[p.length - 1].e, 1); assert.eq(p[p.length - 1].g, 0); assert.eq(p[p.length - 1].v, 0);
       const before = of('p').length;

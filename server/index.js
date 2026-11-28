@@ -101,7 +101,7 @@ const LABEL_MAX = 32;
 // Pings are a shout, not a stream: one per player every PING_GAP_MS, extras dropped.
 const PING_GAP_MS = 2000;
 // Inbound frames per second per socket before we cut it off — the client
-// sends at ≤ 10 Hz plus a 5 s heartbeat, so 30 is generous.
+// sends at ≤ 10 Hz plus a 15 s heartbeat, so 30 is generous.
 const MAX_MSGS_PER_S = 30;
 // All enemy frames, including state and damage retries, share that budget.
 // The client reserves at most 12 frames for batched damage and coordinates

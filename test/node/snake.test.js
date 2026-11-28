@@ -94,6 +94,23 @@
     } finally { f.done(); }
   });
 
+  test('a body crouched in long grass is unseen by foes until one enters its cell', () => {
+    const grass = { id: 'lg2', kind: 'wildplant', crop: 'longgrass', x: 4.5, y: 3.5 };
+    const f = grassFixture([grass]);
+    try {
+      const foe = (x, y) => ({ kind: 'goblin', x, y });
+      assert.eq(Visibility.sightCover(f.scene, 4.5, 4.5, 4.5, 3.5), Visibility.FULL, 'adjacent: still hidden');
+      assert.falsy(Combat.seesTarget(f.scene, foe(4.5, 4.5), 4.5, 3.5, 6), 'no hearing through the grass');
+      assert.falsy(Combat.seesTarget(f.scene, foe(5.5, 2.5), 4.5, 3.5, 6), 'nor from the diagonal');
+      assert.eq(Visibility.sightCover(f.scene, 4.2, 3.8, 4.5, 3.5), Visibility.CLEAR, 'same cell: seen');
+      assert.truthy(Combat.seesTarget(f.scene, foe(4.2, 3.8), 4.5, 3.5, 6));
+      assert.truthy(Combat.seesTarget(f.scene, foe(4.5, 5.5), 4.5, 4.5, 6), 'out of the grass, seen as ever');
+      assert.eq(Visibility.playerCover(f.scene, 4.5, 3.5), Visibility.CLEAR, 'the player still sees into grass');
+      f.scene.save.picked = ['lg2']; Visibility.invalidate(f.scene);
+      assert.truthy(Combat.seesTarget(f.scene, foe(4.5, 5.5), 4.5, 3.5, 6), 'picked grass hides no one');
+    } finally { f.done(); }
+  });
+
   test('snake: one surface clay pot in five holds a snake, on a stream of its own', () => {
     const pot = (id, extra = {}) => ({ kind: 'chest', id, x: 10, y: 20, barrel: true, barrelStyle: 'clay_pot', ...extra });
     let n = 0;
