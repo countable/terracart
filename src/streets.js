@@ -671,7 +671,15 @@
   // save.streets = { "<z/tx/ty>": { "<lineKey>": [s0,s1, s0,s1, …] } }
   // save.streetsEpoch = n   ← bumped by any restore that actually added metres
 
-  function restoredList(save, tileKey, key) {
+  // A WALKING PATH (isWalkingPath) is never dilapidated: it is drawn mended
+  // from the start, owes no repair and earns no restore metres, and its lamps
+  // light when the player walks by (scene_streets.js _visitStreetLamps).
+  // `pre` (the caller's isWalkingPath answer for the line, or a lamp's
+  // `path`) answers the whole line as restored — a finite span, because
+  // mergeIntervals and subLineM drop or clamp an infinite one.
+  const WHOLE_LINE_M = 1e9;
+  function restoredList(save, tileKey, key, pre) {
+    if (pre) return [[0, WHOLE_LINE_M]];
     const tile = save && save.streets && save.streets[tileKey];
     return tile ? unflatten(tile[key]) : [];
   }

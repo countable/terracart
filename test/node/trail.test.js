@@ -1230,7 +1230,7 @@ test('streets: the sweep is memoised on the quarter-cell player point, and the r
   assert.eq(at(10, 10), at(10.3, 10.4), 'a third of a metre of easing is the same look');
   assert.truthy(at(10, 10) !== at(11, 10), 'a metre on (a quarter of a 4 m cell) is a new one');
   const lamp = SCENE_SRC.slice(SCENE_SRC.indexOf('  _visitStreetLamps(now) {'));
-  assert.truthy(/const key = `\$\{this\._streetSweepPoint\(\)\}\|\$\{reachM\}\|\$\{Streets\.epoch\(this\.save\)\}`;/.test(lamp),
+  assert.truthy(/const key = `\$\{this\._streetSweepPoint\(\)\}\|\$\{reachM\}\|\$\{Streets\.epoch\(this\.save\)\}\|\$\{ring\}`;/.test(lamp),
     'the lamp visit looks on the same step');
   assert.truthy(/if \(this\._streetSweepKey !== sweepKey\) \{[\s\S]*?this\._rescanStreets\(/.test(body),
     'and only a change rescans');
