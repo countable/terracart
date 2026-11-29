@@ -350,9 +350,6 @@ const HOUSEKEEPING_POLL_MS = 1000 / 3;
 // steps draws the same picture. Sprite cycles and the light clock tick at
 // 10 Hz anyway. The cap returns on the first step after the card closes.
 const STORY_PAUSE_FPS = 10;
-// THE STORY HOLD (_storyHeld): how long the player goes without a tap
-// (walking does not count) before held story panels come up on their own.
-const STORY_IDLE_MS = 3000;
 // Phaser 3.87 drops its limiter's remainder and gates on smoothed deltas.
 // Keep scheduling phase separate from elapsed simulation time so every
 // display rate delivers the configured cadence without catch-up bursts.
@@ -984,7 +981,6 @@ function starterGoalLabel(step, goal) {
 // the fire-breath demon ask it inside their own `defeated`; the castle's
 // board asks it here; the guild bounty pays whoever felled the last foe.
 const KILL_LEDGERS = [
-  (s, v, source) => StoryEncounters.defeated(s, v, source),
   (s, v, source) => DragonStory.defeated(s, v, source),
   // The kind as-is: each enemy or game animal is its own quest target,
   // never credit toward its base kind's. A turret's kill is not the player's job done.
@@ -992,11 +988,7 @@ const KILL_LEDGERS = [
     if (typeof Quests === 'undefined' || !Macros.slainByPlayer(s.save, v.id, source)) return;
     if (Quests.onKill(s.save, v.kind)) s.flashAtPlayer('Castle quest progress.');
   },
-  (s, v) => { if (v.bounty) s._guildBountyDefeat(v); },
 ];
-// The day-ledger ids (Macros.markToday / usedToday) of the guild bounty out
-// today and the dusk safety card — a UTC day each, in the one ledger.
-const GUILD_BOUNTY_LEDGER = 'guildbounty';
 const SAFETY_DUSK_LEDGER = 'safety:dusk';
 // A soft disc for a baked glow (the ghost's glow, the Blight aura): a radial
 // gradient from the centre to the rim over `stops` ([offset, rgba]) filling
@@ -1045,18 +1037,6 @@ if (typeof window !== 'undefined') {
 const BAG_FULL_MSG = 'Bag full — sell or eat first.';
 // flashShiny's default headline — and the one that earns the first-shiny story card.
 const SHINY_FIND_TITLE = '✨ SHINY FIND ✨';
-// Fort slot machine (presentFortSlots): what can be a prize, and the reels'
-// animation — a flicker every FORT_SLOT_TICK_MS, the first reel stopping at
-// FORT_SLOT_FIRST_STOP_MS and each next one FORT_SLOT_STOP_GAP_MS later.
-const FORT_SLOT_KINDS = ['seed', 'produce', 'magic', 'supply', 'ores'];
-const FORT_SLOT_EXCLUDE = new Set(['book']);   // a Book reads itself on pickup
-const FORT_SLOT_TICK_MS = 70;
-const FORT_SLOT_FIRST_STOP_MS = 700;
-const FORT_SLOT_STOP_GAP_MS = 450;
-// The machine's STAR symbol (ShopsMath's wild): the small gold star of the
-// pickup sheet — frame 115, beside the memory's bigger star (116) —
-// so a star on the reel reads as the memory's little cousin, not the memory.
-const FORT_SLOT_STAR_FRAME = 115;
 // The jackpot fanfare OVER A DIALOG (flashJackpot's DOM form): the canvas
 // toast can't be seen through a DOM modal, so while one is open the same
 // banner is set in HTML above it — larger than the canvas one (26px), since a
@@ -1391,38 +1371,6 @@ const DialogBadgeArt = {
 // plus a row in MINERAL_ICON_SHEET (items.js) — a hardcoded if-else here once
 // silently fell through to Crops.png for any unknown sheet, so a request like
 // { sheet: 'gems', frame: 4 } rendered as rainberry stage 4.
-// The memories chip's rule (app.js _buildMemoriesChip). It lives here, not in
-// index.html, because the chip is built from JS: the box restates the shared
-// top-row chip box (#menu summary, #energy, #money) off the same --hud-chip-*
-// variables; body.modal-open dims it with its neighbours.
-const MEMORIES_CHIP_CSS = `
-#memories {
-  box-sizing: border-box; position: relative;
-  height: var(--hud-chip-h); padding: 0 6px;
-  border: var(--hud-chip-rim) solid var(--chrome-rim); border-radius: 8px;
-  display: flex; flex-direction: row; align-items: center; gap: 5px;
-  background: var(--chrome-scuff), var(--chrome-panel); color: var(--gold);
-  font: 700 14px var(--font-ui);
-  text-shadow: 0 1px 0 #000;
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  pointer-events: auto; cursor: pointer; user-select: none;
-}
-#memories .mem-ico { width: 18px; height: 18px; image-rendering: pixelated; pointer-events: none; }
-#memories .mem-unspent {
-  position: absolute; top: -7px; right: -7px;
-  min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
-  border-radius: 8px; background: var(--gold); color: #3a3322;
-  font: 700 10px/16px var(--font-ui); text-align: center; text-shadow: none;
-  pointer-events: none;
-}
-body.modal-open #memories { opacity: 0.25; pointer-events: none; }
-`;
-// The ROAD chip (_buildRoadChip): the road-repair ladder at a glance — a tiny
-// SVG strip of road that IS the progress bar (worn asphalt, repaved from the
-// left as metres bank toward the next prize — the CURRENT rung only), with the
-// TOTAL road restored in small type under it (Trail.totalMetres through
-// Trail.distanceLabel: 1.5km, 26km). Same shared
-// chip box as the memories chip beside it.
 // Statuses, buffs and timers fill a grid of icon-wide columns at the top.
 // The wrapper has no padding or hit area; only the chips take taps.
 // CSS owns placement so objectives and changing chip text never move the row.
@@ -1456,71 +1404,6 @@ body.modal-open:not(.speech-open) #status-row { visibility: hidden; }
 body.modal-open #status-row button.status-chip { pointer-events: none; }
 body.booting #status-row { visibility: hidden; }
 `;
-// The held-story badge (_syncStoryBadge): a gold count on the map square's
-// top-left corner, seated in game px like a dialog. Hidden under a dialog.
-const STORY_BADGE_CSS = `
-#story-badge {
-  position: absolute; z-index: 8; display: none;
-  min-width: 34px; min-height: 34px; padding: 0 8px; box-sizing: border-box;
-  border: 2px solid #ffe066; border-radius: 17px;
-  background: #3a1f5ae8; color: #ffe066; cursor: pointer;
-  font: 700 13px var(--font-ui); text-shadow: 0 1px 0 #000;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.6);
-  align-items: center; justify-content: center; gap: 4px;
-}
-body.modal-open #story-badge, body.booting #story-badge { visibility: hidden; }
-`;
-const ROAD_CHIP_CSS = `
-#roadchip {
-  box-sizing: border-box; position: relative;
-  height: var(--hud-chip-h); padding: 0 5px;
-  border: var(--hud-chip-rim) solid var(--ctl-rim); border-radius: 8px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  background: var(--chrome-scuff), var(--chrome-panel); color: #e8e2d6;
-  font: 700 9px var(--font-ui);
-  text-shadow: 0 1px 0 #000;
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  pointer-events: auto; cursor: pointer; user-select: none;
-}
-#roadchip svg { display: block; width: 40px; height: 12px; pointer-events: none; }
-#roadchip .road-num { line-height: 1; white-space: nowrap; pointer-events: none; opacity: 0.85; }
-body.modal-open #roadchip { opacity: 0.25; pointer-events: none; }
-`;
-// The BOOKS chip (_buildBookChip): the Book pages read so far, as the memories
-// chip's twin — the Book's icon and a count (play_tips.js bookPagesRead). A
-// tap lists those pages to read again (_showBooksRead); owner's call, Oct
-// 2026, so the course is something you can go back to, not a thing that
-// scrolls past once.
-const BOOK_CHIP_CSS = `
-#bookchip {
-  box-sizing: border-box; position: relative;
-  height: var(--hud-chip-h); padding: 0 6px;
-  border: var(--hud-chip-rim) solid var(--chrome-rim); border-radius: 8px;
-  display: flex; flex-direction: row; align-items: center; gap: 5px;
-  background: var(--chrome-scuff), var(--chrome-panel); color: var(--gold);
-  font: 700 14px var(--font-ui);
-  text-shadow: 0 1px 0 #000;
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  pointer-events: auto; cursor: pointer; user-select: none;
-}
-#bookchip .book-ico { width: 18px; height: 18px; image-rendering: pixelated; pointer-events: none; }
-body.modal-open #bookchip { opacity: 0.25; pointer-events: none; }
-`;
-// The strip itself: a worn band with a dim broken centre line, and over it the
-// same road repaved (light band, bright dashes, kerb lines) clipped to the
-// fraction done — updateRoadChipDOM moves only the clip rect's width.
-const ROAD_CHIP_W = 40;
-const ROAD_CHIP_SVG =
-  `<svg viewBox="0 0 ${ROAD_CHIP_W} 12" aria-hidden="true">`
-  + '<defs><clipPath id="roadchip-clip"><rect class="road-clip" x="0" y="0" width="0" height="12"/></clipPath></defs>'
-  + `<rect x="0.5" y="1.5" width="${ROAD_CHIP_W - 1}" height="9" rx="2" fill="#26211a" stroke="#000" stroke-opacity="0.6"/>`
-  + `<line x1="3" y1="6" x2="${ROAD_CHIP_W - 3}" y2="6" stroke="#4d4538" stroke-width="1" stroke-dasharray="3 3"/>`
-  + '<g clip-path="url(#roadchip-clip)">'
-  +   `<rect x="0.5" y="1.5" width="${ROAD_CHIP_W - 1}" height="9" rx="2" fill="#7a7160"/>`
-  +   `<line x1="1" y1="2.5" x2="${ROAD_CHIP_W - 1}" y2="2.5" stroke="#e8e2d6" stroke-opacity="0.7" stroke-width="1"/>`
-  +   `<line x1="1" y1="9.5" x2="${ROAD_CHIP_W - 1}" y2="9.5" stroke="#e8e2d6" stroke-opacity="0.7" stroke-width="1"/>`
-  +   `<line x1="3" y1="6" x2="${ROAD_CHIP_W - 3}" y2="6" stroke="#fff6d8" stroke-width="1.2" stroke-dasharray="3 3"/>`
-  + '</g></svg>';
 
 const ICON_SHEETS = {
   street_decor_white_flower: { url: 'assets/StreetDecorations/white_flower.png', cols: 1, srcW: 16, srcH: 16 },
@@ -3368,7 +3251,6 @@ class MapScene extends Phaser.Scene {
       const displayFps = this.game?.loop?.actualFps;
       if (displayFps > 0) WorldGen.noteSliceFrameTargetMs?.(1000 / displayFps);
       this._syncModalGate?.();
-      this._tickStoryHold();
       this._drainBadgeStories();
       this._lowHealthStory();
       this._firstSaleStory();
@@ -3376,7 +3258,6 @@ class MapScene extends Phaser.Scene {
       this._firstTasteStories();
       PetStories.drain(this);
       DragonStory.drain(this);
-      StoryEncounters.tick(this, Date.now());
       NPC.tickArrivals(this, Date.now());
       Starter.tickIntroductions?.(this);
       this._resumeFirstWeaponPrize?.();
@@ -3454,7 +3335,7 @@ class MapScene extends Phaser.Scene {
     // Chromebook) would silently strand the player off their real position
     // with no way back but a reload, which reads as "the character sometimes
     // auto-walks somewhere other than the GPS target."
-    if (DEBUG && (typeof CompassModules === 'undefined' || CompassModules.isActive(this.save, 'joystick'))) {
+    if (DEBUG) {
       const k = this.keys;
       let wasd = false;
       if (k.A.isDown) { vx -= 1; wasd = true; }
@@ -3474,8 +3355,7 @@ class MapScene extends Phaser.Scene {
     if (this._fastWalk) speedMul = 25;
     this._stepDebugGps(dt);
     // The movement stick — always on screen, always live.
-    let stick = (this._movePadHeld && this.joystickVec
-      && (typeof CompassModules === 'undefined' || CompassModules.isActive(this.save, 'joystick'))) ? this.joystickVec : null;
+    let stick = (this._movePadHeld && this.joystickVec) ? this.joystickVec : null;
     // A heading-up map: the stick and keys push in SCREEN directions.
     if (HeadingUp.active(this)) {
       if (stick) stick = HeadingUp.toWorldVec(this, stick.x, stick.y);
@@ -3698,9 +3578,6 @@ class MapScene extends Phaser.Scene {
       // cell, so a frame spent standing still costs one string compare plus a
       // walk of the small in-sight map.
       this._sweepStreets();
-      // …and the LIVING LAMPS the feet just came by: a visit flares a lit
-      // lamp and pays the ladder for how dim it had got (_visitStreetLamps).
-      this._visitStreetLamps(Date.now());
       // …and a house the feet walk through mutters (_houseMutter).
       this._houseMutter();
     }
@@ -3967,7 +3844,6 @@ class MapScene extends Phaser.Scene {
     }
 
     SpiderWebs.tick(this, dt);
-    Pirates.tick(this);
     this.wanderCreatures();
     // Fight tick — bow/staff auto-fire, shots in flight, sword auto-engage.
     // Runs AFTER the creatures have moved (so shots resolve against where the
@@ -3996,11 +3872,7 @@ class MapScene extends Phaser.Scene {
     CreepingVines.tick(this, dt);
     Whirlwinds.tick(this, dt);
     this._tickTraps(dt);
-    // …and is a guildhall bounty's pack still about (its leash)?
-    this._tickGuildBounty();
     this._tickSafetyReminders();
-    // …and has a bank loan fallen due (its pirate collector)?
-    this._tickBankDebt();
     this._tickRoadSafety();
     // …and which STREET are the feet on — a variant's first-entry story, and
     // whether tar or stakes are slowing the body (the same feet cell).
@@ -4912,8 +4784,7 @@ class MapScene extends Phaser.Scene {
       this._forEachHouseNear(pc, (o) => {
         if (Houses.displayRole(this.save, o) !== 'turret') return;
         if (Math.abs(o.x - px) > halfSpanM || Math.abs(o.y - py) > halfSpanM) return;
-        list.push({ id: o.id, x: o.x, y: o.y, castle: o.id, shiny: Houses.isShinyHouse(this.save, o),
-          blessed: Houses.isBlessedSite(this.save, o) });
+        list.push({ id: o.id, x: o.x, y: o.y, castle: o.id, shiny: Houses.isShinyHouse(this.save, o) });
       });
       scan = this._turretScan = { t: now, list };
     }
@@ -7689,7 +7560,6 @@ class MapScene extends Phaser.Scene {
         this._startAutoMine(ux, uy);
       }
     }
-    if (this.save && typeof CompassModules !== 'undefined') CompassModules.recordWalk(this, Math.hypot(body.x - beforeX, body.y - beforeY));
     // Arrival can consume only part of a long frame. Contact hazards charge
     // that walking time, not the idle remainder after reaching the target.
     return move / moveSpeed;
@@ -8795,103 +8665,16 @@ class MapScene extends Phaser.Scene {
     let opened = false;
     try { opened = next.open(done) !== false; }
     finally { if (!opened) this._ceremonyOpen = false; }
-    // A held panel that opens starts the story hold's run: the taps that
-    // dismiss it do not hold back the next.
-    if (opened && next.waits) this._storyRun = true;
     return opened || this._drainCeremonies();
   }
 
-  // ── THE STORY HOLD ────────────────────────────────────────────────────────
-  // Unprompted panels (a returning memory, a story beat, a trail prize or
-  // intro, a pet's first story, the fire breath) wait while the player is
-  // mid-interaction, not only while a dialog is up: a tap anywhere but the
-  // movement stick or the badge is interaction (_noteInteraction); walking
-  // is not. After STORY_IDLE_MS without one, or a tap on the badge, the held
-  // panels come up in order as a RUN: taps on their own dialogs do not end
-  // it, the next tap outside a dialog does. A dialog the player opened (a
-  // receipt, a Book read, a neighbour's talk) never waits here. Every
-  // deferred lane asks this (MemoryStory.storyHeld); the badge counts what
-  // they hold (_pendingStoryCount).
+  // Story panels open via the normal modal queue as soon as no dialog is up
+  // (except when the sandbox explicitly suppresses stories).
   _storyHeld() {
-    if (window.__sandboxSkipStory) return true;
-    if (this._dialogOpen()) return true;
-    if (this._storyRun) return false;
-    return Date.now() - (this._lastInteractionT ?? -Infinity) < STORY_IDLE_MS;
+    return !!window.__sandboxSkipStory || this._dialogOpen();
   }
-  // The capture-phase pointerdown on the document (_buildStoryBadge).
-  _noteInteraction(target) {
-    if (target?.closest?.('#move-pad, #gps-pad, #story-badge')) return;
-    if (this._storyRun && target?.closest?.('.game-modal')) return;
-    this._lastInteractionT = Date.now();
-    this._storyRun = false;
-  }
-  // Panels the hold keeps back, across every deferred lane. Memory panels
-  // open only at Home (MemoryStory.drain, atHome): away from it they are not
-  // waiting on the hold, so the badge does not offer them — a badge that
-  // opened nothing, and a run flag left true for the rest of the trip, was the
-  // alternative.
-  _pendingStoryCount() {
-    if (window.__sandboxSkipStory) return 0;
-    const s = this.save || {};
-    const memoriesHere = typeof MemoryStory === 'undefined' || MemoryStory.atHome(this);
-    return (this._ceremonies || []).filter((c) => c.waits).length
-      + (memoriesHere ? (s.memoryStory?.pending?.length || 0) : 0)
-      + (window.__sandboxSkipTutorial ? 0 : (s.compassModules?.pending?.length || 0))
-      + (s.petStoriesPending?.length || 0)
-      + (s.dragonStory?.pending ? 1 : 0);
-  }
-  // The modal-gate tick, before the lanes drain: an idle clear screen with
-  // panels waiting starts the run; an empty queue ends it. Then the badge.
-  _tickStoryHold() {
-    const n = this._pendingStoryCount();
-    if (!n) this._storyRun = false;
-    else if (!this._storyRun && !this._storyHeld()) this._storyRun = true;
-    this._syncStoryBadge(n);
-  }
-  // The badge's tap: start the run now and open the first panel.
-  _releaseStories() {
-    if (this._dialogOpen()) return;
-    this._storyRun = true;
-    this._drainStoryLanes();
-    this._syncStoryBadge(this._pendingStoryCount());
-  }
-  // Every lane that opens a held panel, in the order the tick runs them.
-  _drainStoryLanes() {
-    this._drainBadgeStories();
-    PetStories.drain(this);
-    DragonStory.drain(this);
-  }
-  _syncStoryBadge(n) {
-    const el = this.storyBadgeEl;
-    if (!el) return;
-    const show = n > 0 && !this._storyRun;
-    const vs = this.viewSize || VIEW_CELLS * CELL_PX;
-    const key = show ? `${n}|${this.viewLeft ?? 0}|${this.viewTop ?? 0}|${vs}` : '';
-    if (this._storyBadgeKey === key) return;
-    this._storyBadgeKey = key;
-    el.style.display = show ? 'flex' : 'none';
-    if (!show) return;
-    el.style.left = `${(this.viewLeft ?? 0) + 8}px`;
-    el.style.top = `${(this.viewTop ?? 0) + 8}px`;
-    el.textContent = `\u{1F4DC} ${n}`;
-    el.setAttribute('aria-label', `${n} story panel${n === 1 ? '' : 's'} waiting`);
-  }
-  _buildStoryBadge() {
-    if (typeof document === 'undefined') return;
-    ensureStyle('story-badge-style', STORY_BADGE_CSS);
-    let el = document.getElementById('story-badge');
-    if (!el) {
-      el = document.createElement('button');
-      el.type = 'button';
-      el.id = 'story-badge';
-      swallowTaps(el);
-      el.addEventListener('click', (e) => { e.stopPropagation(); window.__scene?._releaseStories(); });
-      (document.getElementById('game') || document.body).appendChild(el);
-      document.addEventListener('pointerdown', (e) => window.__scene?._noteInteraction(e.target), true);
-    }
-    this.storyBadgeEl = el;
-    this._storyBadgeKey = null;
-  }
+  // No-op stub until central integration removes the call in src/scene_create.js.
+  // One-line status bar builder lives below; no 3s story-hold badge.
 
   // The fanfare as HTML, over whatever dialog is open: the canvas toast's
   // purple chip and gold ink at DOM_FANFARE_PX, popping in with the same
@@ -9128,7 +8911,6 @@ class MapScene extends Phaser.Scene {
   _drainBadgeStories() {
     if (this._drainCeremonies()) return;
     MemoryStory.drain(this);
-    if (typeof CompassModules !== 'undefined') CompassModules.drain(this);
   }
 
   // THE STORY LEDGER. One story splash per key, ever: `save.storySeen` is
@@ -9283,7 +9065,6 @@ class MapScene extends Phaser.Scene {
   }
 
   updateHUD() {
-    if (typeof CompassModules !== 'undefined') CompassModules.sync(this);
     if (typeof CompassHUD !== 'undefined') CompassHUD.update(this);
     // Runs every frame, so every write in here is guarded on the value having
     // actually changed. Money and energy move a few times a minute at most,
@@ -9341,8 +9122,7 @@ class MapScene extends Phaser.Scene {
     // (see _steerManual) — after that it is a permanent line of instructions
     // for something they have already done.
     const text = this.gpsAvailable ? 'waiting for GPS…'
-      : (this._steeredManually ? '' : (typeof CompassModules !== 'undefined' && !CompassModules.isActive(this.save, 'joystick')
-        ? 'no GPS — activate spirit walking' : 'no GPS — use the stick or WASD to move'));
+      : (this._steeredManually ? '' : 'no GPS — use the stick or WASD to move');
     if (this._hudDOM !== text) { this._hudDOM = text; this.hud.textContent = text; }
   }
 
@@ -9391,30 +9171,7 @@ class MapScene extends Phaser.Scene {
   updateEnergyDOM() {
     this._stopDownedActions?.();
     this._queueLowHealthStory();
-    // Element refs are looked up once and kept: the energy widget is static
-    // markup in index.html and is never rebuilt. Re-query until found, so a
-    // call that somehow lands before the DOM is parsed can't cache nulls.
-    let els = this._energyEls;
-    if (!els || !els.el) {
-      els = this._energyEls = {
-        el:    document.getElementById('energy'),
-        label: document.getElementById('energy-label'),
-      };
-    }
-    const el = els.el;
-    if (!el) return;
-    const cur = Math.max(0, this.save.energy ?? 0);
-    const max = this.getMaxEnergy();
-    // Skip DOM writes when current and maximum energy are unchanged.
-    if (!this._paintIfChanged('_energyDOM', `${cur}|${max}`, () => {})) return;
-    const pct = max > 0 ? cur / max : 0;
-    // Green above 30%, gold above 10%, red when critically low.
-    const color = pct > 0.30 ? UI_GREEN : (pct > 0.10 ? UI_GOLD : UI_DANGER_INK);
-    el.style.borderColor = pct > 0.30 ? '#4a8c4a' : (pct > 0.10 ? '#8c7a2a' : '#a04040');
-    const label = els.label;
-    if (label) { label.style.color = color; label.textContent = `${cur} / ${max}`; }
-    el.title = `Energy ${cur} of ${max}`;
-
+    if (typeof CompassHUD !== 'undefined') CompassHUD.updateEnergy(this);
   }
 
   // THE HUD PAINTERS run every frame: `paint` only when `key` differs from
@@ -9430,14 +9187,11 @@ class MapScene extends Phaser.Scene {
   // ── The memories chip ───────────────────────────────────────────────────
   // A third chip in the top row (#hud-row), beside the energy gauge: the gold
   // star, the memories RECOVERED ever (memoriesTotal), and a corner pip with
-  // the UNSPENT count (memoriesUnspent, hidden at 0). Built here rather than
-  // in index.html's markup, so its rule rides in with it (MEMORIES_CHIP_CSS);
-  // the box is the row's shared chip box, restated, and it dims under
-  // body.modal-open exactly like #energy / #money. Tapping it explains itself
-  // (showMemoriesHelp) and never reaches the map.
+  // the UNSPENT count (memoriesUnspent, hidden at 0). Styled by compass_hud.css.
+  // Tapping it explains itself (showMemoriesHelp) and never reaches the map.
   _buildMemoriesChip() {
     const el = this._buildHudChip({
-      id: 'memories', label: 'Memories', css: MEMORIES_CHIP_CSS,
+      id: 'memories', label: 'Memories',
       fill: (el) => {
         const ico = document.createElement('img');
         ico.className = 'mem-ico compass-memory-star';
@@ -9463,16 +9217,13 @@ class MapScene extends Phaser.Scene {
     this._memoriesDOM = null;
     this.updateMemoriesDOM();
   }
-  // ONE HUD CHIP (the memories, road and books chips of #hud-row): its rule
-  // once (ensureStyle, `<id>-style`), the element once — `fill(el)` adds its
-  // children, `seat(row, el)` places it in the row — the press swallowed so
-  // no tap lands on the world under it, `onTap` on the click. Null when
-  // there is no document or no row.
-  _buildHudChip({ id, label, css, fill, seat, onTap }) {
+  // ONE HUD CHIP (the memories, road and books chips of #hud-row): builds the
+  // element once — `fill(el)` adds its children, `seat(row, el)` places it in
+  // the row — swallows pointer taps so none reach the world, and binds `onTap`.
+  _buildHudChip({ id, label, fill, seat, onTap }) {
     if (typeof document === 'undefined') return null;
     const row = document.getElementById('hud-row');
     if (!row) return null;
-    ensureStyle(id + '-style', css);
     let el = document.getElementById(id);
     if (!el) {
       el = document.createElement('div');
@@ -9512,9 +9263,8 @@ class MapScene extends Phaser.Scene {
   _buildRoadChip() {
     if (typeof Trail === 'undefined') return;
     const el = this._buildHudChip({
-      id: 'roadchip', label: 'Road repair', css: ROAD_CHIP_CSS,
-      // The road strip is the bar; the total restored sits small beneath it.
-      fill: (el) => { el.innerHTML = ROAD_CHIP_SVG + '<span class="road-num">0km</span>'; },
+      id: 'roadchip', label: 'Road repair',
+      fill: (el) => { el.innerHTML = '<span class="road-num">0km</span>'; },
       seat: (row, el) => {
         const mem = document.getElementById('memories');
         if (mem && mem.parentNode === row) mem.after(el);
@@ -9524,7 +9274,6 @@ class MapScene extends Phaser.Scene {
     });
     if (!el) return;
     this.roadChipEl = el;
-    this._roadChipDOM = null;
     this.updateRoadChipDOM();
   }
 
@@ -9534,26 +9283,9 @@ class MapScene extends Phaser.Scene {
     return Trail.rewardProgress(st.metres, st.prizes, this.save?.playerClass);
   }
 
-  // Paints the chip. Every frame from updateHUD, guarded on the numbers.
+  // Delegates odometer wheel and tooltip updates cleanly to CompassHUD.
   updateRoadChipDOM() {
-    const el = this.roadChipEl;
-    if (!el || typeof Trail === 'undefined') return;
-    const p = this.roadChipProgress();
-    const st = this.save?.trail || { metres: 0, prizes: 0 };
-    const total = Trail.distanceLabel(Trail.restoredMetres(st, this.save?.playerClass));
-    const pos = Math.floor(p.pos);
-    if (!this._paintIfChanged('_roadChipDOM', pos + '|' + p.target + '|' + total, () => {})) return;
-    // The bar is THIS rung: metres banked toward the next prize.
-    const clip = el.querySelector('.road-clip');
-    const frac = Math.min(1, Math.max(0, pos / Math.max(1, p.target)));
-    if (clip) clip.setAttribute('width', (ROAD_CHIP_W * frac).toFixed(1));
-    // The number is the whole walk: every metre restored, 2 significant
-    // figures in km — TRUE metres (Trail.restoredMetres: a scenic path's
-    // bonus shows in the prizes, never in the distance). The bar already shows the rung, and a full
-    // "1200/2000m" pushed the top row into the ☰ button on a 375px phone.
-    const num = el.querySelector('.road-num');
-    if (num) num.textContent = total;
-    el.title = `Road repair: ${total} fixed · ${pos} of ${p.target} m to the next prize`;
+    if (typeof CompassHUD !== 'undefined') CompassHUD.updateRoad(this);
   }
 
   _showRoadChipHelp() {
@@ -9577,7 +9309,7 @@ class MapScene extends Phaser.Scene {
   _buildBookChip() {
     if (typeof bookPagesRead !== 'function') return;
     const el = this._buildHudChip({
-      id: 'bookchip', label: 'Books read', css: BOOK_CHIP_CSS,
+      id: 'bookchip', label: 'Books read',
       fill: (el) => {
         const ico = this.renderItemIcon('book', 18, 'block');
         ico.classList.add('book-ico');
@@ -9781,102 +9513,24 @@ class MapScene extends Phaser.Scene {
     this.updateObjectiveDOM();
   }
 
-  // The how-to card's answer: which game this save plays (difficulty.js).
-  // Chosen ONCE — the card only asks while save.mode is unset — because the
-  // two modes price the same haul differently and a switch mid-game would be
-  // a free arbitrage. Everything the mode changes is read live through
-  // Difficulty.get(); the only things done HERE are the ones that can't be
-  // read at use time because they already happened at boot or tile build:
-  // the starter ladder and the supply crates the starter
-  // tile seated before the player answered.
+  // Records the chosen game mode (difficulty.js) once per save. Pre-boot
+  // onboarding picks Easy/Hard before Phaser boots and before any tile builds,
+  // so no retroactive mid-game tile/crate/greeter/trap repatching is needed.
   chooseMode(mode) {
     if (typeof Difficulty === 'undefined' || !Difficulty.isMode(mode)) return false;
-    if (Difficulty.isMode(this.save.mode)) return false;   // already answered — the card never re-asks
+    if (Difficulty.isMode(this.save.mode)) return false;
     const prof = Difficulty.PROFILES[mode];
     this.save.mode = mode;
     Difficulty.setMode(mode);
     if (!prof.tutorial && typeof Quests !== 'undefined') {
-      // Finished, not dismissed: a dismissed ladder keeps tracking and paying
-      // its step rewards underneath (questEvent), and "no tutorial" means no
-      // tutorial money either. This also retires the arrow, the starter plot
-      // carve and the home provisioning, which all gate on starterHidden.
       Quests.starterSkipAll(this.save);
       this._starterGoalMemo = null;
     }
-    if (!prof.starterCrates) {
-      // The starter tile built (and seated its crates) before the card could
-      // ask. Sweep every cached tile now; _placeStarterTrail's call sites
-      // strip any tile built from here on.
-      WorldGen.tileCache?.forEach?.((entry) => this._stripStarterCrates(entry));
-    }
-    // Same race for the doorstep greeter: a save reads as EASY until the card
-    // is answered, so a starter tile built first is standing a chicken there.
-    // _placeHomeGreeter swaps a wrong-kind greeter for this mode's own.
-    const home = this._starterTileEntry();
-    if (home) this._placeHomeGreeter(home.entry, home.tx, home.ty);
-    // And the same race for the TRAPS, which is the one the player notices:
-    // trapCountMul is 10x on easy against 25x on hard, so a starter tile laid
-    // before the card was answered carries under half of hard mode's verge on
-    // the one tile a new hard save spends its first minutes walking over. Re-lay every cached surface tile
-    // at the density the answer just chose.
-    this._relayTrapsForMode();
     persistSave(this.save);
     this.updateObjectiveDOM();
     this.buildInventoryDOM();
     if (this.updateHUD) this.updateHUD();
     return true;
-  }
-  // ── The trap density race ──────────────────────────────────────────────────
-  // Re-lay the roadside traps on every cached SURFACE tile at the active mode's
-  // density. The card is answered after boot, so tiles built first were laid at
-  // the default-easy rate; this is the trap half of the same repair the crates
-  // and the greeter above get.
-  //
-  // Safe to re-run because a trap is GENERATED, NEVER STORED (CLAUDE.md): the
-  // placement is a pure function of (tx, ty) and the count, and the only thing
-  // on disk is `save.sprungTraps`. It goes through the tile's OWN `_spawnOpts`
-  // — the shared object spawnInTile handed every other spawner — so the road
-  // rule stays the one in WorldGen.isSpawnCell rather than a copy of it.
-  //
-  // Surface only, and only tiles that have already spawned: cave traps are
-  // flat-scaled by Traps.DUNGEON_DENSITY_MUL regardless of mode, so there is
-  // nothing down there for a mode answer to change, and WorldGen.tileCache is
-  // repointed at the current depth.
-  //
-  // A trap the player has ALREADY SPRUNG is carried across. The new roll draws
-  // a different rng sequence (the reservoir size moves with the count), so it
-  // need not land on the old cells — and a trap that has bitten you is one you
-  // can see, which must not blink out from under you.
-  _relayTrapsForMode() {
-    if (typeof Traps === 'undefined' || window.__TEST_MODE) return;
-    if ((this.depth || 0) !== 0) return;
-    const mul = Difficulty.get().trapCountMul;
-    const sprung = setOf(this.save.sprungTraps);
-    WorldGen.tileCache?.forEach?.((entry, key) => {
-      if (!entry || !entry.grid || !entry.roadClass || !entry._spawned) return;
-      if (!entry._spawnOpts) return;
-      const [, sx, sy] = String(key).split('/');
-      const tx = Number(sx), ty = Number(sy);
-      if (!Number.isFinite(tx) || !Number.isFinite(ty)) return;
-      const N = entry.cellsPerEdge;
-      // Off the GENERATED grid, like the spawn pass's own roll — the live one
-      // carries this player's edits (spawnInTile's genGrid note).
-      const genGrid = entry.baseGrid || entry.grid;
-      const laid = Traps.spawnSurface(genGrid, entry.roadClass, N, N, tx, ty,
-        this.tileEdgeM, entry._ambientSpawnOpts || entry._spawnOpts, mul, entry.zone && entry.zone.under, entry);
-      // Keep authored zone/street traps and already-discovered traps, one per cell.
-      const cells = new Set(laid.map((t) => t._iy * N + t._ix));
-      for (const t of (entry.traps || [])) {
-        if ((!t.zoneVariant && !t._street && !sprung.has(t.id)) || cells.has(t._iy * N + t._ix)) continue;
-        laid.push(t);
-        cells.add(t._iy * N + t._ix);
-      }
-      entry.traps = laid;
-      // …and the same per-player cull the spawn pass ends on.
-      this._cullOffLiveGround(entry, tx, ty, N, this.tileEdgeM / N, genGrid,
-        entry.genObjects || entry.objects || [], null);
-      HomeVariant.apply(this, entry, tx, ty);
-    });
   }
 
   // The cached tile entry holding the frozen starter anchor, with its tile
@@ -10032,40 +9686,20 @@ class MapScene extends Phaser.Scene {
   _wreckRestoreCost(house) { return Houses.wreckRestoreCost(this.save, house); }
 
   presentWreckRestoreModal(sx, sy, house) {
-    // WHAT THE WRECK BECOMES IS THE PLAYER'S PICK, IN TWO STEPS (owner, Oct
-    // 2026): first the BUILDING TYPE, then — for a ranked type with more than
-    // one rank open — the RANK. The types are Houses.buildTypes: the whole
-    // catalogue (Houses.buildOptions, one owning table unlocked by how many
-    // wrecks already stand) grouped by type in table order — the House, the
-    // wizard's tower while its story offers it, the smithy, each shop line,
-    // the trader, the turret, the one-off shops. Nothing rotates: every type
-    // the catalogue unlocks is on the screen, and any number of a type may
-    // stand (a second wooden smithy is just another pick). A House, an
-    // unranked card or a type with a single rank open restores straight off
-    // the type screen. Each card is named the way its sign will be
-    // (Shops.roleLabel — a Shop card for its line); a rank card wears its
-    // badge. restoreAs re-checks the catalogue at accept.
+    // Single-screen build picker: every unlocked building option (and open rank)
+    // is shown directly in one scrollable grid, with an optional Magic Hammer
+    // toggle when held. restoreAs re-checks the catalogue at accept.
     const siteOffer = Houses.wreckOffer(this.save, house);
-    // A SHINING WRECK (Houses.wreckOffer, Render.buildingShines) says so on
-    // both screens, and the Restored! card names what it delivered (`done`).
     const siteBlurb = siteOffer
       ? `<span style="color:${UI_GOLD}">✨ This wreck shines.</span> ${siteOffer.blurb}` : null;
     const options = Houses.buildOptions(this.save, house);
-    const types = Houses.buildTypes(this.save, house);
-    const typeByKey = (key) => types.find((t) => t.key === key) || null;
-    const soleRank = (t) => (t && t.ranks.length === 1) ? t.ranks[0] : null;
     const order = Houses.restoredCount(this.save);
-    // EACH CARD HAS ITS OWN PRICE (Houses.buildCost — the House ladder, a
-    // shop's stone / ore / gem per tier, the turret's flat five): a type card
-    // quotes its sole rank's price, or waits for the rank screen; a rank card
-    // its own. The charge at accept is the picked rank's.
     const costFor = (row) => Houses.buildCost(this.save, house, row, order);
     const costLine = (c) => {
       const it = ITEM_BY_ID[c.id];
       return `${c.qty}× ${this.iconSpanHTML(c.id)} ${it?.name || c.id}`;
     };
     const affords = (c) => Inventory.ownedCount(this.save, c.id) >= c.qty;
-    // A Shop card is named for the line it would open (its variant's theme).
     const labelFor = (row, theme) => row.name
       || Shops.roleLabel(row.role, row.role === 'shop' ? (row.theme || theme) : null) || 'House';
     const iconFor = (row) => {
@@ -10074,94 +9708,43 @@ class MapScene extends Phaser.Scene {
       return this.worldIconHTML(texKey, 30, frame);
     };
     const hasHammer = Inventory.count(this.save, Houses.HAMMER_ID) > 0;
-    // THE HAMMER BUTTON, one shape on both screens: a secondary that acts on
-    // the selected card (`withChoice`), greyed where the hammer takes no
-    // effect (Houses.hammerTakes). `rowFor` resolves a card's key to the rank
-    // the hammer would shine — a type card's first rank, a rank card's own —
-    // and `onClick` is what the press does with the key.
-    const hammerSecondary = (rowFor, onClick) => hasHammer
-      ? { label: `${this.iconSpanHTML(Houses.HAMMER_ID)} Hammer`, withChoice: true,
-          takes: (key) => Houses.hammerTakes(rowFor(key)), onClick }
-      : undefined;
-    // STEP ONE — THE TYPE. Offer availability, not affordability, decides
-    // what is listed; a card the player cannot pay for shows its price in
-    // red. Tapping a multi-rank type opens its rank screen. Accept restores
-    // a sole-rank type on the spot and opens the rank
-    // screen for the rest (its button says which); the Hammer does the same,
-    // restoring shiny or carrying on to the rank screen. `choice` is the
-    // type the player came Back from, kept selected.
-    const showTypes = (choice = null) => this.showOfferModal({
+    const hammerItem = ITEM_BY_ID[Houses.HAMMER_ID];
+    const showBuild = (useHammer = false) => this.showOfferModal({
       kind: 'build',
-      title: 'Building type',
-      blurb: siteBlurb || undefined,
-      choices: types.map((t) => {
-        const row = t.ranks[0], sole = soleRank(t);
-        const c = sole ? costFor(sole) : null;
-        const isNew = t.ranks.some((r) => Houses.isNewPick(this.save, r));
-        const line = sole ? costLine(c) : '';
+      title: 'Restore wreck',
+      forLabel: '',
+      blurb: [siteBlurb, hasHammer
+        ? `${this.iconSpanHTML(Houses.HAMMER_ID)} ${hammerItem?.name || 'Magic Hammer'} ${useHammer ? 'ON' : 'off'}: folk deal kindly, archers strike hard.`
+        : null].filter(Boolean).join('<br>') || undefined,
+      choices: options.map((row) => {
+        const c = costFor(row);
+        const line = costLine(c);
+        const rankPill = row.ranked && row.tier ? tierBadgeHTML(row.tier, 11, 5) : '';
+        const newPill = Houses.isNewPick(this.save, row) ? newBadgeHTML(8) : '';
         return {
-          key: t.key,
-          acceptLabel: sole ? 'Restore' : 'Choose rank',
-          onSelect: sole ? undefined : () => showTiers(t.key),
-          // Name, NEW, then the price: compact, so the cards and the Restore
-          // row fit the dialog without a scroll.
+          key: row.key,
+          acceptLabel: useHammer && Houses.hammerTakes(row)
+            ? `${this.iconSpanHTML(Houses.HAMMER_ID)} Restore`
+            : 'Restore',
           label: labelFor(row, null)
-            + (isNew ? `<div style="line-height:1.15;margin-top:2px">${newBadgeHTML(8)}</div>` : '')
-            + (sole ? `<div style="margin-top:3px;font-size:11px">${line}</div>` : ''),
+            + ((rankPill || newPill) ? `<div style="line-height:1.15;margin-top:2px">${rankPill}${newPill}</div>` : '')
+            + `<div style="margin-top:3px;font-size:11px">${line}</div>`,
           iconHTML: iconFor(row),
           cost: line,
-          canAfford: sole ? affords(c) : true,
-          suggested: t.ranks.some((r) => r.suggested?.(this.save)),
+          canAfford: affords(c),
+          suggested: row.suggested?.(this.save),
         };
       }),
-      choice,
       pickHint: 'Pick a building',
       canAfford: true,
       acceptLabel: 'Restore',
       cancelLabel: 'Later',
-      secondary: hammerSecondary((key) => typeByKey(key)?.ranks[0],
-        (key) => { const r = soleRank(typeByKey(key)); if (r) restore(r.key, true); else showTiers(key); }),
-      onAccept: (key) => { const r = soleRank(typeByKey(key)); if (r) restore(r.key, false); else showTiers(key); },
+      secondary: hasHammer ? {
+        label: `${this.iconSpanHTML(Houses.HAMMER_ID)} Hammer: ${useHammer ? 'On' : 'Off'}`,
+        onClick: () => showBuild(!useHammer),
+      } : undefined,
+      onAccept: (key) => restore(key, useHammer),
     });
-    // STEP TWO — THE RANK, one card per rank the ladder has opened for this
-    // type (Shops.tierCap by memories; a shop line's own ceiling), each with
-    // its badge and its own price. Back returns to the type screen with the
-    // type still selected.
-    const showTiers = (typeKey) => {
-      const t = typeByKey(typeKey);
-      if (!t) return;
-      const hammer = ITEM_BY_ID[Houses.HAMMER_ID];
-      this.showOfferModal({
-        kind: 'build',
-        title: 'Rank',
-        get: labelFor(t.ranks[0], null),
-        choices: t.ranks.map((row) => {
-          const c = costFor(row);
-          return {
-            key: row.key,
-            label: `<div style="line-height:1.15">${tierBadgeHTML(row.tier, 11, 5)}`
-              + `${Houses.isNewPick(this.save, row) ? newBadgeHTML(8) : ''}</div>`
-              + `<div style="margin-top:3px;font-size:11px">${costLine(c)}</div>`,
-            iconHTML: iconFor(row),
-            cost: costLine(c),
-            canAfford: affords(c),
-            // The guidance outline rides the rank card too (the T1 smithy
-            // while the lane has none): the type card only summed it.
-            suggested: row.suggested?.(this.save),
-          };
-        }),
-        pickHint: 'Pick a rank',
-        canAfford: true,
-        acceptLabel: 'Restore',
-        cancelLabel: 'Back',
-        onCancel: () => showTypes(typeKey),
-        blurb: [siteBlurb, hasHammer
-          ? `${this.iconSpanHTML(Houses.HAMMER_ID)} With the ${hammer?.name || 'Magic Hammer'} it gleams: folk deal kindly, archers strike hard.`
-          : null].filter(Boolean).join('<br>') || undefined,
-        secondary: hammerSecondary((key) => options.find((r) => r.key === key), (key) => restore(key, true)),
-        onAccept: (key) => restore(key, false),
-      });
-    };
     const restore = (key, hammer, ready = false) => {
       if (!ready && this._wreckRepair) return;
       const picked = options.find((r) => r.key === key);
@@ -10199,19 +9782,12 @@ class MapScene extends Phaser.Scene {
         chips: 'timber', sparks: 'greenspark',
       });
       if (this.showChestRewardModal) {
-        // Name the building, describe what it does, show its painting, and
-        // let showChestRewardModal's sparkle burst supply the fanfare. The
-        // name is the sign's (Shops.roleLabel — a shop is named for the
-        // line it now sells, shopLine), the blurb and art the row's.
         const theme = row.role === 'shop' ? this.shopLine(house).theme : null;
         const name = labelFor(row, theme);
         const tier = Shops.shopTier(this.save, house, row.role) || 0;
         const blurb = row.key === 'shop' ? row.blurb + (Shops.THEME_BLURB[theme] || 'You look over the freshly stocked counter.') : row.blurb;
         this.showChestRewardModal({
           kind: 'build',
-          // The banner carries the picture - one art piece per card
-          // (restore_house / restore_blacksmith / …), so the card shows
-          // the story of the restore.
           iconHTML: '',
           art: row.art,
           header: 'Restored!',
@@ -10238,7 +9814,7 @@ class MapScene extends Phaser.Scene {
       });
       return;
     }
-    showTypes();
+    showBuild(false);
   }
 
 
@@ -10816,9 +10392,7 @@ class MapScene extends Phaser.Scene {
   buildMovePad() {
     this.removeMovePad();
     const PAD = 110, NUB = 48;
-    const HALF = (PAD - NUB) / 2;     // nub centred in the pad at rest
-    const R = HALF;                   // max nub offset from pad centre
-    this._installMovePadCss(PAD, NUB, HALF);
+    const R = (PAD - NUB) / 2;        // max nub offset from pad centre
     const pad = document.createElement('div');
     pad.id = 'move-pad';
     const nub = document.createElement('div');
@@ -10839,8 +10413,8 @@ class MapScene extends Phaser.Scene {
       const pointer = activePtr;
       activePtr = null;
       if (pointer !== null && pad.hasPointerCapture?.(pointer)) pad.releasePointerCapture(pointer);
-      // Dropping .held re-arms the nub's transform transition (see the CSS
-      // note), so clearing the offset here is what plays the spring-back.
+      // Dropping .held re-arms the nub's transform transition, so clearing the
+      // inline transform plays as a spring-back to centre.
       pad.classList.remove('held');
       nub.style.transform = '';
       this.joystickVec = { x: 0, y: 0 };
@@ -10860,7 +10434,6 @@ class MapScene extends Phaser.Scene {
     };
     pad.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
-      if (typeof CompassModules !== 'undefined' && !CompassModules.tap(this, 'joystick')) return;
       activePtr = e.pointerId;
       pad.setPointerCapture(e.pointerId);
       pad.classList.add('held');
@@ -10880,135 +10453,6 @@ class MapScene extends Phaser.Scene {
     pad.addEventListener('pointerup', release);
     pad.addEventListener('pointercancel', release);
     pad.addEventListener('lostpointercapture', reset);
-  }
-  // The stick's looks live in one injected sheet rather than inline styles:
-  // the recessed well, the domed cap and the spring-back all need states and
-  // pseudo-elements that a style attribute can't express. Geometry still comes
-  // from buildMovePad's constants, so the CSS and the pointer maths can't drift.
-  //
-  // The shape it's going for: a well sunk into the HUD (dark centre, inner
-  // shadow, a lit lower rim) with a brass cap sitting proud of it (top-lit
-  // dome, its own drop shadow). The stick is GOLD because gold is the
-  // interaction colour — it is the single most-touched control in the game,
-  // so it wears the affordance hue at full strength. The dark
-  // it legible over a bright map.
-  _installMovePadCss(PAD, NUB, HALF) {
-    ensureStyle('move-pad-css', `
-      #move-pad {
-        position: fixed;
-        /* Placed by fitGame, which measures what is actually left between the
-           map's bottom edge and the inventory tabs: centred in that gap when
-           the stick fits there, tucked just above the tabs (overlaying the
-           map's bottom corner) when it doesn't. The 160px fallback is the old
-           fixed offset, used only if the variable is somehow unset. */
-        bottom: calc(var(--stick-bottom, 160px) + env(safe-area-inset-bottom, 0px));
-        /* Right-anchored via --phone-right so the pad tucks inside the
-           simulated phone column on desktop. */
-        right: calc(var(--phone-right, 0px) + 16px);
-        width: ${PAD}px; height: ${PAD}px; border-radius: 50%;
-        z-index: 6; touch-action: none;
-        user-select: none; -webkit-user-select: none;
-        background:
-          radial-gradient(circle at 50% 38%,
-            rgba(138,116,64,0.30) 0%,
-            rgba(66,52,22,0.48) 58%,
-            rgba(28,22,12,0.62) 100%);
-        border: 2px solid rgba(200,166,74,0.78);   /* --gold-dark / UI_CONTROL_DIM */
-        box-shadow:
-          inset 0 3px 12px rgba(0,0,0,0.58),
-          inset 0 -2px 6px rgba(255,224,102,0.16),
-          0 4px 14px rgba(0,0,0,0.48),
-          0 0 0 1px rgba(0,0,0,0.42);
-        -webkit-backdrop-filter: blur(3px) saturate(1.15);
-        backdrop-filter: blur(3px) saturate(1.15);
-        transition: border-color 140ms ease, box-shadow 140ms ease;
-      }
-      /* Four ticks just inside the rim — N/E/S/W, so the well reads as a
-         direction control at a glance instead of a plain circle. */
-      #move-pad::before {
-        content: ''; position: absolute; inset: 0; border-radius: 50%;
-        pointer-events: none; opacity: 0.5;
-        background:
-          linear-gradient(rgba(255,243,176,1), rgba(255,243,176,1)) 50% 7px / 2px 7px no-repeat,
-          linear-gradient(rgba(255,243,176,1), rgba(255,243,176,1)) 50% calc(100% - 7px) / 2px 7px no-repeat,
-          linear-gradient(rgba(255,243,176,1), rgba(255,243,176,1)) 7px 50% / 7px 2px no-repeat,
-          linear-gradient(rgba(255,243,176,1), rgba(255,243,176,1)) calc(100% - 7px) 50% / 7px 2px no-repeat;
-        transition: opacity 140ms ease;
-      }
-      #move-pad .nub {
-        position: absolute; left: ${HALF}px; top: ${HALF}px;
-        width: ${NUB}px; height: ${NUB}px; border-radius: 50%;
-        /* border-box because HALF is derived as (PAD - NUB) / 2 — that only
-           centres the cap in the well if NUB is the cap's OUTER size. Under
-           content-box the 2px rim pushed the cap 2px down-and-right of the
-           well's centre (and 2px past the rim at full deflection), which is
-           what left the countdown digit below looking off-centre on it. */
-        box-sizing: border-box;
-        pointer-events: none;
-        background:
-          radial-gradient(circle at 38% 30%,
-            rgba(255,247,203,0.97) 0%,
-            rgba(255,214,92,0.94) 38%,
-            rgba(168,128,40,0.96) 100%);
-        border: 2px solid rgba(255,232,150,0.9);
-        box-shadow:
-          inset 0 -3px 7px rgba(96,72,18,0.55),
-          inset 0 2px 4px rgba(255,255,255,0.5),
-          0 3px 8px rgba(0,0,0,0.45);
-        /* Only the RELEASED nub animates. While .held is on, transform is
-           excluded from the transition list so the cap tracks the finger
-           1:1; dropping the class on release re-arms it, so clearing the
-           inline transform plays as a spring back to centre. */
-        transition: transform 170ms cubic-bezier(.22,1,.36,1),
-                    box-shadow 140ms ease, border-color 140ms ease;
-      }
-      /* Held: the well lights up and the cap lifts, so a finger already
-         covering the nub still gets feedback from the ring around it. */
-      #move-pad.held {
-        border-color: rgba(255,224,102,0.95);
-        box-shadow:
-          inset 0 3px 12px rgba(0,0,0,0.5),
-          inset 0 -2px 6px rgba(255,224,102,0.24),
-          0 4px 16px rgba(0,0,0,0.45),
-          0 0 14px rgba(255,210,58,0.5),
-          0 0 0 1px rgba(0,0,0,0.42);
-      }
-      #move-pad.held::before { opacity: 0.75; }
-      #move-pad.held .nub {
-        transition: box-shadow 140ms ease, border-color 140ms ease;
-        border-color: #fff8d6;
-        box-shadow:
-          inset 0 -3px 7px rgba(96,72,18,0.5),
-          inset 0 2px 4px rgba(255,255,255,0.55),
-          0 3px 10px rgba(0,0,0,0.5),
-          0 0 12px rgba(255,224,102,0.6);
-      }
-      /* Walk-home countdown: the seconds until the character heads back to
-         the GPS, stamped on the resting cap. Gold, because it is a readout of
-         a CONTROL (spec §UI COLOUR LANGUAGE) — the stick it sits on — and its
-         box is the whole pad, centring the digit where the resting cap sits
-         whatever size a skin (css/compass_hud.css) gives the pad and cap. The shadow is CENTRED — no x/y offset — a dark halo ringing the
-         glyph evenly, so the gold holds up over the cap's bright highlight and
-         its darker rim alike without reading as lit from one side. Hidden
-         while the stick is held (the cap is under a thumb, and there is
-         nothing to count down to). */
-      #move-pad .countdown {
-        position: absolute; inset: 0;
-        align-items: center; justify-content: center;
-        pointer-events: none;
-        font: ${fontUI('700 18px/1')};
-        color: ${UI_GOLD};
-        text-shadow: 0 0 2px rgba(12,9,4,0.95), 0 0 5px rgba(12,9,4,0.8);
-        display: none;
-      }
-      #move-pad .countdown.on { display: flex; }
-      #move-pad.held .countdown { display: none; }
-      /* The spring-back is decoration — the nub is already back at centre as
-         far as movement is concerned the moment the finger leaves. */
-      @media (prefers-reduced-motion: reduce) {
-        #move-pad, #move-pad::before, #move-pad .nub { transition: none; }
-      }
-    `);
   }
   // Developer spawns enter the normal creature list at the visible edge.
   // They are session-only and have their own ids, so killing one cannot
@@ -11161,7 +10605,6 @@ class MapScene extends Phaser.Scene {
     // _revealPendingBookReads(), or the read is never shown.
     if (id === 'book') {
       if (n <= 0) return 0;
-      if (typeof CompassModules !== 'undefined') CompassModules.activate(this, 'books');
       if (!silent) {
         // THE BOOK CLUB's reading (Macros.booksRead): every Book read counts,
         // found or bought — the brake on buying is
@@ -11398,14 +10841,6 @@ class MapScene extends Phaser.Scene {
       // Armor tabs looked identical to stocked ones bar a missing pip (UX audit
       // §20). The active tab always stays full strength — you're looking at it.
       if (!count && !active) tab.style.opacity = '0.45';
-      // Tiny count pip so the player can see at a glance which tabs hold gear.
-      if (count > 0) {
-        const pip = document.createElement('span');
-        pip.textContent = count;
-        pip.className = 'hud-pip';
-        pip.style.cssText = 'position:absolute;top:-2px;right:1px;font:700 9px var(--font-ui);padding:0 3px;border-radius:7px;line-height:13px;';
-        tab.appendChild(pip);
-      }
       tab.addEventListener('click', (e) => { e.stopPropagation(); this.selectInvCat(c.key); });
       tabs.appendChild(tab);
     }
@@ -12141,56 +11576,171 @@ installSceneMixin(MapScene, SceneFurniture);
 installSceneMixin(MapScene, SceneStreets);
 installSceneMixin(MapScene, SceneBoss);
 
+// Pre-boot 2-screen onboarding (Title/Mode pick -> Start playing). Picking
+// Easy/Hard before Phaser starts ensures every tile, crate, greeter and trap
+// spawns directly for the chosen mode without retroactive mid-game repatching.
+function applyPreBootMode(save, mode) {
+  if (!save || typeof Difficulty === 'undefined' || !Difficulty.isMode(mode)) return false;
+  if (Difficulty.isMode(save.mode)) return false;
+  save.mode = mode;
+  Difficulty.setMode(mode);
+  if (!Difficulty.PROFILES[mode].tutorial && typeof Quests !== 'undefined') Quests.starterSkipAll(save);
+  if (typeof persistSave === 'function') persistSave(save);
+  if (typeof flushSave === 'function') flushSave();
+  try { localStorage.setItem('terracart.introSeen', '1'); } catch {}
+  try { localStorage.setItem('terracart.howtoSeen', '1'); } catch {}
+  try { sessionStorage.setItem('terracart.safetySeen', '1'); } catch {}
+  return true;
+}
+
+function runPreBootOnboarding(launch) {
+  let sv = null;
+  try { sv = (typeof loadSave === 'function') ? loadSave() : null; } catch {}
+  if (sv && typeof Difficulty !== 'undefined' && Difficulty.isMode(sv.mode)) {
+    Difficulty.setMode(sv.mode);
+    launch();
+    return;
+  }
+  if (typeof document === 'undefined' || window.__TEST_MODE || window.__skipIntro
+      || window.__sandboxSkipTutorial || (typeof Sandbox !== 'undefined' && Sandbox.detect())
+      || typeof Difficulty === 'undefined') {
+    launch();
+    return;
+  }
+  for (const id of ['story', 'safety']) document.getElementById(id)?.remove();
+  const howto = document.getElementById('howto');
+  if (howto) howto.style.display = 'none';
+  const overlay = document.createElement('div');
+  overlay.id = 'boot-onboarding';
+  overlay.className = 'game-modal';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:20px;';
+  const box = document.createElement('div');
+  box.style.cssText = 'max-width:340px;width:100%;background:#141210;color:#f4efe6;border:2px solid var(--dialog-border,#c8a64a);border-radius:12px;padding:20px;box-sizing:border-box;font:14px/1.5 var(--font-ui);text-align:center;';
+  overlay.appendChild(box);
+  let pickedMode = Difficulty.EASY;
+  const renderModeScreen = () => {
+    box.innerHTML = '';
+    const h = document.createElement('h2');
+    h.textContent = 'Dragon Hood';
+    h.style.cssText = 'margin:0 0 8px;font:700 22px var(--font-ui);color:var(--gold,#ffe066);';
+    const lead = document.createElement('p');
+    lead.textContent = 'Your neighbourhood is the map. Walk to explore and rebuild it.';
+    lead.style.cssText = 'margin:0 0 16px;color:#ddd;';
+    box.append(h, lead);
+    for (const mode of [Difficulty.EASY, Difficulty.HARD]) {
+      const prof = Difficulty.PROFILES[mode];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.mode = mode;
+      const isHard = mode === Difficulty.HARD;
+      btn.style.cssText = `display:block;width:100%;text-align:left;padding:12px 14px;margin-top:8px;border:0;border-radius:8px;cursor:pointer;font:700 15px var(--font-ui);`
+        + (isHard ? 'background:#c8552f;color:#fff4e6;' : 'background:var(--gold-dark,#c8a64a);color:#1a1612;');
+      const sub = document.createElement('span');
+      sub.textContent = prof.blurb;
+      sub.style.cssText = `display:block;margin-top:3px;font:400 12px/1.35 var(--font-ui);color:${isHard ? '#ffe0cc' : '#3b3227'};`;
+      btn.append(prof.label, sub);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pickedMode = mode;
+        renderPlayScreen();
+      });
+      box.appendChild(btn);
+    }
+  };
+  const renderPlayScreen = () => {
+    box.innerHTML = '';
+    const prof = Difficulty.PROFILES[pickedMode];
+    const h = document.createElement('h2');
+    h.textContent = prof.label;
+    h.style.cssText = 'margin:0 0 10px;font:700 19px var(--font-ui);color:var(--gold,#ffe066);';
+    const note = document.createElement('p');
+    note.textContent = 'Look up — watch where you walk and never enter a street to reach an item. Use the compass stick whenever you can’t walk there.';
+    note.style.cssText = 'margin:0 0 18px;color:#ddd;text-align:left;';
+    const start = document.createElement('button');
+    start.type = 'button';
+    start.id = 'boot-start-playing';
+    start.textContent = 'Start playing';
+    start.style.cssText = 'display:block;width:100%;padding:12px 20px;border:0;border-radius:8px;background:var(--gold-dark,#c8a64a);color:#1a1612;font:700 15px var(--font-ui);cursor:pointer;';
+    start.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (start.disabled) return;
+      start.disabled = true;
+      const DOE = window.DeviceOrientationEvent;
+      if (DOE && typeof DOE.requestPermission === 'function') {
+        try { window.__compassPerm = await DOE.requestPermission(); }
+        catch { window.__compassPerm = 'error'; }
+      } else {
+        window.__compassPerm = window.__compassPerm || 'granted';
+      }
+      applyPreBootMode(sv || (sv = {}), pickedMode);
+      window.__paintModeBadge?.();
+      overlay.remove();
+      launch();
+    });
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.textContent = '‹ Change mode';
+    back.style.cssText = 'display:block;width:100%;margin-top:8px;padding:9px 16px;border:1px solid #4a4238;border-radius:8px;background:transparent;color:#aaa;font:400 13px var(--font-ui);cursor:pointer;';
+    back.addEventListener('click', (e) => { e.stopPropagation(); renderModeScreen(); });
+    box.append(h, note, start, back);
+  };
+  renderModeScreen();
+  (document.getElementById('frame') || document.body).append(overlay);
+}
+
 // Before any pipeline exists: the shine/glow FX draw under the map camera's
 // scissor otherwise (render.js guardPreFxScissor).
 Render.guardPreFxScissor();
-const game = window.__game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  // The canvas BACKING STORE, in device px — see the canvas-resolution note by
-  // W/H. With Scale.NONE, Phaser sets canvas.width to the game size and the
-  // canvas's CSS size to game size × zoom, so the reciprocal zoom lays a
-  // device-resolution buffer back out at the logical 352×844 that #game's own
-  // transform expects. The camera zoom that puts logical coordinates back on
-  // that buffer is applied in create() (applyRenderScale).
-  width: W * RENDER_SCALE, height: H * RENDER_SCALE,
-  zoom: 1 / RENDER_SCALE,
-  backgroundColor: '#000',
-  pixelArt: true,
-  // Phaser 3.87 preallocates three square pre-FX targets every 32px up to
-  // the canvas width, plus three full-size targets. At 1179×2826 that pool
-  // alone is ~228 MiB of RGBA pixels, even before any shiny uses it.
-  // Default to the light/spark fallback; the menu can opt in on this device.
-  disablePreFX: !GRAPHICS_FX_ENABLED,
-  disablePostFX: true,
-  // Keep the configured cadence across display rates; 0 = uncapped (?fps=0).
-  fps: { limit: FPS_LIMIT },
-  callbacks: { preBoot: (game) => installFrameCadence(game.loop) },
-  scene: [MapScene],
-  scale: { mode: Phaser.Scale.NONE },
-  // Phaser's loader defaults to maxParallelDownloads: 32. ASSETS in
-  // assets.js already exceeds that, and the queue-pump fails to move the
-  // remaining files into inflight after the first 32 finish — the scene
-  // stalls in LOADING forever, leaving the game frozen on a black canvas
-  // (and the test harness timing out on "scene never booted"). Bump the
-  // cap above the asset count so every file fits in one batch; nothing in
-  // this project is big enough to make parallel downloads a network
-  // concern.
-  loader: { maxParallelDownloads: 128 },
-  // No audio in this game — disable both backends so Phaser uses the
-  // NoAudioSoundManager and never creates an AudioContext. Without this the
-  // browser logs a "failed to start the audio device" warning on iOS/Android
-  // because Web Audio can't start before the first user gesture.
-  audio: { noAudio: true, disableWebAudio: true },
-  // Phaser defaults to ONE touch pointer (pointers[1]; pointers[0] is the
-  // mouse). With a single slot, holding the movement stick — a plain DOM
-  // element whose touches still bubble to Phaser's window listeners —
-  // occupies the only pointer, so a world tap with the other thumb is
-  // silently dropped. Worse, a touchend that never reaches Phaser (see the
-  // stuck-pointer sweeper in create()) strands that one pointer `active`
-  // forever and ALL canvas taps die until reload. Three slots covers
-  // stick + tap + one stray finger.
-  input: { activePointers: 3 },
+let game = null;
+runPreBootOnboarding(() => {
+  game = window.__game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'game',
+    // The canvas BACKING STORE, in device px — see the canvas-resolution note by
+    // W/H. With Scale.NONE, Phaser sets canvas.width to the game size and the
+    // canvas's CSS size to game size × zoom, so the reciprocal zoom lays a
+    // device-resolution buffer back out at the logical 352×844 that #game's own
+    // transform expects. The camera zoom that puts logical coordinates back on
+    // that buffer is applied in create() (applyRenderScale).
+    width: W * RENDER_SCALE, height: H * RENDER_SCALE,
+    zoom: 1 / RENDER_SCALE,
+    backgroundColor: '#000',
+    pixelArt: true,
+    // Phaser 3.87 preallocates three square pre-FX targets every 32px up to
+    // the canvas width, plus three full-size targets. At 1179×2826 that pool
+    // alone is ~228 MiB of RGBA pixels, even before any shiny uses it.
+    // Default to the light/spark fallback; the menu can opt in on this device.
+    disablePreFX: !GRAPHICS_FX_ENABLED,
+    disablePostFX: true,
+    // Keep the configured cadence across display rates; 0 = uncapped (?fps=0).
+    fps: { limit: FPS_LIMIT },
+    callbacks: { preBoot: (g) => installFrameCadence(g.loop) },
+    scene: [MapScene],
+    scale: { mode: Phaser.Scale.NONE },
+    // Phaser's loader defaults to maxParallelDownloads: 32. ASSETS in
+    // assets.js already exceeds that, and the queue-pump fails to move the
+    // remaining files into inflight after the first 32 finish — the scene
+    // stalls in LOADING forever, leaving the game frozen on a black canvas
+    // (and the test harness timing out on "scene never booted"). Bump the
+    // cap above the asset count so every file fits in one batch; nothing in
+    // this project is big enough to make parallel downloads a network
+    // concern.
+    loader: { maxParallelDownloads: 128 },
+    // No audio in this game — disable both backends so Phaser uses the
+    // NoAudioSoundManager and never creates an AudioContext. Without this the
+    // browser logs a "failed to start the audio device" warning on iOS/Android
+    // because Web Audio can't start before the first user gesture.
+    audio: { noAudio: true, disableWebAudio: true },
+    // Phaser defaults to ONE touch pointer (pointers[1]; pointers[0] is the
+    // mouse). With a single slot, holding the movement stick — a plain DOM
+    // element whose touches still bubble to Phaser's window listeners —
+    // occupies the only pointer, so a world tap with the other thumb is
+    // silently dropped. Worse, a touchend that never reaches Phaser (see the
+    // stuck-pointer sweeper in create()) strands that one pointer `active`
+    // forever and ALL canvas taps die until reload. Three slots covers
+    // stick + tap + one stray finger.
+    input: { activePointers: 3 },
+  });
 });
 
 // Follow the screen. fitGame re-runs on resize, orientationchange and visual-
@@ -12205,6 +11755,7 @@ const game = window.__game = new Phaser.Game({
 // must not reallocate the buffer on every frame of the wobble. A change too
 // small to see is a change not worth paying for.
 window.__onGameScaleChange = () => {
+  if (!game) return;
   const next = renderScale();
   if (Math.abs(next - RENDER_SCALE) < 0.01) return;
   RENDER_SCALE = next;

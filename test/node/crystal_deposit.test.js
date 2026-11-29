@@ -24,7 +24,6 @@
     for(let tier=0;tier<=7;tier++) {
       const save={relics:{pickaxe:{tier}}};
       assert.eq(!!INTERACTABLES.mineralrock.gate(o,save),tier<3,'shared deposit tier gates even objects without explicit tier fields');
-      assert.eq(INTERACTABLES.mineralrock.tierShort(o,save),3-tier);
       assert.eq(INTERACTABLES.mineralrock.energy(save,o),INTERACTABLES.mineralrock.energy(save,ore),'ordinary mining energy formula');
     }
     } finally {Math.random=random;}

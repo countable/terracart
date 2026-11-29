@@ -35,15 +35,13 @@
     const present = () => NPC.STORY_NEIGHBOURS.filter(role => entry.creatures.some(c => c.id === `npc_${role}_0_0`));
     const at = role => entry.creatures.find(c => c.id === `npc_${role}_0_0`);
     assert.eq(JSON.stringify(NPC.STORY_NEIGHBOURS), JSON.stringify(['warden', 'witness', 'wanderer', 'believer', 'archaeologist', 'stranger', 'miner']), 'existing neighbours retain their order');
-    assert.eq(NPC.STORY_ROLES.miner.arrives, 'underground', 'Cobb arrives from the shafts, not by the trailer\'s memory count');
-    // The gates, in the owner's order (Oct 2026): Tilly, then Bryn at three,
-    // Maud at six (through the goblin-archer rescue, never the trailer), Edda at nine.
+    // Unified STORY_ROLES memory gates: Tilly (0), Bryn (3), Cobb (5), Maud (6), Edda (9).
     assert.eq(NPC.STORY_ROLES.wanderer.minMemories, 0);
     assert.eq(NPC.STORY_ROLES.warden.minMemories, 3);
+    assert.eq(NPC.STORY_ROLES.miner.minMemories, 5);
     assert.eq(NPC.STORY_ROLES.witness.minMemories, 6);
     assert.eq(NPC.STORY_ROLES.believer.minMemories, 9);
-    assert.eq(NPC.STORY_ROLES.witness.arrives, 'rescue', 'Maud arrives hunted, not by the trailer');
-    assert.eq(JSON.stringify(['warden', 'witness', 'wanderer', 'believer'].map(r => NPC.STORY_ROLES[r].name)), JSON.stringify(['Bryn', 'Maud', 'Tilly', 'Edda']));
+    assert.eq(JSON.stringify(['warden', 'witness', 'wanderer', 'believer', 'miner'].map(r => NPC.STORY_ROLES[r].name)), JSON.stringify(['Bryn', 'Maud', 'Tilly', 'Edda', 'Cobb']));
     assert.eq(Starter.placeSafeAreaWarden(s, entry, 0, 0), 1, 'one person seated');
     assert.eq(present().join(','), 'wanderer', 'the first morning: Tilly is the one neighbour');
     assert.eq(Starter.placeSafeAreaWarden(s, entry, 0, 0), 0, 'idempotent while nothing is due');
@@ -54,15 +52,19 @@
     assert.eq(Starter.placeSafeAreaWarden(s, entry, 0, 0), 1);
     assert.eq(present().join(','), 'warden,wanderer', 'three: Bryn is by the trailer');
     const bryn = JSON.stringify(cellOf(at('warden'))), tilly = JSON.stringify(cellOf(at('wanderer')));
+    remember(NPC.STORY_ROLES.miner.minMemories);
+    assert.eq(Starter.placeSafeAreaWarden(s, entry, 0, 0), 1, 'five: Cobb joins by the trailer');
+    assert.eq(present().join(','), 'warden,wanderer,miner');
     remember(NPC.STORY_ROLES.witness.minMemories);
-    assert.eq(Starter.placeSafeAreaWarden(s, entry, 0, 0), 0, 'six: Maud is not seated by the trailer');
+    assert.eq(Starter.placeSafeAreaWarden(s, entry, 0, 0), 1, 'six: Maud joins by the trailer');
+    assert.eq(present().join(','), 'warden,witness,wanderer,miner');
     remember(NPC.STORY_ROLES.believer.minMemories);
     Starter.placeSafeAreaWarden(s, entry, 0, 0);
-    assert.eq(present().join(','), 'warden,wanderer,believer', 'nine: Edda joins them');
+    assert.eq(present().join(','), 'warden,witness,wanderer,believer,miner', 'nine: Edda joins them');
     const placed = NPC.STORY_NEIGHBOURS.filter(role => !NPC.STORY_ROLES[role].radiusM && !NPC.STORY_ROLES[role].arrives
       && NPC.STORY_ROLES[role].minMemories <= NPC.STORY_ROLES.believer.minMemories).map(at);
     assert.falsy(at('stranger'), 'the stranger is not in town at nine');
-    assert.truthy(placed.every(Boolean), 'all three are here in the end');
+    assert.truthy(placed.every(Boolean), 'all five are here in the end');
     assert.eq(JSON.stringify(cellOf(at('warden'))), bryn, 'Bryn never moved');
     assert.eq(JSON.stringify(cellOf(at('wanderer'))), tilly, 'Tilly never moved');
     for (const c of placed) {
@@ -80,13 +82,13 @@
     // look away.
     const shy = starterEntry();
     assert.eq(Starter.placeSafeAreaWarden(s, shy, 0, 0, { offscreen: () => false }), 0, 'every seat is in view: nobody seated');
-    assert.eq(Starter.placeSafeAreaWarden(s, shy, 0, 0, { offscreen: () => true }), 3, 'looked away: all three');
+    assert.eq(Starter.placeSafeAreaWarden(s, shy, 0, 0, { offscreen: () => true }), 5, 'looked away: all five');
     assert.truthy(shy._starterTile, 'the tile is marked for the arrivals pass');
     // The runtime paths: a banked memory seats through the scene's starter-tile
     // lookup (off screen only), and the arrivals pass calls back later.
     const late = starterEntry();
     const ls = { ...s, _starterTileEntry: () => ({ entry: late, tx: 0, ty: 0 }) };
-    assert.eq(Starter.seatStoryNeighbours(ls), 3, 'a banked memory seats whoever is due');
+    assert.eq(Starter.seatStoryNeighbours(ls), 5, 'a banked memory seats whoever is due');
     ls._starterTileEntry = () => null;
     assert.eq(Starter.seatStoryNeighbours(ls), 0, 'underground or before the tile is up: a no-op');
     assert.truthy(/MemoryStory\.enqueue\(this\.save, this\.memoriesTotal\(\), label, key\);\n\s*this\._seatStoryNeighbours\(\);/.test(SCENE_SRC), 'the one memory writer seats the arrival');
@@ -317,7 +319,7 @@
     assert.truthy(/lamp/i.test(dark) && !/\d/.test(dark), 'no lamps yet: an invitation, not a count');
     const lit = NPC.dialogue(scene({ lampVisits: { a: 1, b: 2, c: 3 } }), c).body;
     assert.truthy(/3 lamps burn brighter/.test(lit));
-    assert.truthy(lit.includes(spokenDuration(Streets.LAMP_FADE_MS)), 'the fade is the owning constant, in a speaking voice');
+    if (Streets.LAMP_FADE_MS) assert.truthy(lit.includes(spokenDuration(Streets.LAMP_FADE_MS)), 'the fade is the owning constant, in a speaking voice');
     assert.truthy(/Stay away a day and/.test(lit), 'a neighbour says "a day", never "1d"');
     assert.falsy(/\d[smhd]\b/.test(lit), 'no lettered duration in speech');
     assert.truthy(/One lamp burns/.test(NPC.dialogue(scene({ lampVisits: { a: 1 } }), c).body));

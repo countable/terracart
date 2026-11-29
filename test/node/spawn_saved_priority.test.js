@@ -95,25 +95,27 @@
       'collision resolves on the south row cell frame');
   });
 
-  test('saved spawn: Home footing sweep keeps planted and saved objects', () => {
+  test('saved spawn: Home footing sweep keeps planted, saved, and building objects', () => {
     const lift = (name) => liftSceneMethod(name, { BUILDING_TYPES: new Set([9, 11, 12]) });
     const st = { id: 'starter_trailer', ...at(30, 30) };
     const s = Object.assign(scene({ starterTrailer: st, starterShopId: st.id,
       fruittrees: [{ id: 'saved_tree', ...at(31, 30) }],
       furniture: [{ id: 'saved_furniture', itemId: 'bed_quilted', ...at(30, 31), depth: 0 }] }), {
       clearHomeFooting: lift('clearHomeFooting'), _homeFootingAnchor: lift('_homeFootingAnchor'),
-      homeWorldPos: lift('homeWorldPos'), _eraseHomeBuildings: lift('_eraseHomeBuildings'),
+      homeWorldPos: lift('homeWorldPos'),
     });
     const saved = { kind: 'tree', id: 'saved_tree', ...at(31, 30) };
     const planted = { kind: 'tree', id: 'planted_tree', planted: true, ...at(29, 30) };
+    const house = { kind: 'house', id: 'nearby_house', ...at(31, 31) };
     const loose = { kind: 'rock', id: 'generated', ...at(30, 31) };
     const furniture = { kind: 'furniture', id: 'saved_furniture', ...at(30, 31) };
-    const e = { objects: [saved, planted, furniture, loose] };
+    const e = { objects: [saved, planted, house, furniture, loose] };
     const key = WorldGen.tileKey(0, 0);
     WorldGen.tileCache.set(key, e);
     try {
       s.clearHomeFooting();
       assert.truthy(e.objects.includes(saved) && e.objects.includes(planted), 'owned objects survive the sweep');
+      assert.truthy(e.objects.includes(house), 'buildings remain intact without _eraseHomeBuildings');
       assert.truthy(e.objects.includes(furniture), 'saved furniture survives even before runtime ownership flags');
       assert.falsy(e.objects.includes(loose), 'generated clutter removed');
     } finally { WorldGen.tileCache.delete(key); }
@@ -217,23 +219,25 @@
     assert.eq(occupied.save.fruittrees[0], ft, 'the player record remains unchanged');
   });
 
-  test('saved spawn: frozen Home ID moves deterministically around a later planting', () => {
+  test('saved spawn: frozen Home record yields to a later planting without deleting saved ID', () => {
     const rec = { k: 'rock', id: 'starter_rock_saved', ...at(30, 30) };
+    const other = { k: 'tree', id: 'starter_tree_clear', ...at(32, 30) };
     const ft = { kind: 'tree', id: 'my_sapling', ...at(30, 30), planted_t: 1 };
-    const save = { starterHome: { v: 2, placed: [rec], done: true, tries: 2 }, fruittrees: [ft] };
+    const save = { starterHome: { v: 2, placed: [rec, other], done: true, tries: 2 }, fruittrees: [ft] };
     const s = scene(save);
     const e = { cellsPerEdge: N, grid: new Uint8Array(N * N), objects: [], wildplants: [] };
     s._provisionStarterHome(e, 0, 0, 30, 30, new Set());
-    const restored = e.objects.find(o => o.id === rec.id);
-    assert.truthy(restored, 'same saved story ID is restored');
-    assert.falsy(SpawnOwnership.overlaps(s, restored, ft), 'player planting keeps its seat');
-    const pos = { x: rec.x, y: rec.y };
-    s._provisionStarterHome(e, 0, 0, 30, 30, new Set());
-    assert.eq(rec.x, pos.x, 'fallback x stays frozen');
-    assert.eq(rec.y, pos.y, 'fallback y stays frozen');
-    assert.eq(e.objects.filter(o => o.id === rec.id).length, 1, 'one live story object');
+    assert.falsy(e.objects.some(o => o.id === rec.id), 'player planting keeps its seat with no overlapping story object');
+    assert.eq(e.objects.filter(o => o.id === other.id).length, 1, 'non-overlapping frozen story ID still restores');
+    assert.eq(rec.x, at(30, 30).x, 'frozen x stays unchanged');
+    assert.eq(rec.y, at(30, 30).y, 'frozen y stays unchanged');
     assert.eq(save.starterHome.tries, 2, 'starter progress retained');
     assert.eq(ft.x, at(30, 30).x, 'player coordinates stay put');
+    // Removing the player planting allows the same frozen ID to restore cleanly on reload.
+    save.fruittrees.length = 0;
+    s._provisionStarterHome(e, 0, 0, 30, 30, new Set());
+    assert.eq(e.objects.filter(o => o.id === rec.id).length, 1, 'same saved story ID restores once seat is free');
+    assert.eq(e.objects.filter(o => o.id === other.id).length, 1, 'reload pass does not duplicate other IDs');
   });
 
   test('saved spawn: fallback ignores ambient fill and neighbouring tile load order', () => {
@@ -261,19 +265,18 @@
     assert.eq(second.id, first.id, 'story ID remains stable');
   });
 
-  test('saved spawn: no eligible fallback reports shortfall without deleting saved ID', () => {
+  test('saved spawn: blocked frozen record stays deferred without deleting saved ID', () => {
     const rec = { k: 'rock', id: 'starter_rock_blocked', ...at(30, 30) };
     const ft = { id: 'saved_tree_blocked', kind: 'tree', ...at(30, 30) };
     const save = { starterHome: { placed: [rec], done: true }, fruittrees: [ft] };
     const s = scene(save);
-    const grid = new Uint8Array(N * N).fill(3); // WATER blocks every fallback.
+    const grid = new Uint8Array(N * N).fill(3); // WATER blocks surrounding cells.
     grid[30 * N + 30] = 0;
     const e = { cellsPerEdge: N, grid, baseGrid: grid.slice(), objects: [], wildplants: [] };
     s._provisionStarterHome(e, 0, 0, 30, 30, new Set());
     assert.eq(rec.id, 'starter_rock_blocked', 'frozen record and ID retained');
+    assert.truthy(save.starterHome.placed.includes(rec), 'saved record not deleted from starterHome.placed');
     assert.eq(rec.x, ft.x, 'saved source remains until a valid seat exists');
     assert.falsy(e.objects.some(o => o.id === rec.id), 'no overlapping live story object');
-    assert.truthy(e.spawnShortfalls.some(x => x.id === rec.id && x.reason === 'no_eligible_cell'),
-      'structured shortfall reports the deferred placement');
   });
 })();

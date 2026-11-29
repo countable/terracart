@@ -274,23 +274,12 @@
       'no macro reads a Book page for free');
   });
 
-  test('scriptorium: one Book per scriptorium, each 4× the last one paid; the torch stays', () => {
-    const save = { relics: {} }, a = { id: 'scrip-a' }, b = { id: 'scrip-b' };
-    const first = Macros.scriptoriumPrice(save, 'book');
-    assert.eq(first, Macros.stallPrice(save, 'book'), 'the first Book is at the stall price');
-    assert.eq(Macros.scriptoriumPrice(save, 'torch'), null, 'the torch keeps the stall price');
-    Macros.scriptoriumBought(save, a, 'torch', 5);
-    assert.eq(Macros.scriptoriumStock(save, a).join(), 'book,torch', 'a torch never spends the Book');
-    Macros.scriptoriumBought(save, a, 'book', first);
-    assert.eq(Macros.scriptoriumStock(save, a).join(), 'torch', 'this scriptorium is out of Books for good');
-    assert.eq(Macros.scriptoriumStock(save, b).join(), 'book,torch', 'another scriptorium has one');
-    assert.eq(Macros.scriptoriumPrice(save, 'book'), first * Macros.SCRIPTORIUM_BOOK_PRICE_MUL);
-    assert.eq(Macros.SCRIPTORIUM_BOOK_PRICE_MUL, 4);
-    Macros.scriptoriumBought(save, b, 'book', first * 4);
-    assert.eq(Macros.scriptoriumPrice(save, 'book'), first * 16, 'four times the prior one again');
-    const row = Macros.KIND_DIALOG.scriptorium;
-    assert.eq(row.stock(b, save).join(), 'torch', 'the counter row reads the save');
-    assert.eq(row.price(b, save, 'book'), first * 16);
+  test('scriptorium: sells Books and torches at flat stall price', () => {
+    const save = { relics: {} };
+    assert.eq(Macros.scriptoriumStock().join(), 'book,torch');
+    assert.eq(Macros.stallPrice(save, 'book'), ShopsMath.standPrice(save, PRICES.book), 'flat Book stall price');
+    assert.eq(Macros.KIND_DIALOG.scriptorium.stock().join(), 'book,torch');
+    assert.eq(Macros.KIND_DIALOG.scriptorium.price, undefined, 'no escalating Book price override');
   });
 
   test('stalls: apothecary, sundries and scriptorium share the market stall\'s one counter', () => {
@@ -310,34 +299,35 @@
   });
 
   // ── Guildhall ─────────────────────────────────────────────────────────────
-  test('guildhall: a daily bounty — the hall\'s and the day\'s pack, sized by the weapon, paid from enemyBounty', () => {
+  test('guildhall: daily kill quest scaled by weapon tier, tracked via standard Quests.onKill', () => {
     const o = poi('town_hall');
     const bare = { relics: {} };
     const a = Macros.bountyFor(bare, o, T0);
-    assert.eq(a.kinds.join(), 'slime', 'no weapon: one slime');
+    assert.eq(a.target, 'slime', 'no weapon: slime');
     assert.eq(Macros.bountyFor(bare, { ...o }, T0 + 3600000).id, a.id, 'the same all day');
     assert.truthy(Macros.bountyFor(bare, o, T0 + DAY).id !== a.id, 'a new one tomorrow');
     for (let t = 0; t <= 7; t++) {
       const save = { relics: { sword: { tier: t } } };
       const b = Macros.bountyFor(save, o, T0);
       const rung = Macros.BOUNTY_LADDER[Math.min(2, Math.floor(t / Macros.BOUNTY_TIERS_PER_RUNG))];
-      assert.eq(b.kinds.length, Math.min(3, 1 + Math.floor(t / Macros.BOUNTY_TIERS_PER_FOE)), `tier ${t}: the count`);
-      for (const k of b.kinds) {
-        assert.truthy(rung.includes(k), `tier ${t}: ${k} is on its rung`);
-        assert.truthy(Combat.isEnemyKind(k), `${k} is an enemy`);
-      }
-      const wage = b.kinds.reduce((s, k) => s + Combat.enemyBounty(k, 0), 0);
-      assert.eq(b.wage, wage, 'the wage is the kill lane\'s');
-      assert.eq(b.pay, Math.max(1, Math.round(wage * Macros.BOUNTY_MATCH)), 'the reward matches it');
+      assert.truthy(rung.includes(b.target), `tier ${t}: ${b.target} is on its rung`);
+      assert.truthy(Combat.isEnemyKind(b.target), `${b.target} is an enemy`);
+      assert.eq(b.pay, Math.max(1, Math.round(Combat.enemyBounty(b.target, 0) * Macros.BOUNTY_MATCH)));
     }
-    assert.eq(Macros.BOUNTY_MATCH, 1, 'the Book says "the same again"');
-    assert.eq(Macros.bountyWeaponTier({ relics: { bow: { tier: 4 }, sword: { tier: 2 } } }), 4, 'the best weapon counts');
-  });
-
-  test('guildhall: the bounty is cleared only when every foe is in save.caught', () => {
-    assert.falsy(Macros.bountyCleared({ caught: ['a'] }, ['a', 'b']));
-    assert.truthy(Macros.bountyCleared({ caught: ['b', 'x', 'a'] }, ['a', 'b']));
-    assert.falsy(Macros.bountyCleared({ caught: [] }, []), 'an empty pack is never cleared');
+    assert.eq(Macros.bountyWeaponTier({ relics: { bow: { tier: 4 }, sword: { tier: 2 } } }), 4);
+    // Accept -> kill via Quests.onKill -> claim pays once and marks service ledger.
+    const save = SaveState.defaults({ money: 0, relics: {} });
+    const q = Macros.acceptGuildQuest(save, o, T0);
+    assert.truthy(q && q.verb === 'kill' && q.target === 'slime');
+    assert.eq(Macros.claimGuildQuest(save, o, T0), null, 'cannot claim before kill');
+    Quests.onKill(save, 'slime');
+    assert.eq(Macros.guildQuest(save, o, T0).have, 1, 'Quests.onKill advances the guild quest');
+    const claimed = Macros.claimGuildQuest(save, o, T0);
+    assert.truthy(claimed && claimed.reward === a.pay);
+    assert.eq(save.money, a.pay);
+    assert.truthy(Macros.serviceUsedToday(save, o.id, T0));
+    assert.eq(Macros.acceptGuildQuest(save, o, T0), null, 'one guild quest per UTC day');
+    assert.eq(Quests.completedCount(save), 0, 'does not pollute castle quest completion count');
   });
 
   // findWalkableDestination's core (creature_ai.js walkableDestination) on a
@@ -388,71 +378,30 @@
       'the scene method measures from the FEET');
   });
 
-  test('guildhall: the pack is seated at findWalkableDestination\'s cell, off the road, and pays once on clear', () => {
-    // The app.js methods, run whole against a stub scene on the synthetic tile.
-    const grab = (name) => {
-      const at = SCENE_SRC.indexOf(`  ${name}(`);
-      const open = SCENE_SRC.indexOf('{\n', at);
-      const end = SCENE_SRC.indexOf('\n  }\n', open);
-      const sig = SCENE_SRC.slice(at + 2, open).trim();
-      return { args: sig.slice(sig.indexOf('(') + 1, sig.lastIndexOf(')')), body: SCENE_SRC.slice(open + 2, end) };
+  test('guildhall dialog: presents daily quest, accepts, and claims on completion', () => {
+    const _presentGuildhall = liftSceneMethod('_presentGuildhall');
+    const o = poi('town_hall');
+    const offers = [], flashes = [], receipts = [];
+    const s = {
+      save: SaveState.defaults({ money: 0, relics: {} }),
+      showOfferModal(m) { offers.push(m); },
+      flash(m) { flashes.push(m); },
+      flashLoot() {}, updateHUD() {}, moneyHTML: n => `$${n}`,
+      _macroTransaction(k) { receipts.push(k); },
     };
-    const LEDGER = SCENE_SRC.match(/\nconst GUILD_BOUNTY_LEDGER = [^\n]+/)[0];
-    const mk = (name) => { const g = grab(name); return new Function(...g.args.split(',').map((x) => x.trim().replace(/ = .*/, '')), LEDGER + '\n' + g.body); };
-    const spawn = mk('_spawnGuildBounty');
-    const onDefeat = mk('_guildBountyDefeat');
-    const { scene: base, entry, N } = destWorld(({ N, roadMask }) => { for (let i = 0; i < N; i++) roadMask[i * N + 14] = 1; });
-    const flashes = [];
-    const stories = [];
-    const scene = {
-      ...base, startWorldM: { x: 0, y: 0 }, playerM: { x: 73.5, y: 73.5 },
-      save: { caught: [], money: 0 },
-      homeWorldPos: () => null,
-      findWalkableDestination(dist, opts) { return walkableDestination(this, 73.5, 73.5, dist, opts); },
-      flashLoot: (m) => flashes.push(m), updateHUD: () => {},
-      _macroTransaction: (k) => stories.push(k),
-      moneyHTML: (n) => `<coin>${n}</coin>`,
-    };
-    scene._guildBountyDefeat = onDefeat;
-    const b = Macros.bountyFor({ relics: { sword: { tier: 7 } } }, poi('town_hall'), T0);
-    assert.eq(b.kinds.length, 3, 'a full pack');
-    const realPersist = globalThis.persistSave;
-    globalThis.persistSave = () => {};
-    try {
-      withTile(entry, () => {
-        const want = scene.findWalkableDestination(Macros.BOUNTY_DIST_CELLS, { seed: b.id, accept: () => true });
-        const n = spawn.call(scene, b, T0);
-        assert.eq(n, 3, 'three seated');
-        const foes = entry.creatures;
-        assert.eq(`${Math.floor(foes[0].x / 7)},${Math.floor(foes[0].y / 7)}`, `${want.ix},${want.iy}`, 'the first on the destination cell');
-        const cells = new Set();
-        for (const c of foes) {
-          const ix = Math.floor(c.x / 7), iy = Math.floor(c.y / 7);
-          assert.falsy(entry.roadMask[iy * N + ix], `${c.id} is off the road band`);
-          assert.truthy(WorldGen.isSpawnCell(entry.grid, N, N, ix, iy, entry._spawnOpts), `${c.id} passes the spawn rule`);
-          cells.add(ix + ',' + iy);
-          assert.eq(c.bounty, b.id, 'tagged');
-          assert.truthy(/^guildfoe_0_0_/.test(c.id), 'a session id the caught-prune knows');
-          assert.truthy(Combat.isEnemy(c), 'an ordinary enemy');
-        }
-        assert.eq(cells.size, 3, 'none stacked');
-        // Kill them through the lane's one mark; the reward lands on the last.
-        for (const [i, c] of foes.entries()) {
-          scene.save.caught.push(c.id);
-          scene._guildBountyDefeat(c);
-          assert.eq(scene.save.money, i < 2 ? 0 : b.pay, `after kill ${i + 1}`);
-        }
-        assert.eq(scene._guildBounty, null, 'forgotten once paid');
-        scene._guildBountyDefeat(foes[2]);
-        assert.eq(scene.save.money, b.pay, 'paid once');
-        assert.eq(flashes.join('|'), `Bounty paid! +${b.pay}`);
-        assert.eq(stories.join(), 'guildhall', 'the completed bounty shows one receipt');
-      });
-    } finally { globalThis.persistSave = realPersist; }
-    assert.truthy(/\(s, v\) => \{ if \(v\.bounty\) s\._guildBountyDefeat\(v\); \}/.test(SCENE_SRC) && /for \(const tell of KILL_LEDGERS\) tell\(this, victim, source\);/.test(SCENE_SRC),
-      'resolveDefeat calls it (a KILL_LEDGERS row)');
-    assert.truthy(/guildfoe\|debtor\)_\(-\?\\\\d\+\)_/.test(SCENE_SRC), 'the caught-prune knows the prefix');
-    assert.truthy(/this\._tickTraps\(dt\);\s*\/\/[^\n]*\n\s*this\._tickGuildBounty\(\);/.test(SCENE_SRC), 'the leash ticks');
+    _presentGuildhall.call(s, 0, 0, o, { kind: 'delivery' });
+    assert.eq(offers.at(-1).acceptLabel, 'Accept');
+    offers.at(-1).onAccept();
+    assert.eq(flashes.at(-1), 'Bounty posted!');
+    _presentGuildhall.call(s, 0, 0, o, { kind: 'delivery' });
+    assert.eq(offers.at(-1).acceptLabel, 'In progress');
+    assert.falsy(offers.at(-1).canAfford);
+    Quests.onKill(s.save, Macros.guildQuest(s.save, o).target);
+    _presentGuildhall.call(s, 0, 0, o, { kind: 'delivery' });
+    assert.eq(offers.at(-1).acceptLabel, 'Claim Reward');
+    offers.at(-1).onAccept();
+    assert.gt(s.save.money, 0);
+    assert.eq(receipts.at(-1), 'guildhall');
   });
 
   // ── Curio hall ────────────────────────────────────────────────────────────
@@ -680,113 +629,16 @@
     assert.eq(Macros.scholarShelf().join(), shelf.join(), 'the same shelf every time, every school');
   });
 
-  test('scholar: reading unlocks the lending shelf once, independently of old claims', () => {
-    const shelf = Macros.scholarShelf(), save = { booksRead: 2, scholarTomes: 99, scholarPrizes: 20 };
-    assert.eq(Macros.scholarBorrow(save, shelf[0]).why, 'locked');
-    save.booksRead = 3;
-    const rows = Macros.scholarCatalog(save);
-    assert.truthy(rows[0].unlocked);
-    assert.falsy(rows[1].unlocked);
-    assert.eq(rows[0].booksAt, 3);
-    assert.eq(rows[1].booksAt, 6);
-    for (const row of rows) assert.eq(row.cost, ITEM_BY_ID[row.id].baseTier + 2);
-    save.booksRead = 100;
-    assert.eq(Macros.scholarCatalog(save).length, shelf.length, 'no repeating unlocks');
-    assert.truthy(Macros.scholarCatalog(save).every(row => row.unlocked));
-    assert.eq(Macros.scholarCatalog(save, []).length, 0);
-    assert.eq(Macros.scholarBorrow(save, 'book').why, 'unknown');
+  test('scholar: reading unlocks tomes on the Book Club shop shelf, and Books have flat pricing', () => {
+    const shelf = Macros.scholarShelf();
+    assert.eq(Macros.scholarStock({ booksRead: 2 }).length, 0);
+    assert.eq(Macros.scholarStock({ booksRead: 3 }).join(), shelf[0]);
+    assert.eq(Macros.scholarStock({ booksRead: 100 }).length, shelf.length);
     for (const booksRead of [-3, 'lots', Infinity]) assert.eq(Macros.booksRead({ booksRead }), 0);
-  });
-
-  test('scholar: loans spend reusable capacity atomically and permit duplicate copies', () => {
-    const [first, second] = Macros.scholarShelf();
-    const save = { booksRead: 15, money: 75, inv: [] };
-    const cost = ITEM_BY_ID[first].baseTier + 2;
-    assert.truthy(Macros.scholarBorrow(save, first).ok);
-    assert.truthy(Macros.scholarBorrow(save, first).ok);
-    assert.eq(Macros.scholarLoaned(save, first), 2);
-    assert.eq(Inventory.count(save, first), 2);
-    assert.eq(Macros.scholarCredits(save).used, cost * 2);
-    assert.truthy(Macros.scholarBorrow(save, second).ok);
-    const available = Macros.scholarCredits(save).available;
-    assert.truthy(Macros.scholarReturn(save, first).ok);
-    assert.eq(Macros.scholarCredits(save).available, available + cost);
-    assert.eq(Macros.scholarLoaned(save, first), 1);
-    assert.eq(Inventory.count(save, first), 1);
-    assert.eq(save.booksRead, 15);
-    assert.eq(save.money, 75);
-    const reload = JSON.parse(JSON.stringify(save));
-    assert.eq(Macros.scholarCredits(reload).used, Macros.scholarCredits(save).used);
-    assert.eq(Macros.scholarCatalog(reload)[0].borrowed, 1);
-  });
-
-  test('scholar: failed loans preserve credits, inventory and previous rewards', () => {
-    const id = Macros.scholarShelf()[0], cost = ITEM_BY_ID[id].baseTier + 2;
-    const save = { booksRead: cost, inv: [], scholarTomes: 7 };
-    assert.truthy(Macros.scholarBorrow(save, id).ok);
-    let before = JSON.stringify(save);
-    assert.eq(Macros.scholarBorrow(save, id).why, 'credit');
-    assert.eq(JSON.stringify(save), before);
-    save.booksRead = 100;
-    save.inv[0].count = Inventory.stackCap(save);
-    before = JSON.stringify(save);
-    assert.eq(Macros.scholarBorrow(save, id).why, 'full');
-    assert.eq(JSON.stringify(save), before);
-    assert.eq(save.scholarTomes, 7);
-    assert.eq(Macros.scholarCatalog(save)[0].owned, Inventory.stackCap(save) - 1);
-    assert.truthy(Macros.scholarReturn(save, id).ok);
-    assert.eq(Inventory.count(save, id), Inventory.stackCap(save) - 1, 'owned copies survive');
-    assert.eq(Macros.scholarReturn(save, id).why, 'notBorrowed');
-    assert.eq(Macros.scholarCredits(save).used, 0);
-  });
-
-  test('scholar: returning a resting tome never refreshes its spell or restores a slot', () => {
-    const id = Macros.scholarShelf()[0];
-    const save = { booksRead: 30, inv: [], tomeMagicCd: { [id]: 1700003600000 } };
-    assert.truthy(Macros.scholarBorrow(save, id).ok);
-    const cooldown = JSON.stringify(save.tomeMagicCd);
-    assert.truthy(Macros.scholarReturn(save, id).ok);
-    assert.truthy(Macros.scholarBorrow(save, id).ok);
-    assert.eq(JSON.stringify(save.tomeMagicCd), cooldown);
-    save.inv = [];
-    const before = JSON.stringify(save);
-    assert.eq(Macros.scholarReturn(save, id).why, 'missing');
-    assert.eq(JSON.stringify(save), before, 'missing inventory cannot silently clear the ledger');
-  });
-
-  test('scholar: every Book read counts — found or bought — and the counter is the brake', () => {
-    // addToInv's Book branch credits save.booksRead for every read, with no
-    // wild-finds test: a bought Book is a read Book.
-    const i = SCENE_SRC.indexOf("if (id === 'book') {");
-    const branch = SCENE_SRC.slice(i, SCENE_SRC.indexOf('return n;', i));
-    assert.truthy(/if \(!silent\) \{[\s\S]*this\.save\.booksRead = \(this\.save\.booksRead \|\| 0\) \+ n;/.test(branch),
-      'every non-silent Book read is the club\'s reading');
-    assert.falsy(/notWild[\s\S]*booksRead|booksRead[^\n]*notWild/.test(branch), 'no purchase test on the reading');
-    // The brake: the Book's list price climbs ×BOOK_PRICE_GROWTH per Book
-    // bought, to a cap, at EVERY counter — one lane, ShopsMath.listPrice.
-    const base = PRICES.book;
-    assert.eq(ShopsMath.listPrice({}, 'book'), base, 'the first Book is the catalogue price');
-    const save = {};
-    ShopsMath.bookBought(save);
-    assert.eq(save.booksBought, 1);
-    assert.eq(ShopsMath.listPrice(save, 'book'), Math.ceil(base * ShopsMath.BOOK_PRICE_GROWTH), 'the second climbs');
-    assert.eq(ShopsMath.listPrice(save, 'torch'), PRICES.torch, 'nothing else does');
-    assert.eq(ShopsMath.listPrice(save, 'chicken', 99), 99, 'a passed base (itemValue) is honoured');
-    ShopsMath.bookBought(save, 40);
-    assert.eq(ShopsMath.listPrice(save, 'book'), base * ShopsMath.BOOK_PRICE_CAP_MUL, 'capped');
-    assert.gt(ShopsMath.listPrice(save, 'book'), 300, 'and dear');
-    assert.eq(Macros.stallPrice(save, 'book'), ShopsMath.standPrice(save, ShopsMath.listPrice(save, 'book')), 'the stall reads the ladder');
-    assert.truthy(/const listPrice = ShopsMath\.listPrice\(this\.save, id\);\s*[\s\S]{0,200}?const unitPrice = opts\.priceOf\?\.\(this\.save, id\) \?\? ShopsMath\.standPrice\(this\.save, listPrice\);/.test(SCENE_SRC),
-      'the stall counter prices off the ladder');
-    assert.truthy(/const want = 1;/.test(SCENE_SRC), 'and sells a Book one at a time');
-    assert.truthy(/this\.buildShopOffer\(id, units \* ShopsMath\.listPrice\(this\.save, id, itemValue\(id\)\), \{ house, price: id === 'book' \? undefined : entry\?\.price \}\)/.test(SCENE_SRC),
-      'the themed shop reprices books from the global ladder instead of a saved shelf quote');
-    assert.eq((SCENE_SRC.match(/if \(id === 'book'\) ShopsMath\.bookBought\(this\.save, (?:take|buyQty)\);/g) || []).length, 2,
-      'both counters climb the ladder on a sale');
-    assert.truthy(/if \(!d\.stock\) return this\[d\.present\]\(sx, sy, o, dress\);/.test(SCENE_SRC), 'presentMacro routes it by the row');
+    assert.eq(ShopsMath.listPrice({ booksBought: 10 }, 'book'), PRICES.book, 'flat Book price');
+    assert.eq(Macros.stallPrice({}, 'book'), ShopsMath.standPrice({}, PRICES.book));
     assert.eq(Macros.KIND_DIALOG.scholar.label, 'Book Club');
-    assert.lte('Tome borrowed'.length, MAP_MSG_MAX);
-    assert.truthy(/book club/i.test(Macros.KIND_STORY.scholar.body) && /join/i.test(Macros.KIND_STORY.scholar.body), 'the story is the joining');
+    assert.truthy(/book club/i.test(Macros.KIND_STORY.scholar.body) && /join/i.test(Macros.KIND_STORY.scholar.body));
   });
 
   test('bookshop: the Book Shop card, from the 15th restoration, is a market that sells only the Book, outside the line cycle', () => {

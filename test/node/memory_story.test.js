@@ -198,12 +198,10 @@ test('memory chip: built beside #energy, repainted by updateHUD, dimmed under a 
   assert.truthy(/row\.insertBefore\(el, energy\)/.test(build), 'sits beside the energy gauge');
   assert.truthy(build.includes("ico.src = 'assets/ui/compass/memory-star.svg'"), 'creates the compass gold star directly');
   assert.truthy(/onTap: \(\) => this\.showMemoriesHelp\(\),/.test(build), 'the tap explains');
-  const chip = lift('_buildHudChip({ id, label, css, fill, seat, onTap }) {', '_buildHudChip');
+  const chip = lift('_buildHudChip({ id, label, fill, seat, onTap }) {', '_buildHudChip');
   assert.truthy(/swallowTaps\(el\);/.test(chip) && /e\.stopPropagation\(\); onTap\(\);/.test(chip), 'and stops there');
   assert.truthy(/function swallowTaps\(el\) \{\n  for \(const ev of \['pointerdown'/.test(app), 'the press never reaches the map');
   assert.truthy(/this\.updateEnergyDOM\(\);\s*\n\s*this\.updateMemoriesDOM\(\);/.test(app), 'updateHUD repaints it');
-  assert.truthy(/body\.modal-open #memories \{ opacity: 0\.25; pointer-events: none; \}/.test(app),
-    'dims with its neighbours');
   assert.truthy(inventoryIconSource('memory'), 'the star resolves with no ITEMS row');
   assert.eq(ITEM_BY_ID.memory, undefined, 'and is no item');
 });
@@ -225,9 +223,9 @@ test('memory copy: no player-facing "Discovery badge" is left', () => {
 
 test('memory story: every ledger caller names what the memory is for, and the tick drains', () => {
   const calls = [...app.matchAll(/this\._bankDiscovery\(([^\n]*)/g)].map((m) => m[1]);
-  assert.eq(calls.length, 6, 'shiny, elite, first delivery, three slot stars, the first slot deluxe, a curio milestone');
+  assert.eq(calls.length, 4, 'shiny, elite, first delivery, a curio milestone');
   for (const c of calls) assert.truthy(/,\s*\S/.test(c) || /,$/.test(c.trim()), `label passed: ${c}`);
-  assert.truthy(/_syncModalGate\?\.\(\);\s*this\._tickStoryHold\(\);\s*this\._drainBadgeStories\(\);/.test(app),
+  assert.truthy(/_syncModalGate\?\.\(\);\s*this\._drainBadgeStories\(\);/.test(app),
     'the modal-gate tick drains the queue right after the sync and the story hold');
 });
 })();

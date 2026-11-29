@@ -238,7 +238,7 @@ test('chest themes: unrelated gear and items never leak across themes', () => {
   }
 });
 
-test('chest themes: gear starts a tier low and rerolls an exact duplicate once before coins', () => {
+test('chest themes: unified 1-rule duplicate-gear consolation (equip if upgrade, else 50% gold)', () => {
   const slots = ChestThemes.gearSlots('bonusGear');
   const wearing = tier => ({
     relics: Object.fromEntries(slots.filter(s => s.kind === 'relic').map(s => [s.slot, { tier }])),
@@ -248,32 +248,25 @@ test('chest themes: gear starts a tier low and rerolls an exact duplicate once b
   const gearRolls = (save, quality, chestTier, seed) => {
     const rng = makeRng32(seed);
     const out = [];
-    for (let i = 0; i < 6000; i++) {
+    for (let i = 0; i < 4000; i++) {
       const r = resolveChestReward('culture', { tier: quality, bracket: 0, jackpotApplied: 0 }, save, rng, { tier: chestTier });
       if (['culturalGear', 'bonusGear'].includes(r.resolvedGroup) && (r.kind !== 'gold' || r.slot)) out.push(r);
     }
     return out;
   };
-  // Nothing worn: a T3 roll offers T2 gear. A material-tier weapon (1, 3, 5)
-  // has no T2 rung and would fall under the chest floor, so it keeps T3.
-  const materialTiers = slot => RELIC_DEFS[slot]?.tiers;
   const fresh = gearRolls({ relics: {}, armor: {} }, 3, 3, 31).filter(r => r.kind === 'relic' || r.kind === 'armor');
-  assert.gt(fresh.length, 500);
-  for (const r of fresh) {
-    if (r.kind === 'relic' && materialTiers(r.slot)) assert.eq(r.tier, 3, r.slot + ' keeps the chest floor');
-    else assert.lte(r.tier, 2, 'the first roll starts one tier under the chest');
-  }
-  assert.gt(fresh.filter(r => r.tier === 2).length / fresh.length, 0.8);
-  // Everything worn at T2: the T2 duplicate rerolls at the full T3, so
-  // upgrades still arrive; without the reroll every one of these would be coins.
+  assert.gt(fresh.length, 300);
+  for (const r of fresh) assert.lte(r.tier, 3);
+  // Wearing T2: a T3 roll still upgrades when rolled at T3, else pays 50% gold.
   const worn = gearRolls(wearing(2), 3, 3, 32);
-  const upgrades = worn.filter(r => r.kind !== 'gold');
-  for (const r of upgrades) assert.eq(r.tier, 3, 'the reroll drops the penalty');
-  assert.inRange(upgrades.length / worn.length, 0.4, 0.85, 'the reroll upgrades most exact duplicates');
-  // A second exact duplicate pays the usual half-price coins.
-  const twice = gearRolls(wearing(1), 1, 2, 33);
-  assert.gt(twice.length, 500);
-  for (const r of twice) {
+  assert.gt(worn.filter(r => r.kind !== 'gold').length, 0, 'strictly higher tiers still equip');
+  for (const r of worn.filter(r => r.kind === 'gold')) {
+    assert.eq(r.amount, Math.max(1, Math.floor(gearPrice(r.gearKind, r.slot, r.tier) / 2)));
+  }
+  // Wearing T3+: every T3 or lower roll pays 50% gold.
+  const maxed = gearRolls(wearing(3), 3, 3, 33);
+  assert.gt(maxed.length, 300);
+  for (const r of maxed) {
     assert.eq(r.kind, 'gold');
     assert.eq(r.amount, Math.max(1, Math.floor(gearPrice(r.gearKind, r.slot, r.tier) / 2)));
   }
@@ -291,8 +284,11 @@ test('chest themes: alternate weapons use only their three material tiers', () =
       found.add(r.tier);
     }
     assert.eq(found.size, 3, slot + ' can drop at every material tier');
-    const top = reconcileRelicOffer({ slot, tier: 2 }, { relics: { [slot]: { tier: 3 } } }, () => 0.99);
-    assert.eq(top.tier, 5, 'duplicate walk-up stops at Magic');
+    const upgrade = reconcileRelicOffer({ slot, tier: 5 }, { relics: { [slot]: { tier: 3 } } }, () => 0.99);
+    assert.eq(upgrade.kind, 'relic', 'higher tier upgrades');
+    assert.eq(upgrade.tier, 5);
+    const dupe = reconcileRelicOffer({ slot, tier: 2 }, { relics: { [slot]: { tier: 3 } } }, () => 0.99);
+    assert.eq(dupe.kind, 'gold', 'duplicate/downgrade pays 50% gold (no walk-up ladder)');
     const owned = reconcileRelicOffer({ slot, tier: 7 }, { relics: { [slot]: { tier: 5 } } }, () => 0.99);
     assert.eq(owned.kind, 'gold', 'Magic cannot upgrade beyond its final tier');
   }

@@ -48,34 +48,26 @@
       assert.eq(window.__sandboxSkipTutorial, expected, search);
     }
   });
-  test('sandbox skip tutorial: hides guidance and unlock notices without consuming progress', () => {
+  test('sandbox skip tutorial: hides guidance without consuming progress', () => {
     const before = window.__sandboxSkipTutorial;
-    const save = { starter: { step: 0, dismissed: false }, compassModules: {
-      active: { inventory: true }, pending: ['inventory'], walkedM: 0 } };
+    const save = { starter: { step: 0, dismissed: false } };
     const snapshot = JSON.stringify(save);
     try {
       window.__sandboxSkipTutorial = true;
       assert.truthy(Quests.starterHidden(save));
-      for (const id of Object.keys(CompassModules.MODULES)) assert.truthy(CompassModules.isActive(save, id));
-      assert.falsy(CompassModules.isActive(save, 'unknown'));
-      assert.falsy(CompassModules.drain({ save, showMessageModal() { throw new Error('unexpected notice'); } }));
       assert.eq(JSON.stringify(save), snapshot, 'the flag is a session override');
-      assert.eq(liftSceneMethod('_pendingStoryCount').call({ save }), 0, 'hidden activation panes do not light the story badge');
       window.__sandboxSkipTutorial = false;
       assert.falsy(Quests.starterHidden(save));
-      assert.falsy(CompassModules.isActive(save, 'joystick'));
-      assert.eq(save.compassModules.pending.length, 1, 'notices remain available when testing onboarding');
     } finally { window.__sandboxSkipTutorial = before; }
   });
-  test('sandbox skip story: holds queued dialogs without consuming them or showing the badge', () => {
+  test('sandbox skip story: holds queued dialogs without consuming them', () => {
     const previous = window.__sandboxSkipStory;
     const scene = { save: { memoryStory: { pending: ['memory'] } }, _ceremonies: [{waits: true}],
-      _storyRun: true, _dialogOpen: () => false };
+      _dialogOpen: () => false };
     const before = JSON.stringify(scene);
     try {
       window.__sandboxSkipStory = true;
       assert.truthy(liftSceneMethod('_storyHeld').call(scene));
-      assert.eq(liftSceneMethod('_pendingStoryCount').call(scene), 0);
       assert.eq(JSON.stringify(scene), before);
       window.__sandboxSkipStory = false;
       assert.falsy(liftSceneMethod('_storyHeld').call(scene));

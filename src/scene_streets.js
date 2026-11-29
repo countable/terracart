@@ -18,42 +18,18 @@ const TAP_RELIGHT_FRESH_LINE = 'These lamps are already lit.';
 
 class SceneStreets {
   // ─── STREET RESTORATION ──────────────────────────────────────────────────
-  // The road band is DILAPIDATED by default — cracked, damp, missing setts
-  // (road_overlay.js's base pass) — and wherever a stretch of it has sat
-  // inside the player's lit reach CONTINUOUSLY for PATH_STONE_DWELL_MS it is
-  // rebuilt: clean black cobble with a hairline kerb, forever, saved — but
-  // ONLY while the player carries the Engineer's Ring (Gear.roadAutoRepair).
-  // Without it a street mends where it is TAPPED, one Streets.TAP_SECTION_M
-  // section per tap (_tapRoadSection), and a tap on a section already mended
-  // relights its lamps for their fade's credit. The first road tap asks once
-  // (_offerRoadRepair); every tap after that just works.
-  //
-  // A STRETCH IS METRES, NOT CELLS. What restores is an interval of arclength
-  // along ONE LINE of one OSM way (src/streets.js), because that is the
-  // coordinate the band is stroked in. The terrain grid under-reports a road
-  // every time (see the road rule in CLAUDE.md) — a motorway rasterizes one
-  // cell wide however wide it really is — so a per-cell rule could never line
-  // up with what the player sees restored. Until Sep 2026 this swept lit
-  // PEBBLES, one sprite per 20 m, thinned by the renderer: half a street
-  // restored between two stones paid nothing at all.
-  //
-  // Sight is CONTINUOUS: clip the edge of the bubble in passing and the clock
-  // restarts next time (Streets.createSight drops a key's history when it goes
-  // empty), and the auto-walk home earns none of it — that is the game moving
-  // the body, not the player looking at anything.
+  // The road band is DILAPIDATED by default (road_overlay.js's base pass).
+  // While the player carries the Engineer's Ring (Gear.roadAutoRepair), every
+  // stretch inside lit reach restores immediately (no dwell timer), forever,
+  // and its street lamps stay warmly lit permanently. Without the ring, a
+  // street mends where it is TAPPED, one Streets.TAP_SECTION_M section per
+  // tap (_tapRoadSection). The first road tap asks once (_offerRoadRepair);
+  // every tap after that just works.
   //
   // State shape (save_state.js documents it):
   //   save.streets      = { "<z/tx/ty>": { "<lineKey>": [s0,s1, s0,s1, …] } }
   //   save.streetsEpoch = n           ← what repaints the restored canvas
   //   save.trail        = { metres, prizes }
-  //
-  // THE SWEEP, in two halves. The SCAN (which metres of which lines are in
-  // reach and not yet restored) is memoised on the exact player position plus the radius:
-  // standing still finds nothing new, and the only things that can bring fresh
-  // street into the bubble are player movement or the reach itself
-  // changing (an upgrade, a potion, running out of energy). The RIPEN pass
-  // runs every frame over the sight's small history, because the thing it is
-  // waiting on is the clock, not the player.
   _sweepStreets() {
     if (typeof Streets === 'undefined') return;
     if (!Trail.repairEnabled(this.save)) { this._resetStreetSight(); return; }
@@ -61,21 +37,17 @@ class SceneStreets {
     // No ring, no automatic repair: the street waits for a tap.
     if (!Gear.roadAutoRepair(this.save)) { this._resetStreetSight(); return; }
     const surface = (this.depth ?? 0) === 0;
-    // Cave levels carry no streets at all, so don't pay for the scan down
-    // there — and the auto-walk home banks nothing.
-    // …and a PASSENGER mends nothing (isTooFast): no restore, so no metres.
+    // Cave levels carry no streets; auto-walk home and passengers mend nothing.
     if (!surface || this._driftingHome || this.isTooFast?.()) { this._resetStreetSight(); return; }
     const reachM = reachRadiusM(this);
     if (!(reachM > 0)) { this._resetStreetSight(); return; }
-    const now = Date.now();
-    const p = playerReachCell(this);
-    const sight = this._streetSight || (this._streetSight = Streets.createSight());
     const sweepKey = `${this._streetSweepPoint()},${reachM}`;
-    if (this._streetSweepKey !== sweepKey) {
-      this._streetSweepKey = sweepKey;
-      this._rescanStreets(p, reachM, now, sight);
-    }
-    this._ripenStreets(now, sight);
+    if (this._streetSweepKey === sweepKey) return;
+    this._streetSweepKey = sweepKey;
+    const p = playerReachCell(this);
+    const now = Date.now();
+    const runs = this._rescanStreets(p, reachM, now);
+    if (runs.length) this._restoreStreetRuns(runs, now, false);
   }
 
   // `hit` (optional, a _roadSectionAt answer) is the section the asking tap
@@ -139,92 +111,39 @@ class SceneStreets {
     return { key: `${tileKey}|${lineKey}`, meta, section, todo, lamps };
   }
 
-  // Mend the tapped section (`hit`, a _roadSectionAt answer) and light every
-  // lamp on it. The metres newly restored bank in full (no one-road window: a
-  // tap names its road); lamps on the stretch that was ALREADY mended relight
-  // for their own fade's credit (Streets.visitLamp — a lamp relit a moment
-  // ago pays nothing). The sweep's gates hold: surface, no drift home, no
-  // passenger, a reach to work with. Returns true when the tap did anything.
+  // Mend the tapped section (`hit`, a _roadSectionAt answer). Restored lamps
+  // stay warmly lit permanently; tapping an already-mended section with lamps
+  // flashes confirmation without re-paying. Returns true when handled.
   _tapRoadSection(hit, sx, sy) {
     if (!hit || (this.depth ?? 0) !== 0 || this._driftingHome || this.isTooFast?.()
         || !(reachRadiusM(this) > 0)) return false;
     const now = Date.now();
-    const { meta, section, todo } = hit;
+    const { meta, todo } = hit;
     const addedM = todo.length ? this._restoreStreetRuns([{ key: hit.key, meta, intervals: todo }], now, true) : 0;
-    // Relight what was mended before this tap; the restore lit the rest.
-    const entry = WorldGen.tileCache.get(meta.tileKey);
-    const mended = Streets.subtract(section, todo);
-    const mul = this._roadMetresMul();
-    let lit = 0, paid = 0;
-    if (entry && entry.layers && mended.length) {
-      for (const L of this._streetLampsForTile(meta.tx, meta.ty, entry)) {
-        if (L.lineKey !== meta.lineKey || !Streets.covers(mended, L.s) || HomeVariant.contains(this, L.x, L.y)) continue;
-        const m = Streets.visitLamp(this.save, L, now) * mul;
-        lit++;
-        if (this._lampsInRange) this._lampsInRange.add(L.id);
-        if (!(m > 0)) continue;
-        paid += m;
-        const shown = Math.round(m);
-        if (shown >= 1 && this._popCellNumber) {
-          const c = worldMetersToAbsCell(this, L.x, L.y);
-          this._popCellNumber(`+${shown}m`, UI_STREET_INK, c.cellIX, c.cellIY);
-        }
-      }
+    if (addedM > 0) return true;
+    if (hit.lamps > 0) {
+      if (this.flash) this.flash(TAP_RELIGHT_FRESH_LINE, sx, sy);
+      return true;
     }
-    if (lit) this._lampVisitEpoch = (this._lampVisitEpoch | 0) + 1;
-    if (paid > 0) this._bankStreetMetres(paid, null, now, { quiet: true });
-    if (!(addedM > 0) && !lit) return false;
-    if (!(addedM > 0) && !(paid >= 1) && this.flash) this.flash(TAP_RELIGHT_FRESH_LINE, sx, sy);
-    persistSave(this.save);
-    return true;
+    return false;
   }
 
-  // The player point the sweep and the lamp visit are memoised on, to a
-  // quarter cell. Reach is continuous (cellInReach), so a cell key would miss
-  // movement inside the cell; but the body eases toward each GPS fix by a
-  // fraction of a metre per frame, and keying on the raw point ran the 3×3
-  // tile scan (and grew every line's sight history) at frame rate while
-  // walking. A quarter cell is about a second's walk — well inside the dwell
-  // the ripen waits on — and a reach edge is only ever that far stale.
+  // The player point the sweep is memoised on, to a quarter cell.
   _streetSweepPoint() {
     const q = this.cellM * STREET_SWEEP_STEP_CELLS;
     const player = playerWorldM(this);
     return `${Math.round(player.x / q)},${Math.round(player.y / q)}`;
   }
-  // Forget every stretch the sight pass was watching. A line whose clock is
-  // dropped here starts its dwell over the next time it comes into reach —
-  // which is the point: sight has to be CONTINUOUS.
+  // Clear the sweep memo so the next eligible frame rescans.
   _resetStreetSight() {
     this._streetSweepKey = null;
-    this._streetLines = null;
-    if (this._streetSight) this._streetSight.clear();
   }
 
   // THE SCAN. Every transportation line within reach, in the 3×3 tiles around
-  // the player, snapshotted with the metres of it that are in reach, inside
-  // this tile's own square, and not already restored.
-  //
-  // Measured from the PLAYER POSITION, never the camera anchor (QC rules: a peek
-  // drag must not restore three cells further than the arm reaches).
-  // `cellInReach` is the same gate the lit silhouette and every tap use, so
-  // what rebuilds is exactly what the lit area covers.
-  //
-  // ONLY THE TILE SQUARE COUNTS. MVT geometry runs past the tile edge into the
-  // buffer, and the same metres come back inside the NEIGHBOUR tile's copy of
-  // the way — so `tileSpans` clips to the square and nothing is paid twice.
-  //
-  // Rail is skipped (a railway is not a street to rebuild), and so are
-  // parking aisles — they draw no band anywhere (WorldGen.isParkingAisle),
-  // so there is no street to rebuild and no metres to be paid for them.
-  _rescanStreets(p, reachM, now, sight) {
-    const lines = this._streetLines || (this._streetLines = new Map());
-    const seen = new Set();
-    // The reach circle's centre in ABSOLUTE metres — the bbox prefilter below
-    // works in each tile's local metres, so this is shifted per tile rather
-    // than recomputed.
+  // the player, returning the stretches inside this tile's square not yet restored.
+  _rescanStreets(p, reachM, now) {
+    const runs = [];
     const rc = playerWorldM(this);
-    // A cell of slack: reachIntervals charges a whole cell to the reach, so a
-    // line grazing the cell at the rim is still in bounds.
     const pad = reachM + this.cellM;
     const pt = absCellToTile(this, p.cellIX, p.cellIY);
     eachTile3x3(pt.tx, pt.ty, (tx, ty) => {
@@ -233,53 +152,29 @@ class SceneStreets {
       if (!entry || !entry.layers || !(entry.tileEdgeM > 0)) return;
       const tileEdgeM = entry.tileEdgeM;
       const N = entry.cellsPerEdge || rowCells(this, ty);
-      // The line is walked over THIS tile's own grid (its row's cells, in
-      // frame metres), and each local cell asked of the reach through its
-      // absolute key — never tx * N + lix by hand (coords.js encoding).
       const tileCellM = tileEdgeM / N;
       const base = tileCellToAbs(this, tx, ty, 0, 0);
       const baseIX = base.cellIX, baseIY = base.cellIY;
       const lx = rc.x - tx * tileEdgeM, ly = rc.y - ty * tileEdgeM;
-      // Restoration is clipped to this tile's own square. Reject a neighbour
-      // whose square the padded reach cannot touch before building or walking
-      // its line catalogue; buffered MVT metres outside the square never count.
       if (lx + pad < 0 || lx - pad > tileEdgeM || ly + pad < 0 || ly - pad > tileEdgeM) return;
       const reachLines = this._streetLinesOf(entry);
       for (const rec of reachLines) {
         if (rec.x1 < lx - pad || rec.x0 > lx + pad || rec.y1 < ly - pad || rec.y0 > ly + pad) continue;
         const line = rec.line, mvtToM = rec.mvtToM;
-        // Hash only the handful of lines whose cached bounds touch reach.
         const lineKey = rec.lineKey || (rec.lineKey = Streets.lineKey(rec.feature, rec.lineIdx));
         let iv = Streets.reachIntervals(line, mvtToM, tileCellM,
           (lix, liy) => cellInReach(this, baseIX + lix, baseIY + liy));
         if (!iv.length) continue;
-        // Tile clipping is immutable too, but only derive it for a line that
-        // survived the bbox. Most city lines never pay even this first pass.
         const spans = rec.tileSpans || (rec.tileSpans = Streets.tileSpans(line, mvtToM, rec.extent));
         iv = Streets.intersect(iv, spans);
         if (!iv.length) continue;
         iv = Streets.subtract(iv, Streets.restoredList(this.save, tileKey, lineKey, Streets.isWalkingPath(rec.tags)));
         if (!iv.length) continue;
-        // One sight for every tile, so the key carries the tile too.
         const key = `${tileKey}|${lineKey}`;
-        seen.add(key);
-        const prev = lines.get(key);
-        const meta = prev || { tileKey, lineKey, line, mvtToM, tx, ty, tileEdgeM, tags: rec.tags, t0: now };
-        // A tile REBUILT under us hands back a new feature object, so
-        // the geometry is refreshed even on a key we already hold — but
-        // the clock is not: the player has been standing there the whole
-        // time (see the rebuild rule in CLAUDE.md).
-        meta.line = line; meta.mvtToM = mvtToM; meta.tags = rec.tags;
-        meta.tileEdgeM = tileEdgeM;
-        lines.set(key, meta);
-        sight.snapshot(now, key, iv);
+        runs.push({ key, meta: { tileKey, lineKey, line, mvtToM, tx, ty, tileEdgeM, tags: rec.tags }, intervals: iv });
       }
     });
-    // Anything that left the reach — or was fully restored — loses its clock
-    // and its preview. An empty snapshot would do the same thing; dropping is
-    // the same rule said once.
-    for (const key of sight.keys()) if (!seen.has(key)) sight.drop(key);
-    for (const key of [...lines.keys()]) if (!seen.has(key)) lines.delete(key);
+    return runs;
   }
 
   // Every restorable transportation line of one tile, with its bounds in
@@ -407,66 +302,28 @@ class SceneStreets {
   }
 
   // The lamps near the frame, on this._streetLamps, each flagged `lit` — read
-  // by render.js's sprite pass for the art (a lit or unlit native lamp, with a dark
-  // one as the old grey cobble) and by Lighting.collectLamps for the lights
-  // (lit ones only), so the two can never disagree about which lamps are on:
-  // ONE list, one flag, both readers.
-  //
-  // Measured from the CAMERA ANCHOR, not the feet: this asks "what do I DRAW",
-  // and a peek drag has to bring the lamps at the peeked edge with it (the
-  // camera rule in CLAUDE.md). Rebuilt only when the anchor CELL moves or a
-  // stretch is restored (Streets.epoch), brightness changes, or a lamp expires.
-  // The next expiry bypasses the minute memo even while standing still, and
-  // the epoch is exactly the integer the restored canvas repaints on.
-  //
-  // Surface only: the world is GPS-mirrored, and a cave has no streets to
-  // light.
+  // by render.js's sprite pass and Lighting.collectLamps. Restored street lamps
+  // stay warmly lit permanently once restored (no fade timer or visit ledger).
+  // Measured from the CAMERA ANCHOR, rebuilt only when anchor cell or Streets.epoch moves.
   _updateStreetLamps() {
     if (typeof Streets === 'undefined' || (this.depth ?? 0) !== 0) {
       this._streetLamps = null;
       this._streetLampKey = null;
       return;
     }
-    // The anchor's tile and its absolute cell, exactly as the overlay frame
-    // derives them (coords.js overlayFrame) — the tile ring is the anchor's
-    // 3×3, so a peek at a tile edge still finds the lamps it drags into view.
     const a = viewAnchorCell(this);
     const { cellIX, cellIY } = viewAnchorAbsCell(this, a);
-    // …and the LIVING-LAMP inputs: a visit (this._lampVisitEpoch, bumped by
-    // _visitStreetLamps / _markLampsRestored) and the fade's clock, bucketed
-    // at Streets.LAMP_REFRESH_MS — each lamp's `bright` is quantised
-    // (Streets.lampBrightness), so the lightmap repaints only when a step
-    // actually changes, not on every rebuild of this list.
-    const now = Date.now();
-    const key = `${cellIX},${cellIY}|${Streets.epoch(this.save)}|${this._lampVisitEpoch | 0}`
-      + `|${Math.floor(now / Streets.LAMP_REFRESH_MS)}`;
-    if (this._streetLampKey === key && this._streetLamps
-        && now < this._streetLampExpiresAt) return;
+    const key = `${cellIX},${cellIY}|${Streets.epoch(this.save)}`;
+    if (this._streetLampKey === key && this._streetLamps) return;
     const c = absCellCenterMeters(this, cellIX, cellIY);
-    // Reach of the pass: the furthest a lamp can be and still show. The
-    // viewport's half-diagonal plus the lamp's own light radius, so one a cell
-    // off-screen still lights the edge — the same cull lighting.js pads with,
-    // rather than the sprite cull.
     const lampR = (typeof Lighting !== 'undefined' && Lighting.radiusCells)
       ? Lighting.radiusCells('cobble') : 2.5;
     const pad = (Math.hypot(VIEW_CELLS, VIEW_CELLS) / 2 + lampR + PEEK_MAX_CELLS) * this.cellM;
     const ptx = a.tx, pty = a.ty;
     const out = [];
-    let expiresAt = Infinity;
-    // Set by any tile of the ring that has no data yet — the answer is then
-    // provisional, so it is used for this frame but not memoised.
     let pending = false;
     eachTile3x3(ptx, pty, (tx, ty) => {
       const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-      // A tile still fetching/building answers nothing yet, and neither its
-      // lamp list NOR this pass's own memo may be stamped on the strength of
-      // it (see _streetLampsForTile) — otherwise standing still while the
-      // ring lands leaves the lamps already in the save unlit until the
-      // player happens to step onto another cell.
-      // …but only a tile that could hold a lamp inside the pad (coords.js
-      // tileBoxReach: a lamp stands in its tile's square, a verge offset off
-      // its way). Waiting on one that cannot rebuilt this list every frame
-      // while the far ring streamed in; its arrival changes nothing here.
       if (!entry || !entry.layers || !(entry.tileEdgeM > 0)) {
         const E = (entry && entry.tileEdgeM) || this.tileEdgeM;
         if (!(E > 0) || tileBoxReach(E, tx, ty, c.x - pad, c.y - pad, c.x + pad, c.y + pad)) pending = true;
@@ -474,8 +331,6 @@ class SceneStreets {
       }
       const lamps = this._streetLampsForTile(tx, ty, entry);
       if (!lamps.length) return;
-      // One restored list per LINE, not per lamp: unflattening the save's
-      // flat pairs is the cost here and a long way carries several lamps.
       const restored = new Map();
       for (const L of lamps) {
         if (HomeVariant.contains(this, L.x, L.y)) continue;
@@ -485,41 +340,16 @@ class SceneStreets {
           iv = Streets.restoredList(this.save, L.tileKey, L.lineKey, L.path);
           restored.set(L.lineKey, iv);
         }
-        // A lamp on a stretch still dilapidated is kept, DARK: it draws as
-        // the plain cobble and throws no light. A fresh object per frame
-        // the list rebuilds, never a flag written onto the tile's cached
-        // geometry — that cache is per tile, this answer is per save.
-        // `bright`: the living lamp's gain on the cobble row (Streets
-        // .lampBrightness off save.lampVisits) — read by collectLamps.
-        const isRestored = Streets.covers(iv, L.s);
-        const lastVisit = Streets.lampVisitAt(this.save, L.id);
-        const lit = isRestored && Streets.lampIsLit(lastVisit, now);
-        if (lit) expiresAt = Math.min(expiresAt, lastVisit + Streets.LAMP_FADE_MS);
-        out.push({ ...L, restored: isRestored, lit,
-                   bright: lit ? Streets.lampBrightness(lastVisit, now) : 0 });
+        const lit = Streets.covers(iv, L.s);
+        out.push({ ...L, restored: lit, lit });
       }
     });
     this._streetLamps = out;
-    this._streetLampExpiresAt = expiresAt;
     this._streetLampKey = pending ? null : key;
   }
 
-  // THE RIPEN PASS. Everything that has been in sight for the whole dwell is
-  // rebuilt, and the whole step is banked ONCE: one blast, one counter, one
-  // prize check, one save write however many stretches came back.
-  _ripenStreets(now, sight) {
-    const lines = this._streetLines;
-    if (!lines || !lines.size) return;
-    const ripe = sight.ripeAll(now, PATH_STONE_DWELL_MS);
-    if (!ripe.length) return;
-    const runs = [];
-    for (const { key, intervals } of ripe) {
-      const meta = lines.get(key);
-      if (!meta) { sight.drop(key); continue; }
-      runs.push({ key, meta, intervals });
-    }
-    this._restoreStreetRuns(runs, now, false);
-  }
+  // THE RIPEN PASS. No-op stub retained until test/node/run.js removes the hook.
+  _ripenStreets() {}
 
   // Restore `runs` ([{ key, meta, intervals }], meta as the scan builds it)
   // and bank the step ONCE. `payAll` (a tap: it names its own road) banks
@@ -557,7 +387,6 @@ class SceneStreets {
           }
         }
       }
-      this._markLampsRestored(meta, out.newly, now);
       for (const seg of out.newly) {
         const len = seg[1] - seg[0];
         if (len > bestLen) {
@@ -742,100 +571,10 @@ class SceneStreets {
     this._popCellNumber(text, wreck ? UI_DANGER_INK : UI_GREEN, p.cellIX, p.cellIY);
   }
 
-  _visitStreetLamps(now) {
-    if (typeof Streets === 'undefined') return 0;
-    const surface = (this.depth ?? 0) === 0;
-    const reachM = surface ? reachRadiusM(this) : 0;
-    // A WALKING PATH's lamps light whenever the feet come by — a path is
-    // never dilapidated (Streets.restoredList). Walk-by relighting of a
-    // ROAD's lamps is the Engineer's Ring's; without it a road lamp relights
-    // only when its section is tapped (_tapRoadSection).
-    if (!surface || this._driftingHome || this.isTooFast?.() || !(reachM > 0)
-        || !this.startWorldM || !this.playerM) {
-      this._lampsInRange = null;
-      this._lampVisitKey = null;
-      return 0;
-    }
-    const ring = !!Gear.roadAutoRepair(this.save);
-    const p = playerReachCell(this);
-    const { x: px, y: py } = playerWorldM(this);
-    const key = `${this._streetSweepPoint()}|${reachM}|${Streets.epoch(this.save)}|${ring}`;
-    if (this._lampVisitKey === key) return 0;
-    const lightR = ((typeof Lighting !== 'undefined' && Lighting.radiusCells)
-      ? Lighting.radiusCells('cobble') : 2.5) * this.cellM;
-    const R = Math.max(lightR, reachM);
-    const pt = absCellToTile(this, p.cellIX, p.cellIY);
-    const inRange = new Set();
-    const entered = [];
-    let pending = false;
-    const prev = this._lampsInRange || new Set();
-    eachTile3x3(pt.tx, pt.ty, (tx, ty) => {
-      const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-      // (Only a tile that could hold a lamp in range — see _updateStreetLamps.)
-      if (!entry || !entry.layers || !(entry.tileEdgeM > 0)) {
-        const E = (entry && entry.tileEdgeM) || this.tileEdgeM;
-        if (!(E > 0) || tileBoxReach(E, tx, ty, px - R, py - R, px + R, py + R)) pending = true;
-        return;
-      }
-      const lamps = this._streetLampsForTile(tx, ty, entry);
-      const restored = new Map();
-      for (const L of lamps) {
-        if (!ring && !L.path) continue;
-        if (HomeVariant.contains(this, L.x, L.y)) continue;
-        if (Math.abs(L.x - px) > R || Math.abs(L.y - py) > R) continue;
-        if (Math.hypot(L.x - px, L.y - py) > R) continue;
-        let iv = restored.get(L.lineKey);
-        if (iv === undefined) {
-          iv = Streets.restoredList(this.save, L.tileKey, L.lineKey, L.path);
-          restored.set(L.lineKey, iv);
-        }
-        if (!Streets.covers(iv, L.s)) continue;      // a dark stone is nobody's lamp yet
-        inRange.add(L.id);
-        if (!prev.has(L.id)) entered.push(L);
-      }
-    });
-    this._lampsInRange = inRange;
-    this._lampVisitKey = pending ? null : key;
-    if (!entered.length) return 0;
-    let paid = 0;
-    const mul = this._roadMetresMul();
-    // Walking by still lights a path's lamp, but it banks nothing until the
-    // player has opted in to repair (Trail.repairEnabled: the first repair
-    // story). Banked metres would themselves count as that opt-in.
-    const credit = Trail.repairEnabled(this.save) ? undefined : false;
-    for (const L of entered) {
-      const m = Streets.visitLamp(this.save, L, now, credit) * mul;
-      if (!(m > 0)) continue;
-      paid += m;
-      const shown = Math.round(m);
-      if (shown >= 1 && this._popCellNumber && typeof worldMetersToAbsCell === 'function') {
-        const c = worldMetersToAbsCell(this, L.x, L.y);
-        this._popCellNumber(`+${shown}m`, UI_STREET_INK, c.cellIX, c.cellIY);
-      }
-    }
-    this._lampVisitEpoch = (this._lampVisitEpoch | 0) + 1;
-    if (paid > 0) this._bankStreetMetres(paid, null, now, { quiet: true });
-    Save.persist(this.save);
-    return paid;
-  }
-
-  // A lamp LIT BY THE RESTORE ITSELF is visited now, for nothing: the sweep
-  // just paid those metres, and the player is standing at it — so a freshly
-  // rebuilt street's lamps flare, and pay again only when walked a later day.
-  // `newly` is one line's intervals Streets.restore just added.
-  _markLampsRestored(meta, newly, now) {
-    if (!meta || !newly || !newly.length || typeof Streets === 'undefined' || !this._streetLampsForTile) return;
-    const entry = WorldGen.tileCache.get(meta.tileKey);
-    if (!entry || !entry.layers) return;
-    let n = 0;
-    for (const L of this._streetLampsForTile(meta.tx, meta.ty, entry)) {
-      if (L.lineKey !== meta.lineKey || !Streets.covers(newly, L.s)) continue;
-      Streets.visitLamp(this.save, L, now, false);
-      if (this._lampsInRange) this._lampsInRange.add(L.id);
-      n++;
-    }
-    if (n) this._lampVisitEpoch = (this._lampVisitEpoch | 0) + 1;
-  }
+  // No-op stubs retained until app.js / test/node/run.js remove the hooks:
+  // restored street lamps stay warmly lit permanently with no visit ledger.
+  _visitStreetLamps() { return 0; }
+  _markLampsRestored() {}
 
   // A restore's EFFECTS (the stone blast, the metres counter) play
   // RESTORE_FX_DELAY_MS after it: the restore's own frame does the

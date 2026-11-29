@@ -374,74 +374,24 @@
     for (const c of supplies) assert.falsy((c.fixedLoot?.qty || c.qty) > 9, `${c.id} fits the stack cap`);
   });
 
-  test('starter trail: the supplies step out toward the chest, none doubling back', () => {
+  test('starter trail: all 3 crates sit in the deterministic doorstep ring with Rock onscreen', () => {
     const entry = srEntry();
     const { supplies, chest } = srTrail(entry);
-    const anchor = { cx: SPAWN, cy: SPAWN }, dest = srCell(chest);
-    let prevOut = 0, prevToGo = Infinity;
-    for (const c of supplies) {
-      const cell = srCell(c);
-      const out = srCheb(cell, anchor), toGo = srCheb(cell, dest);
-      assert.gt(out, prevOut, `${c.id} is further from home than the one before`);
-      assert.lt(toGo, prevToGo, `${c.id} is closer to the chest than the one before`);
-      prevOut = out; prevToGo = toGo;
-    }
-  });
-
-  test('starter trail: no leg long enough to lose the thread', () => {
-    // The whole point of a trail: from where you are standing, the next stop is
-    // in view. A leg longer than the viewport breaks the chain — and the last
-    // leg, from the final crate out to the chest, is the longest one by design
-    // (the supplies pack into the near TRAIL_SPAN of the walk), so it is the one
-    // that has to be checked hardest.
-    const entry = srEntry();
-    const { supplies, chest } = srTrail(entry);
-    const stops = [{ cx: SPAWN, cy: SPAWN }, ...supplies.map(srCell), srCell(chest)];
-    for (let i = 1; i < stops.length; i++) {
-      const gap = srCheb(stops[i], stops[i - 1]);
-      assert.falsy(gap > VIEW_CELLS, `leg ${i} is ${gap} cells — further than one screen`);
-      assert.gte(gap, 1, `leg ${i} is ${gap} cells — two supplies on one cell`);
-    }
-  });
-
-  test('starter trail: the supplies are met early, not strung out to the chest', () => {
-    // They pack into the near part of the walk so a new player meets all three
-    // while still learning what a supply is, and then has a clear stretch left
-    // to the chest. Spread over the whole route, the last one landed a step
-    // short of the chest and the supplies read as something to hike for.
-    const entry = srEntry();
-    const { supplies, chest } = srTrail(entry);
-    const anchor = { cx: SPAWN, cy: SPAWN }, dest = srCell(chest);
-    const out = supplies.map(c => srCheb(srCell(c), anchor));
-    const total = srCheb(dest, anchor);
-    assert.falsy(out[0] > 3, `the first supply is right there (${out[0]} cells out)`);
-    assert.falsy(out[out.length - 1] > total * 0.75,
-      `the last supply is still in the near part of the walk (${out[out.length - 1]}/${total})`);
-  });
-
-  test('starter trail: a long route keeps the Rock crate onscreen beside Home', () => {
-    const entry = srEntry();
-    entry.roadMask = new Uint8Array(N * N);
-    entry.roadMask[(SPAWN + 1) * N + SPAWN + 3] = 1;
-    entry.grid[(SPAWN - 1) * N + SPAWN + 3] = T.BUILDING;
-    let reserved;
-    const scene = srTrailScene({
-      _placeStarterRelicChest() {
-        return { path: Array.from({ length: 25 }, (_, dx) => ({ cx: SPAWN + dx, cy: SPAWN })) };
-      },
-      _carveStarterPlot(_entry, _tx, _ty, _x, _y, seats) { reserved = new Set(seats); },
-    });
-    const { supplies } = srTrail(entry, scene);
-    const rock = supplies.find(o => o.fixedLoot.id === 'rubble'), at = srCell(rock);
-    assert.eq(rock.id, 'chest_start_0_0_3', 'existing opened-ledger identity survives relocation');
+    const anchor = { cx: SPAWN, cy: SPAWN };
+    assert.eq(supplies.length, 3, 'all three supply crates seated');
+    assert.truthy(chest, 'Old Chest seated');
+    const potato = supplies.find(o => o.fixedLoot.id === 'potato_seed');
+    const rock = supplies.find(o => o.fixedLoot.id === 'rubble');
+    const wood = supplies.find(o => o.fixedLoot.id === 'wood');
+    assert.lte(srCheb(srCell(potato), anchor), STARTER_DOORSTEP_CELLS, 'potato crate sits right at the doorstep');
+    const rockAt = srCell(rock);
+    assert.lte(Math.hypot(rockAt.cx - SPAWN, rockAt.cy - SPAWN), Math.max(2, Math.floor(VIEW_CELLS / 2) - 1),
+      'rock crate sits inside the opening viewport');
+    assert.lte(srCheb(srCell(wood), anchor), HomeArea.POCKET_CELLS, 'wood crate sits in the doorstep yard');
+    assert.eq(rock.id, 'chest_start_0_0_3', 'existing opened-ledger identity preserved');
     assert.eq(rock.fixedLoot.qty, 9);
-    assert.truthy(Math.hypot(at.cx - SPAWN, at.cy - SPAWN) <= Math.floor(VIEW_CELLS / 2) - 1,
-      'fits inside the opening viewport even after heading rotation');
-    assert.truthy(WorldGen.isSpawnCell(entry.grid, N, N, at.cx, at.cy, WorldGen.spawnOptsOf(entry), 'minor'));
-    assert.truthy(reserved.has(at.cx + ',' + at.cy), 'plot and later placements protect the new seat');
-    assert.falsy(reserved.has((SPAWN + 9) + ',' + SPAWN), 'the abandoned route seat is available again');
     const cells = supplies.map(o => `${srCell(o).cx},${srCell(o).cy}`);
-    assert.eq(new Set(cells).size, supplies.length, 'nearby Rock never covers another crate');
+    assert.eq(new Set(cells).size, supplies.length, 'each crate occupies its own cell');
   });
 
   test('starter trail: every crate stands on legal ground', () => {
@@ -449,101 +399,25 @@
     srTrail(entry);
     for (const c of entry.objects) {
       const cell = srCell(c);
-      // Out of the trailer's moat, which clearHomeTrailerOverlap sweeps.
       assert.gt(srCheb(cell, { cx: SPAWN, cy: SPAWN }), 1, `${c.id} clears the trailer moat`);
       assert.truthy(WorldGen.isSpawnCell(entry.grid, N, N, cell.cx, cell.cy, {}),
         `${c.id} is on ground a pickup may sit on`);
     }
   });
 
-  test('starter trail: a road very near home takes the whole trail onto its kerb', () => {
-    // A street 3 cells from the doorstep — inside NEAR_ROAD_CELLS. The chip
-    // says "supply supplies were left along the road nearby", so when there
-    // really is a road nearby the trail keeps its word: every crate seats on
-    // the kerb (beside the road, never on it), walking outward, and the relic
-    // chest sits on the kerb too, at the END of the line — the supplies still
-    // lead somewhere.
-    const entry = srEntry();
-    const ROAD_X = SPAWN + 3;
-    for (let cy = 0; cy < N; cy++) entry.grid[cy * N + ROAD_X] = T.ROAD;
-    const { supplies, chest } = srTrail(entry);
-    assert.eq(supplies.length, 3, 'all three supplies seated');
-    assert.truthy(chest, 'the relic chest is still the destination');
-    const onShoulder = (o, what) => {
-      const cell = srCell(o);
-      assert.falsy(entry.grid[cell.cy * N + cell.cx] === T.ROAD,
-        `${what} is beside the road, not in the street`);
-      assert.truthy([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) =>
-        entry.grid[(cell.cy + dy) * N + (cell.cx + dx)] === T.ROAD),
-        `${what} sits on the road's shoulder`);
-    };
-    for (const c of supplies) onShoulder(c, c.id);
-    onShoulder(chest, 'the chest');
-    // The chest ENDS the line: about a screen out (its road cell is a full
-    // screen; the shoulder may sit one cell nearer), with every crate between
-    // the door and it, stepping outward in the order the arrow visits them.
-    const anchor = { cx: SPAWN, cy: SPAWN };
-    const chestCell = srCell(chest);
-    const chestOut = srCheb(chestCell, anchor);
-    assert.gte(chestOut, VIEW_CELLS - 1, `the chest is about a screen out (${chestOut})`);
-    // Each crate sits before the chest and closes on it — the line walks one
-    // way down the kerb. (Distance to the CHEST, not from the anchor: on a
-    // kerb line the anchor distance is dominated by the sideways offset to
-    // the road, so it can tie between neighbouring supplies.)
-    let prevToGo = Infinity;
-    for (const c of supplies) {
-      const toGo = srCheb(srCell(c), chestCell);
-      assert.gt(toGo, 0, `${c.id} sits before the chest on the line`);
-      assert.lt(toGo, prevToGo, `${c.id} is closer to the chest than the one before`);
-      prevToGo = toGo;
-    }
-  });
-
-  test('starter trail: a footpath very near home counts too', () => {
-    // "A road or path" — a park trail past the door takes the supplies the same
-    // way a street does.
-    const entry = srEntry();
-    const PATH_Y = SPAWN - 2;
-    for (let cx = 0; cx < N; cx++) entry.grid[PATH_Y * N + cx] = T.PATH;
-    const { supplies } = srTrail(entry);
-    assert.eq(supplies.length, 3, 'all three supplies seated');
-    for (const c of supplies) {
-      const cell = srCell(c);
-      const onShoulder = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) =>
-        entry.grid[(cell.cy + dy) * N + (cell.cx + dx)] === T.PATH);
-      assert.truthy(onShoulder, `${c.id} sits along the path`);
-    }
-  });
-
-  test('starter trail: a road further out does not pull the supplies off the walk', () => {
-    // The same street past NEAR_ROAD_CELLS (but inside the 15-cell road BFS):
-    // no preference — the supplies spread down the walked route to the chest as
-    // ever, which the kerb walk out there could not produce (its nearest
-    // shoulder is further out than the whole near span of the route).
-    const entry = srEntry();
-    const ROAD_X = SPAWN + NEAR_ROAD_CELLS + 4;
-    for (let cy = 0; cy < N; cy++) entry.grid[cy * N + ROAD_X] = T.ROAD;
-    const { supplies } = srTrail(entry);
-    assert.eq(supplies.length, 3, 'all three supplies seated');
-    const out = supplies.map(c => srCheb(srCell(c), { cx: SPAWN, cy: SPAWN }));
-    assert.falsy(out[0] > 3, `the first supply is still right by home (${out[0]} cells out)`);
-  });
-
-  test('starter trail: it bends around water instead of walking into it', () => {
-    // A pond straddling the straight line out: the route has to go round it,
-    // and every crate on that route has to stay on dry land.
-    const entry = srEntry();
-    for (let cy = SPAWN - 3; cy <= SPAWN + 3; cy++) {
-      for (let cx = SPAWN + 2; cx <= SPAWN + 8; cx++) entry.grid[cy * N + cx] = T.WATER;
-    }
-    const { supplies, chest } = srTrail(entry);
-    assert.eq(supplies.length, 3, 'still three supplies');
-    const legs = [{ cx: SPAWN, cy: SPAWN }, ...supplies.map(srCell), srCell(chest)];
-    for (const l of legs) {
-      assert.falsy(entry.grid[l.cy * N + l.cx] === T.WATER, `(${l.cx},${l.cy}) is not in the pond`);
-    }
-    for (let i = 1; i < legs.length; i++) {
-      assert.falsy(srCheb(legs[i], legs[i - 1]) > VIEW_CELLS, `leg ${i} stays within a screen`);
+  test('starter trail: doorstep crates stay off roads, footpaths, and water', () => {
+    for (const terrain of [T.ROAD, T.PATH, T.WATER]) {
+      const entry = srEntry();
+      for (let cy = SPAWN - 3; cy <= SPAWN + 3; cy++) {
+        for (let cx = SPAWN + 2; cx <= SPAWN + 8; cx++) entry.grid[cy * N + cx] = terrain;
+      }
+      const { supplies, chest } = srTrail(entry);
+      assert.eq(supplies.length, 3, `terrain ${terrain}: all three crates seated`);
+      assert.truthy(chest, `terrain ${terrain}: Old Chest seated`);
+      for (const o of [...supplies, chest]) {
+        const c = srCell(o);
+        assert.falsy(entry.grid[c.cy * N + c.cx] === terrain, `${o.id} stays off terrain ${terrain}`);
+      }
     }
   });
 

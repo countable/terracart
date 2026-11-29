@@ -306,10 +306,9 @@ test('scenic: bonusMetres pays (mul − 1) on the restored metres that ARE sceni
     });
   });
 
-  test('scenic: the living lamps\' re-walk credit is NOT multiplied — the bonus is the first walk\'s', () => {
-    const body = SCENE_SRC.slice(SCENE_SRC.indexOf('  _visitStreetLamps(now) {'), SCENE_SRC.indexOf('  _markLampsRestored(meta, newly, now) {'));
-    assert.truthy(/this\._bankStreetMetres\(paid, null, now, \{ quiet: true \}\)/.test(body), 'a lamp visit banks its credit plain');
-    assert.falsy(/bonusM|Scenic/.test(body), 'and never asks the scenic table');
+  test('scenic: restored street lamps stay warmly lit without re-walk fade credit', () => {
+    const body = SCENE_SRC.slice(SCENE_SRC.indexOf('  _visitStreetLamps('), SCENE_SRC.indexOf('  _markLampsRestored('));
+    assert.falsy(/bonusM|Scenic|_bankStreetMetres/.test(body), 'always-lit lamps have no re-walk credit pass');
   });
   test('scenic: assigned path stories follow the restored segment and keep geographic bonus', () => {
     withScenic([[0, EXT, 'shore']], clock => {
@@ -567,12 +566,11 @@ test('scenic: a tide pickup taps into the day ledger, never save.picked', () => 
   const src = INTERACT_SRC;
   const at = src.indexOf("{ name: 'wildplant', try: (ctx) => {");
   const body = src.slice(at, src.indexOf("{ name: 'coindrop'", at));
-  assert.truthy(body.includes('const current = spentSets(scene, save);')
-      && body.includes(': isSpent(wp, current)) return false;'),
-    'ordinary and tide awards recheck the shared spent predicate; remnants recheck their own state');
+  assert.truthy(body.includes('if (isSpent(wp, spentSets(scene, save))) return false;'),
+    'ordinary and tide awards recheck the shared spent predicate');
   assert.truthy(/if \(wp\.tide\) \{\s*Macros\.markToday\(save, wp\.id\);/.test(body),
     'a tide pick is written to the day ledger');
-  assert.truthy(body.includes('!isSpent(wp, tideSets) && (wp.tide || !pickedSet.has(wp.id))'),
+  assert.truthy(body.includes('!isSpent(p, tideSets)'),
     'ordinary and tide tap targets use the shared spent predicate');
 });
 

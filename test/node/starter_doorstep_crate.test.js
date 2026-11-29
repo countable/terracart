@@ -22,13 +22,11 @@
     _starterTrailerObj: null,
     _placeHome: lift('_placeHome'), _nearbyHomeBuilding: lift('_nearbyHomeBuilding'),
     _homeSiteClear: lift('_homeSiteClear'), _newHomeSite: lift('_newHomeSite'),
-    _placePendingHomeFirepit: lift('_placePendingHomeFirepit'), _firepitGroundOK: lift('_firepitGroundOK'),
-    _makeStarterTrailer: lift('_makeStarterTrailer'), _homeDoorSideToStreet: lift('_homeDoorSideToStreet'),
-    _homeNearestStreet: lift('_homeNearestStreet'), ensureStarterTrailerObject: lift('ensureStarterTrailerObject'),
+    _placeHomeFirepit: lift('_placeHomeFirepit'), _firepitGroundOK: lift('_firepitGroundOK'),
+    _makeStarterTrailer: lift('_makeStarterTrailer'), ensureStarterTrailerObject: lift('ensureStarterTrailerObject'),
     ensureHomeElevatorObject: lift('ensureHomeElevatorObject'),
     clearHomeFooting: lift('clearHomeFooting'), _homeFootingAnchor: lift('_homeFootingAnchor'),
-    _eraseHomeBuildings: lift('_eraseHomeBuildings'), _homeFootingAt: lift('_homeFootingAt'),
-    _stampHomeFootprint: lift('_stampHomeFootprint'), _unstampHomeFootprint: lift('_unstampHomeFootprint'),
+    _homeFootingAt: lift('_homeFootingAt'),
     homeInside: lift('homeInside'), homeInterior: lift('homeInterior'), homeWorldPos: lift('homeWorldPos'),
     ensureStarterShopId() {},
   });
@@ -37,12 +35,11 @@
   test('starter doorstep crate: survives Home\'s footing sweep at every compass heading', () => {
     for (let heading = 0; heading < 360; heading += 15) {
       const entry = freshEntry();
-      const s = scene({ starterCratesAt: anchor, homeCompassDetected: true });
+      const s = scene({ starterCratesAt: anchor });
       WorldGen.tileCache.set(KEY, entry);
       try {
         placeStarterTrail.call(s, entry, 0, 0);
         s._placeHome(anchor.x, anchor.y, heading);
-        s._placePendingHomeFirepit();
         s.clearHomeFooting();
         const crate = potato(entry);
         assert.truthy(crate, `${heading}°: the potato crate was swept away`);

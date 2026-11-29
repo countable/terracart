@@ -94,8 +94,7 @@
     const upd = SCENE_SRC.slice(SCENE_SRC.indexOf('  _updateStreetLamps() {'), SCENE_SRC.indexOf('  // THE RIPEN PASS.'));
     assert.truthy(/tileBoxReach\(E, tx, ty, c\.x - pad, c\.y - pad, c\.x \+ pad, c\.y \+ pad\)\) pending = true;/.test(upd),
       'pending only for a tile that could hold a lamp in the pad');
-    const visit = SCENE_SRC.slice(SCENE_SRC.indexOf('  _visitStreetLamps(now) {'));
-    assert.truthy(/tileBoxReach\(E, tx, ty, px - R, py - R, px \+ R, py \+ R\)\) pending = true;/.test(visit),
-      'and the visit pass likewise');
+    assert.falsy(/_visitStreetLamps\(now\)/.test(SCENE_SRC),
+      '_visitStreetLamps visit pass retired — restored street lamps stay lit permanently');
   });
 })();

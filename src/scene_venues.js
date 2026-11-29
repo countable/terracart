@@ -77,323 +77,79 @@ class SceneVenues {
     });
   }
 
-  // GUILDHALL: one MONSTER BOUNTY a UTC day per hall (Macros.bountyFor — the
-  // hall's and the day's pack, sized by the player's weapon). Accepting seats
-  // the pack at findWalkableDestination(BOUNTY_DIST_CELLS) and marks the day
-  // (the ledger — one offer a day, taken or lost). Each kill pays its own
-  // wage through resolveDefeat; clearing the pack pays Macros.bountyPay on top
-  // (_guildBountyDefeat). THE PACK WAITS UNTIL THE DAY ENDS (owner, Sep 2026):
-  // no leash that cancels it when you walk off — a reward that vanishes
-  // unless you chase it wherever it runs is exactly the push into the street
-  // the safety audit named. It is seated on the player's SIDE of any major
-  // road, off the kerb buffer (findWalkableDestination, `foe`), is kept in
-  // the save (save.guildBounty: the day, the pay, each foe's kind and seat) so
-  // a reload or an evicted tile puts it back where it stood, and stands down
-  // only when the UTC day turns — _tickGuildBounty.
+  // GUILDHALL: one daily kill quest per hall on the standard Quests lane.
   _presentGuildhall(sx, sy, o, dress) {
     const wait = shortDuration(msToNextUtcDay());
-    if (this._guildBountyNow()) { this.flash('Finish the hunt first.', sx, sy); return; }
-    if (Macros.serviceUsedToday(this.save, o.id)) { this.flash(`Board empty. Back in ${wait}.`, sx, sy); return; }
-    const b = Macros.bountyFor(this.save, o);
-    const names = b.kinds.map((k) => EnemyRoster.get(k)?.name || 'Slime');
-    const counts = {};
-    for (const n of names) counts[n] = (counts[n] || 0) + 1;
-    const list = Object.entries(counts).map(([n, c]) => (c > 1 ? `${c}× ${n}` : n)).join(', ');
+    if (Macros.serviceUsedToday(this.save, o.id)) {
+      this.flash(Macros.waitLine('Board empty', msToNextUtcDay()), sx, sy);
+      return;
+    }
+    const active = Macros.guildQuest(this.save, o);
+    const b = active ? null : Macros.bountyFor(this.save, o);
+    const target = active ? active.target : b.target;
+    const pay = active ? active.reward : b.pay;
+    const name = EnemyRoster.get(target)?.name || (typeof Combat !== 'undefined' ? Combat.enemyName(target) : target);
+    const done = !!active && active.have >= active.need;
     this.showOfferModal({
       ...dress, kind: dress.kind,
-      title: 'Today\'s bounty:',
-      get: `Clear ${list} nearby`,
-      cost: `pays ${this.moneyHTML(b.pay, 12)} on top of each kill`,
-      blurb: `Take the hunt. The beasts will wait until the board changes in ${wait}.`,
-      canAfford: true,
-      acceptLabel: 'Take it',
+      title: done ? 'Bounty complete!' : "Today's bounty:",
+      get: `Defeat ${/^[aeiou]/i.test(name) ? 'an ' : 'a '}${name}`,
+      cost: `pays ${this.moneyHTML(pay, 12)}`,
+      blurb: done ? 'Return complete! Claim your guildhall bounty.'
+        : active ? `In progress: ${active.have} / ${active.need}. Defeat one anywhere on the map, then return here.`
+        : `Accept this hunt and defeat one anywhere on the map before the board resets in ${wait}.`,
+      canAfford: !active || done,
+      acceptLabel: done ? 'Claim Reward' : active ? 'In progress' : 'Accept',
       cancelLabel: 'Later',
       onAccept: () => {
-        if (Macros.serviceUsedToday(this.save, o.id) || this._guildBountyNow()) return;
-        const n = this._spawnGuildBounty(b);
-        if (!n) { this.flash('No clear ground here.', sx, sy); return; }
-        Macros.markServiceToday(this.save, o.id);
+        if (done) {
+          const claimed = Macros.claimGuildQuest(this.save, o);
+          if (!claimed) return;
+          this.updateHUD?.();
+          persistSave(this.save);
+          this.flashLoot(`Bounty paid! +${claimed.reward}`, UI_GOLD, 1);
+          this._macroTransaction('guildhall', `The hunt is complete. You received ${this.moneyHTML(claimed.reward)}.`);
+          return;
+        }
+        if (active || Macros.serviceUsedToday(this.save, o.id)) return;
+        const posted = Macros.acceptGuildQuest(this.save, o);
+        if (!posted) return;
         persistSave(this.save);
-        const line = n > 1 ? `${n} foes close by!` : 'A foe close by!';
-        this.flash(line, sx, sy);
+        this.flash('Bounty posted!', sx, sy);
       },
     });
   }
-  // Seat bounty `b`'s pack: the first foe on the destination cell, the rest on
-  // free cells beside it (WorldGen.relocateToSpawnCell under the same shared
-  // rule, each seat claimed so none stack). Ordinary enemies — the kind's own
-  // row, not shiny — tagged `bounty` with the bounty id, with ids minted off
-  // its stable tile cell (`guildfoe_<tx>_<ty>_<ix>_<iy>`, pruned from save.caught like a ghost's).
-  // Returns how many were seated (0: no ground; nothing is posted). The day it
-  // belongs to is the one day ledger's GUILD_BOUNTY_LEDGER mark (app.js), not
-  // a day field of its own.
-  _spawnGuildBounty(b, now = Date.now()) {
-    const homePos = this.homeWorldPos();
-    const packClass = b.kinds.some((k) => creatureSpawnClass(k) === 'fastEnemy') ? 'fastEnemy' : 'enemy';
-    const dest = this.findWalkableDestination(Macros.BOUNTY_DIST_CELLS, {
-      seed: b.id, kind: b.kinds.find(k => creatureSpawnClass(k) === packClass) || b.kinds[0],
-      // Alive and hostile: the pack's seat class (a fast pack keeps off the
-      // kerb too — creatureSpawnClass). Same side of any major road is
-      // walkableDestination's own rule.
-      cls: packClass,
-      // Never inside Home's ward ring — it would only rout them.
-      accept: (x, y) => !homePos || Math.hypot(x - homePos.x, y - homePos.y) > HOME_R * this.cellM,
-    });
-    if (!dest) return 0;
-    const { entry, tx, ty, n: N } = dest;
-    const edge = this.tileEdgeM, cm = edge / N;
-    const base = CreatureSpawns.passableOpts(this, entry, entry._spawnOpts, null, tx, ty);
-    const used = new Set();
-    // The pack's other seats: the shared rule at each foe's own class, never
-    // stacked, and never on this player's live private-ground veto (a
-    // vetoed cell reads as taken).
-    const opts = { ...base, occupied: { has: (k) => used.has(k) || !!(base.occupied && base.occupied.has(k))
-      || WorldGen.privateVetoAt(tx, ty, k % N, Math.floor(k / N)) } };
-    const foes = [];
-    entry.creatures = entry.creatures || [];
-    WorldGen.runSteps(CreatureSpawns.generateOwnedSteps('guild-bounty', b.id, {
-      count: b.kinds.length,
-      member: i => ({ kind: b.kinds[i] }),
-      seat(member, i) {
-        const kind = member.kind, cls = creatureSpawnClass(kind);
-        const seat = i === 0 ? { ix: dest.ix, iy: dest.iy }
-          : WorldGen.relocateToSpawnCell(entry.grid, N, N, dest.ix, dest.iy, opts, 2, cls);
-        if (!seat) return null;
-        used.add(seat.iy * N + seat.ix);
-        return { ...seat, x: tx * edge + (seat.ix + 0.5) * cm, y: ty * edge + (seat.iy + 0.5) * cm };
-      },
-      create(member, seat) {
-        const id = `guildfoe_${tx}_${ty}_${seat.ix}_${seat.iy}`;
-        return WorldGen.makeCreature(member.kind, seat.x, seat.y, id, { shiny: false, bounty: b.id });
-      },
-      onPlaced(foe) {
-        CreatureSpawns.register(entry, foe);
-        foes.push({ id: foe.id, tx, ty, kind: foe.kind, x: foe.x, y: foe.y });
-      },
-    }));
-    if (!foes.length) return 0;
-    this._guildBounty = { id: b.id, pay: b.pay, foes };
-    Macros.markToday(this.save, GUILD_BOUNTY_LEDGER, now);   // today's, in the one day ledger
-    this.save.guildBounty = this._guildBounty;
-    return foes.length;
-  }
-  // Today's bounty, if one is out: the live one, or the one the save kept
-  // (a reload). A bounty from another UTC day (the day ledger's
-  // GUILD_BOUNTY_LEDGER mark has lapsed) is dropped here.
-  _guildBountyNow() {
-    if (!this._guildBounty && this.save.guildBounty) this._guildBounty = this.save.guildBounty;
-    const gb = this._guildBounty;
-    if (gb && !Macros.usedToday(this.save, GUILD_BOUNTY_LEDGER)) {
-      this._guildBounty = null;
-      delete this.save.guildBounty;
-      return null;
-    }
-    return gb || null;
-  }
-  // A bounty foe fell (resolveDefeat): when the whole pack is down, pay the
-  // hall's reward — once; the pack is forgotten on payment.
-  _guildBountyDefeat(victim) {
-    const gb = this._guildBounty || this.save.guildBounty;
-    if (!gb || victim.bounty !== gb.id) return;
-    // Marked on the pack itself as well as in save.caught: the caught-prune
-    // drops a guildfoe marker once its tile leaves the cache, and the pack
-    // must not put a slain foe back (_tickGuildBounty).
-    for (const f of gb.foes) if (f.id === victim.id) f.dead = true;
-    if (!gb.foes.every((f) => f.dead) && !Macros.bountyCleared(this.save, gb.foes.map((f) => f.id))) return;
-    this._guildBounty = null;
-    delete this.save.guildBounty;
-    addMoney(this.save, gb.pay);
-    this.updateHUD?.();
-    persistSave(this.save);
-    this.flashLoot(`Bounty paid! +${gb.pay}`, UI_GOLD, 1);
-    this._macroTransaction('guildhall', `The hunt is complete. You received ${this.moneyHTML(gb.pay)}, in addition to the coins from each defeated foe.`);
-  }
-  // THE BOUNTY WAITS, asked each frame there is one: it stands down only when
-  // the UTC day turns (no payout — "The bounty got away."). Walking off, the
-  // stairs and a reload do NOT end it: a foe missing from its loaded tile (an
-  // evicted and re-built tile, or a reload) is put back on the seat it was
-  // given, unless it died. Underground it waits for the surface.
-  _tickGuildBounty() {
-    const gb = this._guildBounty || this.save.guildBounty;
-    if (!gb) return;
-    if (!Macros.usedToday(this.save, GUILD_BOUNTY_LEDGER)) {
-      const caught = new Set(this.save.caught || []);
-      let left = 0;
-      for (const f of gb.foes) {
-        if (f.dead || caught.has(f.id)) continue;
-        const entry = WorldGen.tileCache.get(WorldGen.tileKey(f.tx, f.ty));
-        const c = entry && entry.creatures && entry.creatures.find((k) => k.id === f.id);
-        if (c) entry.creatures.splice(entry.creatures.indexOf(c), 1);
-        left++;
-      }
-      this._guildBounty = null;
-      delete this.save.guildBounty;
-      if (left) this.flashAtPlayer('The bounty got away.');
-      return;
-    }
-    this._guildBounty = gb;
-    if ((this.depth || 0) !== 0 || !gb.foes[0] || gb.foes[0].x == null) return;
-    const caught = new Set(this.save.caught || []);
-    for (const f of gb.foes) {
-      if (f.dead || caught.has(f.id)) continue;
-      const entry = WorldGen.tileCache.get(WorldGen.tileKey(f.tx, f.ty));
-      if (!entry || !entry._spawned || !entry.creatures) continue;
-      if (!CreatureSpawns.canPlaceAt(this, entry, f.x, f.y, f.kind, { id: f.id })) continue;
-      CreatureSpawns.register(entry, CreatureSpawns.createOwned('guild-bounty', gb.id, f.kind, f.x, f.y, f.id, { shiny: false, bounty: gb.id }));
-    }
-  }
+  // No-op shims while app.js still references old bounty hooks (remove in central integration).
+  _guildBountyDefeat() {}
+  _tickGuildBounty() {}
 
-
-  // BANK: today's deal at this counter (Macros.bankOfferKind — borrow or
-  // invest), in three sizes (Macros.BANK_SHARES, a tab each; `share` is the
-  // tab shown). A matured investment held HERE is collected first; the rules
-  // and the ledger are src/macros.js's, the debt's collector _tickBankDebt.
-  _presentBank(sx, sy, o, dress, share = 0, now = Date.now()) {
-    const save = this.save;
-    const inv = save.bankInvest;
-    const pct = Math.round(Macros.BANK_INTEREST * 100);
-    const say = (title, body) => this.showMessageModal({ ...dress, kind: dress.kind, title, body });
-    if (inv && inv.bank === o.id) {
-      const pay = Macros.bankWithInterest(inv.principal);
-      if (now < inv.due) {
-        say('Your savings', `You have ${this.moneyHTML(inv.principal)} on deposit here. It returns ${this.moneyHTML(pay)} in ${shortDuration(inv.due - now)}.`);
-        return;
-      }
-      this.showOfferModal({
-        ...dress, kind: dress.kind, title: 'Your savings have matured:',
-        get: `Collect ${this.moneyHTML(pay)}`,
-        blurb: `Your ${this.moneyHTML(inv.principal)} deposit plus ${pct}% interest.`,
-        canAfford: true, acceptLabel: 'Collect', cancelLabel: 'Later',
-        onAccept: () => {
-          const got = Macros.bankWithdraw(save, o);
-          if (!got) return;
-          persistSave(save);
-          this._finishInventoryChange?.();
-          this.flashLoot(`+${got}`, UI_GOLD, 1, null, this.coinIconEl());
-          this._macroTransaction('bank', `You collected ${this.moneyHTML(got)}: your deposit and its interest.`);
-        },
-      });
+  // BANK: daily vault dividend (Macros.bankCollect) — once per UTC day per bank.
+  _presentBank(sx, sy, o, dress, now = Date.now()) {
+    if (Macros.serviceUsedToday(this.save, o.id, now)) {
+      this.flash(Macros.waitLine('Vault closed', msToNextUtcDay(now)), sx, sy);
       return;
     }
-    const kind = Macros.bankOfferKind(o, now);
-    const wait = shortDuration(msToNextUtcDay(now));
-    if (kind === 'borrow') {
-      const block = Macros.bankBorrowBlock(save, now);
-      if (block === 'loan') {
-        const l = save.bankLoan;
-        say('The bank is lending today', `You already owe ${this.moneyHTML(l.owed)}. A collector comes for it in ${shortDuration(Math.max(0, l.due - now))}; the bank lends no more until it is settled.`);
-        return;
-      }
-      if (block === 'today') { say('The bank is lending today', `The bank lends once a day. Come back in ${wait}.`); return; }
-    } else if (inv) {
-      say('The bank takes deposits today', `You already have ${this.moneyHTML(inv.principal)} on deposit at another bank. Collect it there first.`);
-      return;
-    }
-    const cap = kind === 'borrow' ? Macros.bankBorrowCap(save) : Macros.bankInvestCap(save);
-    const amounts = Macros.bankAmounts(cap);
-    if (!amounts.length) {
-      say('The bank takes deposits today', `Bring coins to invest. The bank returns them with ${pct}% interest after a day.`);
-      return;
-    }
-    const pick = amounts[Math.min(share, amounts.length - 1)];
-    const back = Macros.bankWithInterest(pick.amount);
-    const term = shortDuration(Macros.BANK_TERM_MS);
-    const borrow = kind === 'borrow';
+    const pay = Macros.bankDividend(this.save);
     this.showOfferModal({
       ...dress, kind: dress.kind,
-      title: borrow ? 'The bank is lending today:' : 'The bank takes deposits today:',
-      tabs: amounts.map((a, i) => ({ label: `${a.label} · ${a.amount}`, active: a === pick,
-        onSelect: () => this._presentBank(sx, sy, o, dress, i) })),
-      get: `${borrow ? 'Borrow' : 'Invest'} ${this.moneyHTML(pick.amount)}`,
-      blurb: borrow
-        ? `Owe ${this.moneyHTML(back)} in ${term}. A pirate will come to collect it, and he fights if you refuse to pay. You can borrow up to ${Macros.BANK_BASE} coins plus ${Macros.BANK_PER_MEMORY} for each memory.`
-        : `Collect ${this.moneyHTML(back)} from this bank after ${term}.`,
+      title: 'Daily vault dividend:',
+      get: `Collect ${this.moneyHTML(pay)}`,
+      blurb: `The bank pays ${Macros.BANK_BASE} coins plus ${Macros.BANK_PER_MEMORY} for each memory, once a day.`,
       canAfford: true,
-      acceptLabel: borrow ? 'Borrow' : 'Invest', cancelLabel: 'Later',
+      acceptLabel: 'Collect',
+      cancelLabel: 'Later',
       onAccept: () => {
-        const done = borrow ? Macros.bankBorrow(save, o, pick.amount) : Macros.bankInvest(save, o, pick.amount);
-        if (!done) return;
-        persistSave(save);
+        const r = Macros.bankCollect(this.save, o);
+        if (!r.ok) { this.flash(Macros.waitLine('Vault closed', r.wait), sx, sy); return; }
+        persistSave(this.save);
         this._finishInventoryChange?.();
-        if (borrow) this.flashLoot(`+${pick.amount}`, UI_GOLD, 1, null, this.coinIconEl());
-        this._macroTransaction('bank', borrow
-          ? `You borrowed ${this.moneyHTML(pick.amount)}. In ${term} a collector will ask for ${this.moneyHTML(back)}.`
-          : `You deposited ${this.moneyHTML(pick.amount)}. Return here after ${term} to collect ${this.moneyHTML(back)}.`);
+        this.flashLoot(`+${r.amount}`, UI_GOLD, 1, null, this.coinIconEl?.());
+        this._macroTransaction('bank', `You collected a ${this.moneyHTML(r.amount)} vault dividend.`);
       },
     });
   }
-
-  // THE DEBT COLLECTOR, asked each frame: once a bank loan falls due
-  // (Macros.bankLoanDue), the first moment the player is about on the
-  // surface with no dialog open, a pirate (Macros.BANK_COLLECTOR_KIND) steps
-  // up BANK_COLLECTOR_DIST_CELLS away (never inside Home's ward, which would
-  // rout him) and asks for the debt. He stands pacified while he asks
-  // (`_pirateParleyPending`; pirates.js leaves a collector's flags alone).
-  // Pay: the loan closes and he leaves. Refuse: the loan closes and he
-  // fights. A reload before the answer brings a new collector.
-  _tickBankDebt(now = Date.now()) {
-    const pend = this._bankCollector;
-    if (pend) {
-      // Another dialog can replace the offer without its callback: ask again
-      // once the screen is clear.
-      if (pend.modal && !pend.modal.isConnected && !this._dialogOpen?.()) this._presentBankCollector(pend.c);
-      return;
-    }
-    const loan = Macros.bankLoanDue(this.save, now);
-    if (!loan || (this.depth || 0) !== 0 || this._dialogOpen?.() || this._passingOut || this.save.exhausted) return;
-    if (now < (this._bankCollectorRetryAt || 0)) return;
-    this._bankCollectorRetryAt = now + 3000;
-    const homePos = this.homeWorldPos();
-    const dest = this.findWalkableDestination(Macros.BANK_COLLECTOR_DIST_CELLS, {
-      seed: 'bankdebt:' + loan.due, cls: 'enemy', kind: Macros.BANK_COLLECTOR_KIND,
-      accept: (x, y) => !homePos || Math.hypot(x - homePos.x, y - homePos.y) > HOME_R * this.cellM,
-    });
-    if (!dest) return;
-    const { entry, tx, ty } = dest;
-    const id = `debtor_${tx}_${ty}_${dest.ix}_${dest.iy}`;
-    const c = CreatureSpawns.createOwned('debt-collector', 'bankdebt:' + loan.due, Macros.BANK_COLLECTOR_KIND, dest.x, dest.y, id,
-      { shiny: false, debtCollector: true, _pirateParleyPending: true });
-    entry.creatures = entry.creatures || [];
-    CreatureSpawns.register(entry, c);
-    this._presentBankCollector(c);
-  }
-  _presentBankCollector(c) {
-    const loan = this.save.bankLoan;
-    if (!loan) { this._bankCollector = null; c._pirateParleyPending = false; return; }
-    const pend = this._bankCollector = { c, modal: null };
-    let settled = false;
-    const settle = (pay) => {
-      if (settled || this._bankCollector !== pend) return;
-      settled = true;
-      this._bankCollector = null;
-      const paid = pay && Macros.bankLoanSettle(this.save, true);
-      if (!paid) Macros.bankLoanSettle(this.save, false);
-      persistSave(this.save);
-      if (paid) {
-        // His business is done: he leaves the street.
-        const entry = WorldGen.tileCache.get(WorldGen.tileKey(Math.floor(c.x / this.tileEdgeM), Math.floor(c.y / this.tileEdgeM)));
-        const i = entry?.creatures?.indexOf(c) ?? -1;
-        if (i >= 0) entry.creatures.splice(i, 1);
-        this._finishInventoryChange?.();
-        this.flashAtPlayer('The pirate pockets the coins and leaves.');
-      } else {
-        c._pirateParleyPending = false;
-        this.flashAtPlayer('The pirate draws his cutlass!');
-      }
-    };
-    const short = (this.save.money ?? 0) < loan.owed;
-    this.showOfferModal({
-      kind: 'trade', title: 'A debt collector',
-      get: `Repay ${this.moneyHTML(loan.owed)}`,
-      blurb: `“Arr! The bank sent me. You borrowed ${loan.principal} coins, and with interest you owe ${loan.owed}. Pay up, or we settle it with steel.”`
-        + (short ? ' You do not have enough coins.' : ''),
-      canAfford: !short,
-      acceptLabel: `Pay ${loan.owed} coins`, cancelLabel: 'Refuse',
-      onAccept: () => settle(true),
-      onCancel: () => settle(false),
-    });
-    pend.modal = document.getElementById('offer-modal');
-  }
+  // No-op shim while app.js still calls _tickBankDebt() on update (remove in central integration).
+  _tickBankDebt() {}
 
   // CURIO HALL: the ONE shared collection (Macros.CURIO_COLLECTION — things
   // that keep). Hold a listed thing the collection lacks and tap to give ONE;
@@ -444,116 +200,22 @@ class SceneVenues {
     });
   }
 
-  // One shared lending shelf. Keep credit and actions in view while the
-  // catalog scrolls; transactions update in place so preparing several
-  // spells never sends the player through a chain of confirmation dialogs.
+  // BOOK CLUB (SCHOLAR): standard stall shop selling tomes unlocked by reading Books.
   _presentScholar(sx, sy, o, dress) {
-    const { wrap, box, mount, mkBtn } = this.makeModalShell('scholar-modal', {
-      kind: dress.kind, kindLabel: 'Book Club', art: dress.art, scroll: true, closeLabel: 'Done',
+    const stock = Macros.scholarStock(this.save);
+    if (!stock.length) {
+      const read = Macros.booksRead(this.save);
+      const need = Math.max(1, Macros.SCHOLAR_BOOKS_PER_PRIZE - read);
+      this.showMessageModal({
+        ...dress, kind: dress.kind, title: 'Book Club',
+        body: `Read ${need} more ${need === 1 ? 'Book' : 'Books'} to unlock the first tome (${read} / ${Macros.SCHOLAR_BOOKS_PER_PRIZE}).`,
+      });
+      return;
+    }
+    this._presentStallOffer(sx, sy, {
+      ...dress, items: stock, title: 'Unlocked tomes for sale:',
+      restock: () => Macros.scholarStock(this.save),
     });
-    const el = (tag, css, text, parent = box, id) => {
-      const n = document.createElement(tag);
-      if (id) n.id = id;
-      if (css) n.style.cssText = css;
-      if (text != null) n.textContent = text;
-      if (parent) parent.appendChild(n);
-      return n;
-    };
-    const credit = el('div', 'color:#ffe066;font-weight:700;margin-bottom:5px', null, box, 'scholar-credit');
-    const help = el('details');
-    el('summary', 'font-size:11px;cursor:pointer;padding:3px 0 6px', 'How lending works', help);
-    el('div', 'font-size:11px;line-height:1.4;opacity:.85;margin-bottom:7px',
-      'Each collected Book gives 1 credit. Return tomes here or at another Book Club to free credit. Returns keep spell cooldowns.', help);
-    const tabs = el('div', 'display:flex;gap:6px;margin-bottom:6px');
-    const list = el('div', 'text-align:left;', null, box, 'scholar-shelf');
-    list.setAttribute('aria-label', 'Tomes available to borrow');
-    const receipt = el('div', 'font-size:11px;min-height:15px;margin:6px 0;', null, box, 'scholar-receipt');
-    receipt.setAttribute('role', 'status');
-    let onLoanOnly = false;
-    const allTab = mkBtn('All tomes', { variant: 'ghost', css: 'flex:1;padding:7px;' });
-    const loansTab = mkBtn('On loan', { variant: 'ghost', css: 'flex:1;padding:7px;' });
-    tabs.append(allTab, loansTab);
-    const render = () => {
-      const credits = Macros.scholarCredits(this.save);
-      credit.textContent = `${credits.available} / ${credits.total} credits free · ${credits.used} on loan`;
-      allTab.setAttribute('aria-pressed', String(!onLoanOnly));
-      loansTab.setAttribute('aria-pressed', String(onLoanOnly));
-      allTab.style.borderColor = !onLoanOnly ? '#ffe066' : '#555';
-      loansTab.style.borderColor = onLoanOnly ? '#ffe066' : '#555';
-      list.replaceChildren();
-      const catalog = Macros.scholarCatalog(this.save);
-      const rows = onLoanOnly ? catalog.filter(row => row.borrowed > 0) : catalog;
-      if (!rows.length) el('p', null, onLoanOnly ? 'No tomes on loan. Browse the shelf to prepare your spells.' : 'The shelf is empty.', list);
-      for (const row of rows) {
-        const card = el('div', 'display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:3px 8px;padding:8px 1px;border-top:1px solid #ffffff28;', null, list);
-        card.dataset.tome = row.id;
-        const description = el('details', 'grid-column:1', null, card);
-        const name = el('summary', 'display:flex;align-items:center;gap:7px;font-weight:700;cursor:pointer;', null, description);
-        name.innerHTML = this.iconSpanHTML(row.id);
-        el('span', null, itemName(row.id), name);
-        name.setAttribute('aria-label', `${itemName(row.id)} — spell details`);
-        el('div', 'font-size:11px;line-height:1.4;margin-bottom:6px;color:#9fe6ff;', this._scholarSpellDetail(row.id), description);
-        const ownWait = Math.max(0, (this.save.tomeMagicCd?.[row.id] || 0) - Date.now());
-        el('div', 'grid-column:1;font-size:11px;line-height:1.4;opacity:.9',
-          `${row.borrowed} on loan` + (row.owned ? ` · ${row.owned} owned` : '')
-            + (ownWait ? ` · Resting ${shortDuration(ownWait)}` : '')
-            + (row.borrowed || row.owned ? ' · Copies share a cooldown.' : ''), card);
-        const reason = !row.unlocked ? `Unlocks at ${row.booksAt} Books · ${row.booksAt - Macros.booksRead(this.save)} more to collect`
-          : row.why === 'credit' ? `Need ${Math.max(0, row.cost - credits.available)} more free credits`
-          : row.why === 'full' ? 'Your bag cannot hold another copy.' : '';
-        if (reason) el('div', 'grid-column:1;font-size:11px;margin-bottom:3px;opacity:.8', reason, card);
-        const actions = el('div', 'grid-column:2;grid-row:1 / span 3;display:flex;flex-direction:column;justify-content:center;gap:5px;', null, card);
-        const transact = (action) => (e) => {
-          e.stopPropagation();
-          if (!wrap.isConnected) return;
-          const r = this._scholarTransaction(action, row.id);
-          receipt.textContent = r.ok
-            ? `${action === 'borrow' ? 'Borrowed' : 'Returned'} ${itemName(row.id)} · ${r.cost} credits ${action === 'borrow' ? 'reserved' : 'freed'}`
-            : 'The loan could not change. Check the updated shelf.';
-          render();
-          list.querySelector(`[data-tome="${row.id}"] button:not(:disabled)`)?.focus({ preventScroll: true });
-        };
-        const borrow = mkBtn(`Borrow · ${row.cost}`, { disabled: !row.canBorrow, css: 'flex:1;padding:8px 5px;' });
-        borrow.setAttribute('aria-label', `Borrow ${itemName(row.id)} for ${row.cost} credits`);
-        borrow.addEventListener('click', transact('borrow'));
-        actions.appendChild(borrow);
-        if (row.borrowed > 0) {
-          const back = mkBtn('Return one', { variant: 'ghost', css: 'flex:1;padding:8px 5px;' });
-          back.setAttribute('aria-label', `Return ${itemName(row.id)} and free ${row.cost} credits`);
-          back.addEventListener('click', transact('return'));
-          actions.appendChild(back);
-        }
-      }
-    };
-    allTab.addEventListener('click', (e) => { e.stopPropagation(); onLoanOnly = false; render(); });
-    loansTab.addEventListener('click', (e) => { e.stopPropagation(); onLoanOnly = true; render(); });
-    render();
-    // The shared modal scrolls the full catalog with each tome and its actions together.
-    mount();
-  }
-
-  _scholarSpellDetail(id) {
-    const spec = CONSUMABLE_SPEC[id];
-    const source = CONSUMABLE_SPEC[spec.tome?.of] || spec;
-    const mul = spec.tome?.mul ?? 1;
-    const effect = source.energy ? `Restores ${Math.floor(source.energy * mul)} HP.`
-      : source.damage ? `Deals ${Math.floor(source.damage * mul)} damage to foes in sight.`
-      : source.get;
-    const duration = source.durationMs ? ` Lasts ${shortDuration(source.durationMs * (source === spec ? 1 : mul))}.` : '';
-    const rest = spec.cooldownMs * (Wizard.isClass(this.save, 'enchanter') ? 0.5 : 1);
-    return `${effect}${duration} Reusable; rests ${shortDuration(rest)} after casting.`;
-  }
-
-  _scholarTransaction(action, id) {
-    const selected = getSelectedSlot(this.save)?.id;
-    const result = action === 'borrow' ? Macros.scholarBorrow(this.save, id)
-      : action === 'return' ? Macros.scholarReturn(this.save, id) : { ok: false, why: 'action' };
-    if (!result.ok) return result;
-    // Returning an earlier stack must not silently select a different spell.
-    if (selected) this.save.selSlot = this.save.inv.findIndex(stack => stack.id === selected);
-    this._clampSelSlot();
-    this._finishInventoryChange();
-    return result;
   }
 
   // TRAINING HALL: one DISCIPLINE per hall (Macros.trainingKindFor — melee,
@@ -650,9 +312,7 @@ class SceneVenues {
         kind: 'shop', kindIcon, kindLabel: this._homeKindLabel(), tabs, art: 'home_sell',
         title: 'Sell from your stash',
         get: targetId ? 'Sold out' : 'Nothing picked to sell',
-        blurb: sel && Macros.scholarLoaned(this.save, sel.id) > 0
-          ? 'Return borrowed tomes at a Book Club. They cannot be sold.'
-          : 'Pick a stack in your bag, then tap Home to sell it.',
+        blurb: 'Pick a stack in your bag, then tap Home to sell it.',
         cost: '', canAfford: false, cancelLabel: 'Leave', acceptLabel: 'Sell',
         repeat: () => this.presentHomeSell(sx, sy, targetId),
         onAccept: () => {},
@@ -695,14 +355,17 @@ class SceneVenues {
     });
   }
 
-  // Home's tab row: Sell, and Upgrade while the second storey is still to
-  // build (HomeArea.storeys). One page needs no row, so it is empty after.
+  // Home's tab row: Sell, Upgrade (until 2nd storey), and Elevator (once parts
+  // are found or any dungeon floor is unlocked).
   _homeTabs(sx, sy, active) {
-    if (HomeArea.storeys(this.save) >= 2) return [];
-    return [
-      { label: 'Sell', active: active === 'sell', onSelect: () => this.presentHomeSell(sx, sy) },
-      { label: 'Upgrade', active: active === 'upgrade', onSelect: () => this.presentHomeUpgrade(sx, sy) },
-    ];
+    const canUpgrade = HomeArea.storeys(this.save) < 2;
+    const hasElevator = typeof Elevators !== 'undefined'
+      && (Elevators.unlockedFloors(this.save).length > 0 || Elevators.hasParts?.(this.save));
+    if (!canUpgrade && !hasElevator) return [];
+    const tabs = [{ label: 'Sell', active: active === 'sell', onSelect: () => this.presentHomeSell(sx, sy) }];
+    if (canUpgrade) tabs.push({ label: 'Upgrade', active: active === 'upgrade', onSelect: () => this.presentHomeUpgrade(sx, sy) });
+    if (hasElevator) tabs.push({ label: 'Elevator', active: active === 'elevator', onSelect: () => this.openElevator() });
+    return tabs;
   }
 
   // UPGRADE page: the one-time second storey (upgradeHome).
@@ -737,240 +400,54 @@ class SceneVenues {
     return true;
   }
 
-  // ─── FORT SLOTS ───────────────────────────────────────────────────────────
-  // A fort's quartermaster runs a three-reel slot machine. The maths — the
-  // day's three prizes, the jackpot and its pair payout, the fair stake, a
-  // spin — is ShopsMath's (slotPrizes / slotMachine / slotSpin); this is the
-  // machine. The prizes are not listed on its face: the reels are the show.
-  // Prizes come from what a find can be (seeds, produce, consumables,
-  // minerals) at their catalog worth (PRICES), which is what the stake is
-  // priced on. A natural triple pays double of anything that stacks — every
-  // prize today; a relic, which is one of a kind, would not.
-  fortSlotMachine(house) {
-    const kinds = new Set(FORT_SLOT_KINDS);
-    // The same gates every loot roll keeps (rarity.js pickItemInClass): no
-    // progression ware, nothing find-only (the serpent idols), nothing
-    // cave-only, no shiny, and no dropWeight-0 item (the hive's syrup).
-    const cands = ITEMS.filter((it) => kinds.has(it.kind) && (PRICES[it.id] ?? 0) > 0
-      && !FORT_SLOT_EXCLUDE.has(it.id) && !it.progressionOnly && !it.findOnly && !it.caveOnly && !it.shiny
-      && it.dropWeight !== 0).map((it) => it.id);
-    const ids = ShopsMath.slotPrizes(`slots:${house.id}:${utcDayKey()}`, cands);
-    return ShopsMath.slotMachine(ids, (id) => PRICES[id] ?? 0,
-      (id) => ITEM_BY_ID[id]?.kind !== 'relic');
-  }
-
-  // One reel symbol as HTML: a prize's own icon, or the star.
-  _slotSymbolHTML(sym, px) {
-    if (!sym.star) return this.iconSpanHTML(sym.id, px);
-    const sh = ICON_SHEETS.pickup;
-    const k = px / 16;
-    const col = FORT_SLOT_STAR_FRAME % sh.cols, row = Math.floor(FORT_SLOT_STAR_FRAME / sh.cols);
-    return `<span style="display:inline-block;vertical-align:middle;width:${px}px;height:${px}px;`
-      + `image-rendering:pixelated;background-image:url('${sh.url}');`
-      + `background-size:${sh.srcW * k}px ${sh.srcH * k}px;background-position:-${col * px}px -${row * px}px"></span>`;
-  }
-
-  // Three stars: a memory for each of the first SLOT_STAR_BADGES
-  // times — keyed slots:stars:1..N in the discovery ledger, so the count IS the
-  // ledger and nothing new reaches the save — then SLOT_STAR_JACKPOT_COINS.
-  // Returns the line the machine prints.
-  _payStarJackpot(mul = 1) {
-    const found = this.save.discovered || {};
-    let n = 0;
-    while (n < ShopsMath.SLOT_STAR_BADGES && found[`slots:stars:${n + 1}`]) n++;
-    if (n < ShopsMath.SLOT_STAR_BADGES) {
-      this._bankDiscovery(`slots:stars:${n + 1}`, 'three stars on a fort slot machine');
-      return 'THREE STARS! A memory returns';
-    }
-    const coins = ShopsMath.SLOT_STAR_JACKPOT_COINS * mul;   // deluxe doubles the coin
-    addMoney(this.save, coins);
-    this.updateHUD();
-    return `THREE STARS! +${coins} coin`;
-  }
-
-  presentFortSlots(sx, sy, house) {
-    const m = this.fortSlotMachine(house);
-    if (!m.prizes.length) { this.flash('The machine is broken.', sx, sy); return; }
-    const { wrap, box, mount, mkBtn } = this.makeModalShell('slots-modal',
-      { kind: 'slots' });
-    const GOLD = '#ffd24a';
-    const TITLE = "The quartermaster's slot machine — three of a kind wins, and a star completes a pair:";
-    const title = document.createElement('div');
-    title.style.cssText = 'opacity:.75;font-size:11px;margin-bottom:8px';
-    title.textContent = TITLE;
-    box.appendChild(title);
-    // DELUXE (ShopsMath.slotDeluxeNext): two stars beside the jackpot light
-    // the machine up for the next SLOT_DELUXE_SPINS spins, every prize that
-    // doubles paid twice over. The count lives in the save (save.slotDeluxe)
-    // so walking away doesn't end it, and one count serves every fort.
-    const deluxeLeft = () => Math.max(0, this.save.slotDeluxe | 0);
-    const plainBox = box.style.cssText;
-    const reelStyle = (el, on) => {
-      el.style.border = `2px solid ${on ? GOLD : '#666'}`;
-      el.style.background = on ? 'radial-gradient(circle,#3a2c08,#0d0b09)' : '#0d0b09';
-      el.style.boxShadow = on ? `0 0 10px ${GOLD}88, inset 0 0 10px #000` : 'inset 0 0 10px #000';
-    };
-    // The reels.
-    const reelRow = document.createElement('div');
-    reelRow.style.cssText = 'display:flex;gap:8px;justify-content:center;margin-bottom:8px;';
-    const reels = [];
-    for (let r = 0; r < ShopsMath.SLOT_REELS; r++) {
-      const el = document.createElement('div');
-      el.style.cssText = 'width:58px;height:58px;display:flex;align-items:center;justify-content:center;'
-        + 'border-radius:8px;';
-      reelStyle(el, false);
-      el.innerHTML = this._slotSymbolHTML(m.symbols[r % m.symbols.length], 34);
-      reelRow.appendChild(el);
-      reels.push(el);
-    }
-    box.appendChild(reelRow);
-    const result = document.createElement('div');
-    result.style.cssText = 'min-height:18px;font-weight:700;margin-bottom:8px;';
-    box.appendChild(result);
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:6px;justify-content:center;';
-    const later = mkBtn('Later', false, false);
-    const spin = mkBtn(`Spin ${this.moneyHTML(m.cost, 12)}`, true, false);
-    row.appendChild(later);
-    row.appendChild(spin);
-    box.appendChild(row);
-    // The fancy face: a gold rim and glow on the cabinet and the reels, and the
-    // title turned into the countdown. The cabinet is redrawn after every
-    // settle; the reels only at rest (on open) and when a spin starts, so a
-    // win's lit reels stay lit until the next pull.
-    const paintDeluxe = (withReels) => {
-      const n = deluxeLeft();
-      if (n > 0) {
-        box.style.cssText = plainBox + `;border:2px solid ${GOLD};`
-          + `box-shadow:0 0 24px ${GOLD}aa, inset 0 0 18px ${GOLD}33;`
-          + 'background:linear-gradient(160deg,#3a2a0a,#1a1408 55%,#2e2208);';
-        title.style.opacity = '1';
-        title.style.color = GOLD;
-        title.style.fontWeight = '700';
-        title.textContent = `✨ DELUXE ✨ ${n} spin${n === 1 ? '' : 's'} left — prizes doubled`;
-      } else {
-        box.style.cssText = plainBox;
-        title.style.opacity = '.75';
-        title.style.color = '';
-        title.style.fontWeight = '';
-        title.textContent = TITLE;
-      }
-      if (withReels) reels.forEach((el) => reelStyle(el, n > 0));
-    };
-    let spinning = false;
-    const timers = [];
-    const setSpinEnabled = () => {
-      const ok = !spinning && (this.save.money ?? 0) >= m.cost;
-      spin._setEnabled(ok);   // mkBtn's one enabled/disabled look
-      later._setEnabled(!spinning);
-    };
-    later.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (spinning) return;
-      timers.forEach(clearTimeout);
-      wrap.remove();
-    });
-    spin.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (spinning) return;
-      if ((this.save.money ?? 0) < m.cost) { result.textContent = `Need ${m.cost} coin.`; return; }
-      addMoney(this.save, -m.cost);
-      this.updateHUD();
-      persistSave(this.save);
-      spinning = true;
-      setSpinEnabled();
-      result.textContent = '';
-      // The spin's deluxe state is fixed when it is paid for, and the count
-      // moves on at once (persisted), so closing mid-spin can't dodge it.
-      const wasDeluxe = deluxeLeft() > 0;
-      const out = ShopsMath.slotSpin(m, Math.random, wasDeluxe);
-      this.save.slotDeluxe = ShopsMath.slotDeluxeNext(deluxeLeft(), out);
-      persistSave(this.save);
-      reels.forEach((el) => reelStyle(el, wasDeluxe));
-      // Each reel flickers through random prizes, then stops in turn.
-      reels.forEach((el, r) => {
-        const tick = setInterval(() => {
-          const p = m.symbols[Math.floor(Math.random() * m.symbols.length)];
-          el.innerHTML = this._slotSymbolHTML(p, 34);
-        }, FORT_SLOT_TICK_MS);
-        timers.push(setTimeout(() => {
-          clearInterval(tick);
-          el.innerHTML = this._slotSymbolHTML(m.symbols[out.reels[r]], 34);
-          if (r === reels.length - 1) settle();
-        }, FORT_SLOT_FIRST_STOP_MS + r * FORT_SLOT_STOP_GAP_MS));
-        timers.push(tick);
-      });
-      const settle = () => {
-        spinning = false;
-        // Light the reels that paid: every reel on a prize win (the star that
-        // completed it included), the jackpots of a jackpot pair, the stars.
-        const light = (color, which) => reels.forEach((el, r) => {
-          if (!which(m.symbols[out.reels[r]])) return;
-          el.style.borderColor = color; el.style.boxShadow = `0 0 12px ${color}`;
-        });
-        if (out.deluxe) {
-          light(GOLD, (sym) => sym.star || sym.jackpot);
-          result.style.color = GOLD;
-          // The machine's other memory (beside SLOT_STAR_BADGES of three
-          // stars): the FIRST deluxe ever, one ledger key, so it pays once.
-          const firstDeluxe = this._bankDiscovery('slots:deluxe', 'the first deluxe on a fort slot machine');
-          result.textContent = (wasDeluxe
-            ? `DELUXE again! Back to ${ShopsMath.SLOT_DELUXE_SPINS} spins`
-            : `DELUXE! ${ShopsMath.SLOT_DELUXE_SPINS} spins, prizes doubled`)
-            + (firstDeluxe ? ' — and a memory returns' : '');
-          if (firstDeluxe) persistSave(this.save);
-          this.flashJackpot(1, '✨ DELUXE ✨');
-        } else if (out.starJackpot) {
-          light(GOLD, () => true);
-          result.style.color = GOLD;
-          result.textContent = this._payStarJackpot(out.doubled ? ShopsMath.SLOT_DELUXE_MUL : 1);
-          this.flashJackpot(1, '✨ THREE STARS ✨');
-          persistSave(this.save);
-        } else if (out.won >= 0) {
-          const p = m.symbols[out.won];
-          const name = itemName(p.id);
-          const rim = p.jackpot ? GOLD : UI_GREEN;
-          light(rim, () => true);
-          // As many as fit go in the bag; the rest is paid in coin at the
-          // worth the stake was priced on.
-          const qty = out.qty || 1;
-          const fit = Math.min(qty, Math.max(0, this.invRoomFor(p.id)));
-          if (fit > 0) this.addToInv(p.id, fit, false, { notWild: true, deferRefresh: true });
-          const paid = (qty - fit) * p.value;
-          if (paid > 0) { addMoney(this.save, paid); this.updateHUD(); }
-          const what = qty > 1 ? `${qty}× ${name}` : name;
-          result.style.color = rim;
-          result.textContent = (p.jackpot ? `JACKPOT! ${what}` : `You win: ${what}`)
-            + (out.natural && out.doubled ? ' (natural + deluxe)'
-              : out.natural && qty > 1 ? ' (natural — double)'
-              : out.doubled ? ' (deluxe — double)' : '')
-            + (paid > 0 ? ` — bag full, ${paid} coin for the rest` : '');
-          const tag = qty > 1 ? ` ×${qty}` : '';
-          const line = p.jackpot ? `🎰 JACKPOT${tag}` : `🎰 You win${tag}`;   // ≤ 13 chars
-          this.flashLoot(line, rim, p.jackpot ? 1.5 : 1.2, p.id);
-          if (p.jackpot) this.flashJackpot(1, '✨ JACKPOT ✨');
-          this._finishInventoryChange();
-        } else if (out.coins > 0) {
-          // Two jackpots (not three, no star to finish them), or two stars.
-          addMoney(this.save, out.coins);
-          this.updateHUD();
-          persistSave(this.save);
-          const twoStars = out.reels.filter((i) => m.symbols[i].star).length === 2;
-          light(GOLD, twoStars ? (sym) => sym.star : (sym) => sym.jackpot);
-          result.style.color = GOLD;
-          result.textContent = (twoStars ? `Two stars! +${out.coins} coin` : `So close! +${out.coins} coin`)
-            + (wasDeluxe ? ' (deluxe ×2)' : '');
+  // ─── FORT QUARTERMASTER MYSTERY CRATE ────────────────────────────────────
+  // Single-tap mystery crate using standard loot rolling (pickReward).
+  presentFortCrate(sx, sy, _house) {
+    const cost = ShopsMath.FORT_CRATE_COST;
+    this.showOfferModal({
+      kind: 'slots',
+      kindLabel: 'Quartermaster',
+      title: "Quartermaster's Mystery Crate",
+      get: '1× Mystery Supply Crate',
+      blurb: 'Pay coins to crack open a sealed fort crate for supplies, gear, or treasure.',
+      cost: this.moneyHTML(cost),
+      canAfford: (this.save.money ?? 0) >= cost,
+      acceptLabel: 'Open Crate',
+      cancelLabel: 'Later',
+      onAccept: () => {
+        if ((this.save.money ?? 0) < cost) { this.flash(`Need ${cost} coins.`, sx, sy); return; }
+        addMoney(this.save, -cost);
+        const reward = pickReward('chest:commerce', this.save, Math.random, { tier: 2 })
+          || { kind: 'gold', amount: cost };
+        let label = '', iconHTML = '', id = null;
+        if (reward.kind === 'gold') {
+          addMoney(this.save, reward.amount);
+          label = `${reward.amount} coins`;
+          iconHTML = this.moneyHTML(reward.amount, 24);
+        } else if (reward.kind === 'item') {
+          id = reward.id;
+          const qty = reward.qty || 1;
+          const fit = Math.min(qty, Math.max(0, this.invRoomFor(id)));
+          if (fit > 0) this.addToInv(id, fit, false, { notWild: true, deferRefresh: true });
+          const overflow = qty - fit;
+          if (overflow > 0) addMoney(this.save, overflow * Math.max(1, itemValue(id)));
+          label = `${qty}× ${itemName(id)}`;
+          iconHTML = this.iconSpanHTML(id, 48);
         } else {
-          result.style.color = UI_DANGER_INK;
-          result.textContent = 'No match.';
+          Rewards.apply(this.save, reward, this, { notWild: true, deferRefresh: true });
+          this.markRelicsDirty?.();
+          label = gearName(reward.kind, reward.slot, reward.tier);
+          iconHTML = this.gearIconHTML(reward.kind, reward.slot, reward.tier, 48);
         }
-        paintDeluxe(false);
-        setSpinEnabled();
-      };
+        this._finishInventoryChange?.();
+        this.updateHUD?.();
+        if (this.showChestRewardModal) {
+          this.showChestRewardModal({ kind: 'slots', header: 'Mystery Crate!', iconHTML, name: label, color: UI_GOLD });
+        } else {
+          this.flashLoot(`Crate: ${label}`, UI_GOLD, 1.2, id);
+        }
+      },
     });
-    paintDeluxe(true);
-    setSpinEnabled();
-    mount();
   }
 
   // WHERE HOME IS, in absolute world metres — the synthetic starter trailer's
@@ -1036,11 +513,13 @@ class SceneVenues {
   // diagonal corners. Offset absolute cells so ownership works across seams.
   isRestingAtHome(pWX, pWY) {
     if ((this.depth || 0) !== 0 || !this.save.starterShopId) return false;
+    const st = this.save.starterTrailer;
+    const openCabin = !!(st && !st.adopted && st.id === this.save.starterShopId);
     const cell = worldMetersToAbsCell(this, pWX, pWY);
     return [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dy]) => {
       const c = absCellOffset(this, cell.cellIX, cell.cellIY, dx, dy);
       const p = absCellCenterMeters(this, c.cellIX, c.cellIY);
-      return PlacedFloor.homeCell(this, p.x, p.y);
+      return PlacedFloor.homeCell(this, p.x, p.y) || (openCabin && sameAbsCell(this, p.x, p.y, st.x, st.y));
     });
   }
   // The broader surface ring remains shared by light, ward and story delivery.
@@ -1122,21 +601,12 @@ class SceneVenues {
     }
   }
 
-  // A new 2×2 house may occupy only loaded, open ground. Existing buildings
-  // are never overwritten, including those beyond the adoption radius.
+  // An open-ground 1-cell cabin may occupy any loaded open ground cell.
   _homeSiteClear(x, y) {
-    const at = worldMetersToAbsCell(this, x, y);
-    const { minCell, maxCell } = HomeArea.HOUSE;
-    for (let dy = minCell; dy <= maxCell; dy++) for (let dx = minCell; dx <= maxCell; dx++) {
-      const c = absCellOffset(this, at.cellIX, at.cellIY, dx, dy);
-      const t = absCellToTile(this, c.cellIX, c.cellIY);
-      const e = WorldGen.tileCache.get(WorldGen.tileKey(t.tx, t.ty));
-      const index = t.iy * t.n + t.ix, terrain = e?.grid?.[index];
-      const st = this.save.starterTrailer;
-      const movingOwn = st && !st.adopted && e?.ownerKeys?.[e.owners?.[index]] === st.id;
-      if (terrain == null || (BUILDING_TYPES.has(terrain) ? !movingOwn : !SceneVenues._isOpenHomeTerrain(terrain))) return false;
-    }
-    return true;
+    const c = worldMetersToTileCell(this, x, y);
+    const e = WorldGen.tileCache.get(WorldGen.tileKey(c.tx, c.ty));
+    const terrain = e?.grid?.[c.iy * c.n + c.ix];
+    return SceneVenues._isOpenHomeTerrain(terrain);
   }
 
   // Shared nonmutating site search for placement and move confirmation.
@@ -1154,204 +624,95 @@ class SceneVenues {
     return null;
   }
 
-  // Mapped houses already own their cells. A provisioned house needs a
-  // footprint at its saved seat when the player moves in.
+  // Seat Home's firepit immediately on the first open adjacent cell.
+  _placeHomeFirepit(homeX, homeY, heading = this.save.homePlacementHeading || 0) {
+    const at = worldMetersToAbsCell(this, homeX, homeY);
+    const me = this.playerM && this.startWorldM ? worldMetersToAbsCell(this,
+      this.startWorldM.x + this.playerM.x, this.startWorldM.y + this.playerM.y) : null;
+    for (const o of HomeArea.firepitOffsets(heading)) {
+      const cell = absCellOffset(this, at.cellIX, at.cellIY, o.dx, o.dy);
+      if (me && cell.cellIX === me.cellIX && cell.cellIY === me.cellIY) continue;
+      const m = absCellCenterMeters(this, cell.cellIX, cell.cellIY);
+      if (typeof Starter !== 'undefined' && Starter.onStarterPlot?.(this, m.x, m.y)) continue;
+      if (this._firepitGroundOK(m.x, m.y)) {
+        SceneVenues._moveHomeFire(this, this.save.homeFirepit, m);
+        this.save.homeFirepit = m;
+        return m;
+      }
+    }
+    return null;
+  }
+
+  // Mapped houses keep their footprint; open-ground cabins sit on 1 cell.
   _moveIntoHouse(house) {
     if (!Houses.moveIn(this.save, house)) return false;
     const { id, x, y, tier, address } = house;
     const { tx, ty } = worldMetersToTile(this, x, y);
     const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
     const adopted = !!entry?.buildingShapes?.some(shape => shape.key === id);
-    const site = { id, x, y, tier, address, adopted };
-    if (!adopted) {
-      site.door = this._homeDoorSideToStreet(x, y) || HomeArea.doorSide();
-      if (!this._homeSiteClear(x, y)) site.singleCell = true;
-    }
-    this.save.starterTrailer = site;
-    if (!adopted) this._stampHomeFootprint(site);
+    this.save.starterTrailer = { id, x, y, tier, address, adopted, door: HomeArea.doorSide() };
     this._starterTrailerObj = null;
+    this._placeHomeFirepit(x, y);
     this.ensureStarterTrailerObject();
     this.ensureHomeElevatorObject();
     Furniture.recompute(this);
     return true;
   }
 
-  // Move an established Home to a nearby building or a clear 2×2 site.
+  // Move an established Home to a nearby building or a clear 1-cell cabin site.
   _placeHome(x, y, heading = 0) {
     const existing = this._nearbyHomeBuilding(x, y);
     if (Houses.hasResident(this.save, existing)) return false;
     const wagon = existing ? null : this._newHomeSite(x, y, heading);
     if (!existing && !wagon) return false;
     this.save.homeFirepit = null;
-    this.save.homeFirepitPending = true;
     this.save.homePlacementHeading = heading;
     this._homePosMemo = null;
     if (existing) {
-      const { id, x, y, tier, address } = existing;
+      const { id, x: hx, y: hy, tier, address } = existing;
       this.save.starterShopId = id;
-      this.save.starterTrailer = { id, x, y, tier, address, adopted: true };
+      this.save.starterTrailer = { id, x: hx, y: hy, tier, address, adopted: true };
       this._starterTrailerObj = null;
+      this._placeHomeFirepit(hx, hy, heading);
       this.ensureStarterTrailerObject();
-    } else this._makeStarterTrailer(wagon.x, wagon.y);
+    } else {
+      this._makeStarterTrailer(wagon.x, wagon.y);
+      this._placeHomeFirepit(wagon.x, wagon.y, heading);
+      this.clearHomeFooting();
+    }
     this.ensureHomeElevatorObject();
     Furniture.recompute(this);
     return true;
   }
 
-  // A real compass reading unlocks placement once per save. Heading changes
-  // never move the saved layout after its initial placement.
-  _onFirstCompass() {
-    if (this.save.homeCompassDetected) return;
-    this.save.homeCompassDetected = true;
-    this.save.homeFirepitPending = true;
-    this._placePendingHomeFirepit();
-    persistSave(this.save);
-  }
+  // No-op shim for scene_geo.js (firepit is placed immediately, no compass delay).
+  _onFirstCompass() {}
 
-  _placePendingHomeFirepit() {
-    const save = this.save, trailer = this.homeWorldPos();
-    if (!save.homeFirepitPending || (this.depth || 0) !== 0
-        || !trailer || save.starterShopId !== trailer.id) return false;
-    if (!save.homeCompassDetected) {
-      // No heading yet: wait out HomeArea.FIREPIT_COMPASS_GRACE_MS, then
-      // place anyway (the reading only ever confirms the same cell).
-      const now = performance.now();
-      this._firepitGraceT0 ??= now;
-      if (now - this._firepitGraceT0 < HomeArea.FIREPIT_COMPASS_GRACE_MS) return false;
-    }
-    const at = worldMetersToAbsCell(this, trailer.x, trailer.y);
-    const { firepit: offset, wagon } = HomeArea.placementOffsets(save.homePlacementHeading || 0);
-    // The pit's cell: its turned offset if that ground takes it, else the
-    // nearest cell round the player that does (HomeArea.firepitCandidates) —
-    // a heading that points it at a road or the water must not cost a new
-    // game its pit.
-    // A street by the door puts it out front, between the door and the
-    // street; with none (or no room there) and the player outside, it goes
-    // on their side of the house (HomeArea.firepitCellsToward,
-    // playerSideFirepitCells). Never on the player's own cell. An adopted
-    // building has no saved door and keeps the heading layout.
-    const me = this.playerM && this.startWorldM ? worldMetersToAbsCell(this,
-      this.startWorldM.x + this.playerM.x, this.startWorldM.y + this.playerM.y) : null;
-    // Never on the starter plot (Starter.onStarterPlot): the plot is frozen
-    // before the pit is seated, and a pit on it left the tutorial's arrow
-    // pointing at a plot with no soil to till.
-    const firstOK = (cells) => {
-      for (const c of cells) {
-        const cell = absCellOffset(this, at.cellIX, at.cellIY, c.dx, c.dy);
-        if (me && cell.cellIX === me.cellIX && cell.cellIY === me.cellIY) continue;
-        const m = absCellCenterMeters(this, cell.cellIX, cell.cellIY);
-        if (typeof Starter !== 'undefined' && Starter.onStarterPlot?.(this, m.x, m.y)) continue;
-        if (this._firepitGroundOK(m.x, m.y)) return m;
-      }
-      return null;
-    };
-    let pit = null;
-    if (trailer.door) {
-      const street = this._homeNearestStreet(trailer.x, trailer.y);
-      if (street && street.side === trailer.door) pit = firstOK(HomeArea.firepitCellsToward(street.side, street));
-      if (!pit && me) {
-        pit = firstOK(HomeArea.playerSideFirepitCells({ dx: me.cellIX - at.cellIX, dy: me.cellIY - at.cellIY }, trailer.door));
-      }
-    }
-    pit ||= firstOK(HomeArea.firepitCandidates(offset, wagon).map(c => ({ dx: c.dx - wagon.dx, dy: c.dy - wagon.dy })));
-    // Do not relocate a saved lit fire into water or a road. An unsuitable
-    // neighbourhood leaves an existing pit intact.
-    if (pit) {
-      SceneVenues._moveHomeFire(this, save.homeFirepit, pit);
-      save.homeFirepit = pit;
-    }
-    save.homeFirepitPending = false;
-    this.clearHomeFooting();
-    return true;
-  }
-
-  // Leave a full ground cell between the firepit and any building, including
-  // diagonal corners. Check across tile seams; unloaded ground is not a safe site.
+  // An adjacent firepit cell must be loaded open ground (no building, water, or road).
   _firepitGroundOK(x, y) {
     const c = worldMetersToTileCell(this, x, y);
     const entry = WorldGen.tileCache.get(WorldGen.tileKey(c.tx, c.ty));
-    if (!SceneVenues._isOpenHomeTerrain(entry?.grid?.[c.iy * c.n + c.ix])) return false;
-    const at = worldMetersToAbsCell(this, x, y);
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const cell = absCellOffset(this, at.cellIX, at.cellIY, dx, dy);
-      const m = absCellCenterMeters(this, cell.cellIX, cell.cellIY);
-      const neighbour = worldMetersToTileCell(this, m.x, m.y);
-      const grid = WorldGen.tileCache.get(WorldGen.tileKey(neighbour.tx, neighbour.ty))?.grid;
-      const terrain = grid?.[neighbour.iy * neighbour.n + neighbour.ix];
-      if (terrain == null || BUILDING_TYPES.has(terrain)) return false;
-    }
-    return true;
+    return SceneVenues._isOpenHomeTerrain(entry?.grid?.[c.iy * c.n + c.ix]);
   }
 
-  // Which wall of Home faces the nearest street (owner, Oct 2026: doors face
-  // the street, Home's like every house's): the nearest road or path cell
-  // within HomeArea.DOOR_STREET_CELLS of the anchor cell, by the dominant
-  // axis of the way to it — 'N' / 'S' / 'E' / 'W' — or null with none that
-  // near. The overlay's low-poly facade and the prism doorway both read the
-  // answer back off the saved trailer (save.starterTrailer.door).
-  _homeDoorSideToStreet(wmx, wmy) {
-    return this._homeNearestStreet(wmx, wmy)?.side || null;
-  }
-
-  // That nearest road or path cell as { dx, dy, side }, cells from the
-  // anchor cell, or null; the firepit sits between it and the door.
-  _homeNearestStreet(wmx, wmy) {
-    const c = worldMetersToTileCell(this, wmx, wmy);
-    const e = WorldGen.tileCache.get(WorldGen.tileKey(c.tx, c.ty));
-    if (!e?.grid) return null;
-    const R = HomeArea.DOOR_STREET_CELLS, n = c.n;
-    let best = null;
-    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-      const ix = c.ix + dx, iy = c.iy + dy;
-      if ((!dx && !dy) || ix < 0 || iy < 0 || ix >= n || iy >= n) continue;
-      const t = e.grid[iy * n + ix];
-      if (!WorldGen.isRoadTerrain(t) && t !== WorldGen.T.PATH) continue;
-      const d = dx * dx + dy * dy;
-      if (!best || d < best.d) best = { d, dx, dy };
-    }
-    if (!best) return null;
-    const side = Math.abs(best.dy) >= Math.abs(best.dx) ? (best.dy > 0 ? 'S' : 'N') : (best.dx > 0 ? 'E' : 'W');
-    return { dx: best.dx, dy: best.dy, side };
-  }
-
-  // Build a synthetic "trailer" house at (wmx, wmy), snapped to the cell-grid
-  // centre like every real placed object. Worldgen never emits this object, so
-  // its position is persisted to save.starterTrailer and re-injected into the
-  // owning tile on every load by ensureStarterTrailerObject().
+  // Build a synthetic 1-cell cabin at (wmx, wmy), snapped to the cell centre.
   _makeStarterTrailer(wmx, wmy) {
-    // Snap through the shared cell helpers (coords.js) so the trailer lands on
-    // the same cell centre every other placed object resolves to.
     const { cellIX, cellIY } = worldMetersToAbsCell(this, wmx, wmy);
     const { x, y } = absCellCenterMeters(this, cellIX, cellIY);
     const id = 'starter_trailer';
     const address = ((Math.round(x) ^ Math.round(y)) >>> 0) % 1000;
-    // tier = T.BUILDING (a plain small house); the starter role overrides the
-    // wreck/shop skin in the renderer, so it draws as the player's house
-    // regardless. `door` is the wall facing the nearest street, else the
-    // wall facing the player at placement.
-    const door = this._homeDoorSideToStreet(x, y) || HomeArea.doorSide(this.save.homePlacementHeading || 0);
+    const door = HomeArea.doorSide(this.save.homePlacementHeading || 0);
     this.save.starterTrailer = { id, x, y, tier: WorldGen.T.BUILDING, address, door };
-    // The trailer IS Home from here on — set before the inject.
     this.save.starterShopId = id;
-    this._starterTrailerObj = null;            // force a rebuild on next inject
+    this._starterTrailerObj = null;
     this.ensureStarterTrailerObject();
   }
 
-  // Keep the synthetic trailer present in its owning tile's object list, and
-  // Home's footing clear. Runs every frame (cheap) so the trailer survives
-  // reloads and tile eviction — worldgen output never contains it, so without
-  // this it would vanish.
+  // Keep the synthetic 1-cell cabin present in its owning tile's object list,
+  // and Home's footing clear.
   ensureStarterTrailerObject() {
     if (globalThis.FloorSandbox?.isScenario()) return;
-    // Surface-only. Underground, WorldGen.tileCache is repointed at the active
-    // depth's cave map (setDepth), so injecting here would drop a phantom
-    // trailer into a cave tile. The trailer lives on the surface — depth 0.
     if ((this.depth || 0) !== 0) return;
-    // A reading may arrive before Home exists or while underground.
-    if (this._placePendingHomeFirepit()) persistSave(this.save);
-    // Older saves nudged this step-over prop toward the doorstep. Centre its
-    // existing cell once per saved ring; carry its surface fire with it so
-    // artwork, warmth and interactions keep one anchor without moving cells.
     const pit = this.save.homeFirepit;
     if (pit && this._centeredHomeFirepit !== pit) {
       const cell = worldMetersToAbsCell(this, pit.x, pit.y);
@@ -1362,17 +723,11 @@ class SceneVenues {
       this._centeredHomeFirepit = pit;
     }
     const st = this.save.starterTrailer;
-    // Only inject while the trailer is actually the active Home. If the player
-    // has since adopted a real house (starterShopId points elsewhere), a stale
-    // starterTrailer must not keep spawning a phantom trailer in the world.
     if (st && this.save.starterShopId === st.id) {
-      // Rebuild the in-memory object after a reload (or position change).
       if (!this._starterTrailerObj || this._starterTrailerObj.id !== st.id) {
-        // The 2×2 footprint's centre lies half a cell northwest of its anchor.
         this._starterTrailerObj = { kind: 'house', x: st.x, y: st.y,
           tier: st.tier, id: st.id, address: st.address, _synthetic: true, _homeFootprint: !!st.adopted,
-          footDx: st.adopted || st.singleCell ? 0 : (HomeArea.HOUSE.minCell + HomeArea.HOUSE.maxCell) / 2,
-          footDy: st.adopted || st.singleCell ? 0 : (HomeArea.HOUSE.minCell + HomeArea.HOUSE.maxCell) / 2 };
+          footDx: 0, footDy: 0 };
       }
       const obj = this._starterTrailerObj;
       const { tx, ty } = worldMetersToTile(this, obj.x, obj.y);
@@ -1380,91 +735,18 @@ class SceneVenues {
       if (entry && entry.objects && !entry.objects.some(o => o.id === obj.id)) entry.objects.push(obj);
     }
     this.clearHomeFooting();
-    // The house's cells and ring go down AFTER the sweep, onto cleared ground.
-    if (st && !st.adopted && this.save.starterShopId === st.id) this._stampHomeFootprint(st);
   }
 
-  // YOUR HOUSE'S FOOTPRINT. Home's house (HomeArea.HOUSE) is stamped into the
-  // built tile like a generated building: its cells painted T.BUILDING under
-  // its own ownerKey (the id), flagged synthetic, and its ring pushed into
-  // the tile's buildingShapes with the doorway's point, so the overlay draws
-  // it (building_overlay.js drawHome), the spawn gate keeps spawns out of it,
-  // the tap zone opens Home from any of its cells, and the clutter moat holds.
-  // A per-player overlay on the built tile, never a generation input: a
-  // rebuilt tile is a fresh entry and is stamped again. Once per (entry,
-  // position) — `_homeHouse` on the entry. A footprint can straddle a seam:
-  // every tile with a cell of it paints its cells; only the tile holding the
-  // centre carries the ring, so the walls are drawn once.
-  _stampHomeFootprint(st) {
-    const hc = worldMetersToAbsCell(this, st.x, st.y);
-    const minCell = st.singleCell ? 0 : HomeArea.HOUSE.minCell;
-    const { maxCell } = HomeArea.HOUSE, t = {};
-    const stamp = `${st.id}@${hc.cellIX},${hc.cellIY}:${minCell}`;
-    const byTile = new Map();
-    for (let dy = minCell; dy <= maxCell; dy++) for (let dx = minCell; dx <= maxCell; dx++) {
-      const c = absCellOffset(this, hc.cellIX, hc.cellIY, dx, dy);
-      absCellToTile(this, c.cellIX, c.cellIY, t);
-      const k = WorldGen.tileKey(t.tx, t.ty);
-      let rec = byTile.get(k);
-      if (!rec) byTile.set(k, rec = { tx: t.tx, ty: t.ty, idx: [], centre: false });
-      rec.idx.push(t.iy * t.n + t.ix);
-      if (!dx && !dy) rec.centre = true;
-    }
-    for (const [k, rec] of byTile) {
-      const e = WorldGen.tileCache.get(k);
-      if (!e?.grid || !e.owners || !e.ownerKeys || e._homeHouse === stamp) continue;
-      let id = e.ownerKeys.indexOf(st.id);
-      if (id < 0) id = e.ownerKeys.push(st.id) - 1;
-      for (const i of rec.idx) {
-        // Existing building cells are never overwritten by a synthetic Home.
-        const under = BUILDING_TYPES.has(e.grid[i]) ? e.ownerKeys[e.owners[i]] : null;
-        if (BUILDING_TYPES.has(e.grid[i]) && under !== st.id) continue;
-        e.grid[i] = WorldGen.T.BUILDING;
-        e.owners[i] = id;
-        if (e.syntheticBuildingCells) e.syntheticBuildingCells[i] = 1;
-      }
-      // New arrays, so the overlay's cache (keyed on identity) repaints.
-      e.buildingShapes = (e.buildingShapes || []).filter(sh => sh.key !== st.id);
-      if (e.clearedShapes) e.clearedShapes = e.clearedShapes.filter(sh => sh.key !== st.id);
-      if (rec.centre) {
-        const ox = rec.tx * this.tileEdgeM, oy = rec.ty * this.tileEdgeM;
-        const ring = HomeArea.houseRingM(st.x, st.y, this.cellM, minCell);
-        const door = HomeArea.doorPointM(st.x, st.y, this.cellM,
-          st.door || HomeArea.doorSide(this.save.homePlacementHeading || 0), minCell);
-        e.buildingShapes.push({
-          ring: Float32Array.from(ring.flatMap(p => [p.x - ox, p.y - oy])),
-          tier: WorldGen.T.BUILDING, key: st.id, home: true,
-          door: { x: door.x - ox, y: door.y - oy },
-          areaM2: (maxCell - minCell + 1) ** 2 * this.cellM * this.cellM,
-        });
-      }
-      e._homeHouse = stamp;
-      this._lastBorderIX = null;
-    }
-  }
-  // Lift the house's footprint off every loaded tile (Home is moving): its
-  // cells go back to the ground round them the way a cleared house's do, and
-  // its ring leaves both shape lists — a moved Home leaves no shadow.
-  _unstampHomeFootprint() {
-    const st = this.save.starterTrailer;
-    if (!st || st.adopted) return;
-    for (const e of WorldGen.tileCache.values()) {
-      if (!e || !e._homeHouse) continue;
-      this._eraseHomeBuildings(e, new Set([st.id]));
-      if (e.clearedShapes) e.clearedShapes = e.clearedShapes.filter(sh => sh.key !== st.id);
-      e._homeHouse = null;
-    }
-  }
-  // Is the player INSIDE Home's house — standing on one of its cells (the
-  // doorway row included)? Surface only; the house has no cellar.
+  // YOUR HOUSE'S FOOTPRINT. Is the player INSIDE Home — standing on one of its cells?
   homeInside(x, y) {
     if ((this.depth || 0) !== 0 || !this.save.starterShopId) return false;
-    // Placement asks about the target; the default remains the player’s feet.
     if (x == null || y == null) {
       if (!this.playerM || !this.startWorldM) return false;
       ({ x, y } = playerWorldM(this));
     }
-    return PlacedFloor.homeCell(this, x, y);
+    const st = this.save.starterTrailer;
+    return PlacedFloor.homeCell(this, x, y)
+      || !!(st && !st.adopted && st.id === this.save.starterShopId && sameAbsCell(this, x, y, st.x, st.y));
   }
   upgradeHome() {
     if (!this.save.starterShopId || HomeArea.storeys(this.save) >= 2) return false;
@@ -1624,52 +906,6 @@ class SceneVenues {
   // Compatibility alias for callers expecting the Home anchor by its old name.
   _homeFootingAnchor() { return this.homeWorldPos(); }
 
-  // Erase every cell of the buildings keyed in `keys` from one built tile:
-  // the cell takes the most common open ground bordering the erased cells
-  // (a yard on a residential street, grass in a park; residential land when
-  // nothing borders it), drops its owner, and the outline moves from
-  // buildingShapes to clearedShapes (drawn as a 50% footprint shadow). A new buildingShapes array, so the overlay repaints, and
-  // the ground layer redraws on this frame rather than the next cell crossing.
-  _eraseHomeBuildings(entry, keys) {
-    const g = entry.grid, own = entry.owners, ok = entry.ownerKeys;
-    if (!g || !own || !ok) return;
-    const ids = new Set();
-    for (let o = 1; o < ok.length; o++) if (keys.has(ok[o])) ids.add(o);
-    if (!ids.size) return;
-    const gone = [];
-    for (let i = 0; i < g.length; i++) {
-      if (ids.has(own[i]) && BUILDING_TYPES.has(g[i])) gone.push(i);
-    }
-    if (!gone.length) return;
-    const N = entry.cellsPerEdge || Math.round(Math.sqrt(g.length));
-    const erased = new Set(gone);
-    const votes = new Map();
-    for (const i of gone) {
-      const ix = i % N, iy = (i - ix) / N;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const x = ix + dx, y = iy + dy;
-        if (x < 0 || y < 0 || x >= N || y >= N) continue;
-        const j = y * N + x;
-        if (erased.has(j) || !SceneVenues._isOpenHomeTerrain(g[j])) continue;
-        votes.set(g[j], (votes.get(g[j]) || 0) + 1);
-      }
-    }
-    let fill = WorldGen.T.RESIDENTIAL, best = 0;
-    for (const [type, n] of votes) if (n > best || (n === best && type < fill)) { fill = type; best = n; }
-    for (const i of gone) {
-      g[i] = fill;
-      own[i] = 0;
-      if (entry.syntheticBuildingCells) entry.syntheticBuildingCells[i] = 0;
-    }
-    if (entry.buildingShapes?.some(s => keys.has(s.key))) {
-      // The outline moves to clearedShapes: the overlay draws it as a flat
-      // shadow of the footprint the trailer cleared, not a building.
-      entry.clearedShapes = (entry.clearedShapes || []).concat(entry.buildingShapes.filter(s => keys.has(s.key)));
-      entry.buildingShapes = entry.buildingShapes.filter(s => !keys.has(s.key));
-    }
-    this._lastBorderIX = null;
-  }
-
   // ☰ menu → "Move Home here". Confirmation dialog for relocating the Home
   // trailer to the player's current position. The move costs HALF the player's
   // current coins, capped at $500 — always affordable by construction, so the
@@ -1739,17 +975,11 @@ class SceneVenues {
     if (!this.save.starterShopId) return false;
     const p = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : playerWorldM(this);
     if (this._homeFootingAt(p.x, p.y)?.blocked) return false;
-    this._unstampHomeFootprint();
-    // Evict any previously injected trailer object from the loaded tiles.
-    // ensureStarterTrailerObject only dedupes within the NEW owning tile, so
-    // without this sweep a moved trailer leaves a phantom copy in its old
-    // tile's object list until that tile is evicted.
     for (const e of WorldGen.tileCache.values()) {
       if (!e.objects) continue;
       const i = e.objects.findIndex((o) => o._synthetic && (o.id === 'starter_trailer' || o._homeFootprint));
       if (i >= 0) e.objects.splice(i, 1);
     }
-    // playerM → absolute world metres (the space every object's x/y lives in).
     if (!this._placeHome(p.x, p.y)) return false;
     return true;
   }

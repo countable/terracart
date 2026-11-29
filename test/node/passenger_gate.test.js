@@ -1,7 +1,8 @@
 // SAFETY (owner, Sep 2026): the PASSENGER GATE, the safety card and the
 // heads-up buzz.
-//   · util.js GPS SPEED is ONE lane two readers share: the egg's hatch walk
-//     (egg_hatch.js) and the passenger gate (speedGateStep).
+//   · util.js GPS SPEED feeds the passenger gate (speedGateStep); carried eggs
+//     incubate off Trail metres (pet_stories.js), which itself stops advancing
+//     while the passenger gate is tripped.
 //   · a ride's pace, sustained, trips the gate: no street restores (so no
 //     trail metres), no taps (so no pickups), and nothing hostile notices the
 //     player — the gate is a third reason ORed into isUnnoticed.
@@ -72,17 +73,19 @@ test('passenger gate: an unreliable fix neither trips nor clears it', () => {
   assert.falsy(speedGateStep(ride.s, null, late).tooFast, 'but a phone silent past SPEED_GATE_STALE_MS does');
 });
 
-test('GPS speed: one lane — the egg reads the same reliable-leg rule and ceiling', () => {
-  const src = ALL_SRC['egg_hatch.js'];
-  assert.truthy(/const MAX_SPEED = GPS_MAX_WALK_MPS;/.test(src), 'the same ceiling');
-  assert.truthy(/gpsFixReliable\(fix, now\)/.test(src) && /gpsLegMps\(tracker\.last, fix\)/.test(src), 'the same fix and leg rules');
-  assert.falsy(/function distance\(|MAX_ACCURACY = |MAX_GAP_MS = /.test(src), 'no private copy left');
+test('GPS speed: one lane — egg incubation reads Trail metres instead of a separate GPS tracker', () => {
+  assert.eq(ALL_SRC['egg_hatch.js'], undefined, 'egg_hatch.js retired');
+  const src = ALL_SRC['pet_stories.js'];
+  assert.truthy(/Trail\.restoredMetres/.test(src) && /save\.trail\.metres/.test(src),
+    'egg incubation derives walked distance from Trail metres');
+  assert.falsy(/function distance\(|MAX_ACCURACY = |MAX_GAP_MS = /.test(src), 'no private GPS speed copy left');
   assert.inRange(gpsDistanceM({ lat: 0, lon: 0 }, { lat: 1, lon: 0 }), 111100, 111300, 'a degree of latitude');
 });
 
 test('passenger gate: the scene wiring — every fix steps it, and three things read it', () => {
   const geo = SCENE_SRC;
-  assert.truthy(/this\._trackEggHatch\(pos\);\s*this\._trackSpeedGate\(pos\);/.test(geo), 'every physical fix');
+  assert.truthy(/const \{ latitude, longitude \} = pos\.coords;\s*this\._trackSpeedGate\(pos\);/.test(geo), 'every physical fix');
+  assert.falsy(/this\._trackEggHatch\(/.test(geo), 'no separate _trackEggHatch fix tracker');
   assert.truthy(/speed: pos\.coords\.speed,/.test(geo), 'with the device\'s own speed');
   assert.truthy(/if \(!was && this\._speedGate\.tooFast\) this\._showPassengerCard\?\.\(\);/.test(geo), 'the card, once per ride');
   const app = SCENE_SRC;
@@ -108,7 +111,7 @@ test('safety card: full-screen, bold, explicit OK — resume and dusk', () => {
   assert.truthy(/mkBtn\('OK'/.test(card) && /ok.addEventListener\('click'/.test(card), 'dismissed by OK');
   assert.truthy(/this\._safetyOnResume\?\.\(Date\.now\(\) - this\._hiddenAt\)/.test(SCENE_GEO_SRC), 'on resume');
   assert.truthy(/this\._showSafetyCard\('dusk'\)/.test(app), 'and at dusk');
-  assert.truthy(/this\._tickGuildBounty\(\);\s*this\._tickSafetyReminders\(\);/.test(app), 'the dusk check ticks');
+  assert.truthy(/this\._tickTraps\(dt\);\s*this\._tickSafetyReminders\(\);/.test(app), 'the dusk check ticks');
   // Every reminder says it: the stick, never the street.
   const cards = /const SAFETY_CARDS = (\{[\s\S]*?\n\});/.exec(app)?.[1];
   assert.truthy(cards, 'the card copy is one table');

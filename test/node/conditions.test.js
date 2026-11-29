@@ -1,68 +1,109 @@
 (function () {
-  test('jellyfish stun: halves trained attack speed without changing hit damage, refreshes and expires', () => {
+  test('unified conditions: exactly 6 crisp player states, with aliases and dropped 1-offs', () => {
+    assert.eq(Object.keys(Conditions.DEFINITIONS).join(','), 'burning,poison,frozen,paralysis,pinned,blinded');
+    // Legacy aliases fold cleanly onto canonical states.
+    const save = { energy: 100 };
+    assert.truthy(Conditions.apply(save, 'jellyfish_stun'));
+    assert.truthy(Conditions.active(save, 'paralysis'));
+    assert.truthy(Conditions.active(save, 'jellyfish_stun'));
+    assert.truthy(Conditions.movementBlocked(save) && Conditions.attacksBlocked(save));
+    assert.truthy(Conditions.useAntidote(save));
+    assert.falsy(Conditions.active(save, 'paralysis'));
+
+    const stone = { energy: 100 };
+    assert.truthy(Conditions.apply(stone, 'petrified'));
+    assert.truthy(Conditions.active(stone, 'paralysis') && Conditions.active(stone, 'petrified'));
+    assert.truthy(Conditions.movementBlocked(stone) && Conditions.attacksBlocked(stone));
+    assert.eq(Conditions.describe('petrified'), Conditions.describe('paralysis'));
+
+    const ven = { energy: 100 };
+    assert.truthy(Conditions.apply(ven, 'venom'));
+    assert.truthy(Conditions.active(ven, 'poison') && Conditions.active(ven, 'venom'));
+    assert.gt(ven.conditions.poison.remainingMs, Conditions.DEFINITIONS.poison.durationMs, 'venom folds to stronger poison');
+    assert.eq(ven.conditions.poison.remainingMs, 80000);
+
+    // Dropped 1-off conditions refuse apply and strip on normalize.
+    for (const dropped of ['slime_form', 'mute', 'confused']) {
+      const s = { energy: 100, conditions: { [dropped]: { remainingMs: 5000 } } };
+      Conditions.normalize(s);
+      assert.eq(Object.keys(s.conditions).length, 0, `${dropped} stripped on normalize`);
+      assert.falsy(Conditions.apply(s, dropped), `${dropped} no longer applies`);
+    }
+    assert.falsy(Conditions.spellsBlocked({ energy: 100 }));
+    assert.falsy(Conditions.meleeOnly({ energy: 100 }));
+    assert.eq(Conditions.confusionSteering({ energy: 100 }), 0);
+
+    // Legacy save normalization migrates venom, jellyfish_stun and petrified.
+    const legacy = { conditions: { venom: { remainingMs: 15000 }, jellyfish_stun: { remainingMs: 4000 }, petrified: { remainingMs: 5000 } } };
+    Conditions.normalize(legacy);
+    assert.eq(Object.keys(legacy.conditions).sort().join(','), 'paralysis,poison');
+    assert.eq(legacy.conditions.poison.remainingMs, 60000);
+    assert.eq(legacy.conditions.paralysis.remainingMs, 5000);
+  });
+  test('frozen: halves trained attack speed without changing hit damage, refreshes and expires', () => {
     const save = { energy: 100, training: { speed: 5 } };
     const baseline = Combat.playerAttackIntervalMul(save);
     const damage = Combat.meleeSwingDamage({});
-    Conditions.apply(save, 'jellyfish_stun');
+    Conditions.apply(save, 'frozen');
     assert.eq(Combat.playerAttackIntervalMul(save), baseline * 2);
     assert.eq(Combat.meleeSwingDamage({}), damage);
     Conditions.tick(save, 4000);
-    Conditions.apply(save, 'jellyfish_stun');
-    assert.eq(save.conditions.jellyfish_stun.remainingMs, 5000);
+    Conditions.apply(save, 'frozen');
+    assert.eq(save.conditions.frozen.remainingMs, 10000);
     Conditions.normalize(save);
-    assert.eq(save.conditions.jellyfish_stun.remainingMs, 5000);
-    Conditions.tick(save, 4999);
+    assert.eq(save.conditions.frozen.remainingMs, 10000);
+    Conditions.tick(save, 9999);
     assert.eq(Combat.playerAttackIntervalMul(save), baseline * 2, 'still slowed just before expiry');
     Conditions.tick(save, 1);
-    assert.eq(Combat.playerAttackIntervalMul(save), baseline, 'normal speed at exactly five seconds');
-    assert.eq(save.energy, 100, 'stun has no additional damage ticks');
-    Conditions.apply(save, 'jellyfish_stun');
+    assert.eq(Combat.playerAttackIntervalMul(save), baseline, 'normal speed at exactly ten seconds');
+    assert.eq(save.energy, 100, 'frozen has no additional damage ticks');
+    Conditions.apply(save, 'frozen');
     assert.truthy(Conditions.useAntidote(save));
     assert.eq(Combat.playerAttackIntervalMul(save), baseline);
   });
-  test('jellyfish stun: pending melee and ranged attacks retain progress when speed changes', () => {
+  test('frozen: pending melee and ranged attacks retain progress when speed changes', () => {
     const body = SCENE_SRC.match(/\n  _syncAttackConditionSpeed\(\) \{([\s\S]*?)\n  \}\n/)[1];
     const sync = new Function('Conditions', 'performance', body);
     const scene = { save: {}, _nextBlowT: 1500, _nextShotT: { bow: 2000, staff: 4000 } };
     const clock = { now: () => 1000 };
-    Conditions.apply(scene.save, 'jellyfish_stun');
+    Conditions.apply(scene.save, 'frozen');
     sync.call(scene, Conditions, clock);
     assert.eq(scene._nextBlowT, 2000);
     assert.eq(scene._nextShotT.bow, 3000);
     assert.eq(scene._nextShotT.staff, 7000);
-    Conditions.cure(scene.save, 'jellyfish_stun');
+    Conditions.cure(scene.save, 'frozen');
     sync.call(scene, Conditions, clock);
     assert.eq(scene._nextBlowT, 1500);
     assert.eq(scene._nextShotT.staff, 4000);
   });
-  test('jellyfish stun: scene clock restores pending attack speed at exactly five seconds', () => {
+  test('frozen: scene clock restores pending attack speed at exact expiry', () => {
     const body = name => SCENE_SRC.match(new RegExp('\\n  ' + name + '\\(\\) \\{([\\s\\S]*?)\\n  \\}\\n'))[1];
     const sync = new Function('Conditions', 'performance', body('_syncAttackConditionSpeed'));
     const tick = new Function('Conditions', 'performance', 'document', 'persistSave', body('_tickConditions'));
     let now = 1000;
     const clock = { now: () => now };
     const scene = { save: { energy: 100 }, _conditionLastT: now, _conditionVisibilityHandler() {},
-      _syncStatusRow() {}, _announceStatuses() {}, _nextBlowT: 5000, _nextShotT: { staff: 7000 },
+      _syncStatusRow() {}, _announceStatuses() {}, _nextBlowT: 15000, _nextShotT: { staff: 17000 },
       _syncAttackConditionSpeed() { sync.call(this, Conditions, clock); } };
-    Conditions.apply(scene.save, 'jellyfish_stun');
+    Conditions.apply(scene.save, 'frozen');
     scene._syncAttackConditionSpeed();
-    assert.eq(scene._nextBlowT, 9000);
-    assert.eq(scene._nextShotT.staff, 13000);
-    now += 4999;
+    assert.eq(scene._nextBlowT, 29000);
+    assert.eq(scene._nextShotT.staff, 33000);
+    now += 9999;
     tick.call(scene, Conditions, clock, { hidden: false }, () => {});
-    assert.eq(scene._nextShotT.staff, 13000, 'no early restoration');
+    assert.eq(scene._nextShotT.staff, 33000, 'no early restoration');
     now++;
     tick.call(scene, Conditions, clock, { hidden: false }, () => {});
-    assert.falsy(Conditions.active(scene.save, 'jellyfish_stun'));
-    assert.eq(scene._nextBlowT, 7500);
-    assert.eq(scene._nextShotT.staff, 9500, 'remaining slow cooldown shrinks immediately on expiry');
+    assert.falsy(Conditions.active(scene.save, 'frozen'));
+    assert.eq(scene._nextBlowT, 20000);
+    assert.eq(scene._nextShotT.staff, 22000, 'remaining slow cooldown shrinks immediately on expiry');
   });
   test('spider web and jellyfish: timed conditions follow their attack delivery', () => {
     assert.eq(EnemyRoster.get('spider').attackType, 'web');
     assert.falsy(Combat.monster('spider').condition, 'silk applies paralysis on ground contact');
     assert.eq(SpiderWebs.CONFIG.paralysisMs, 6000);
-    assert.eq(Combat.monster('jellyfish').condition, 'jellyfish_stun');
-    assert.eq(Conditions.DEFINITIONS[Combat.monster('jellyfish').condition].durationMs, 5000);
+    assert.eq(Conditions.canonicalId(Combat.monster('jellyfish').condition), 'paralysis');
+    assert.eq(Conditions.DEFINITIONS[Conditions.canonicalId(Combat.monster('jellyfish').condition)].durationMs, 5000);
   });
   test('poison: first tick after 2 seconds, 30 ticks including expiry', () => {
     const save = { energy: 100 };
@@ -78,7 +119,7 @@
     // Burning and poison are the `stack` rows and paralysis the `hold` row
     // (condition_repeat.test.js); contact with fire (`stack: false`) takes
     // this top-up rule, so burning stays in the sweep that way.
-    for (const id of ['confused', 'jellyfish_stun', 'pinned', 'blinded', 'burning']) {
+    for (const id of ['frozen', 'pinned', 'blinded', 'burning']) {
       const def = Conditions.DEFINITIONS[id];
       // Each later hit lands past the one-dose-a-second window.
       const hit = (now) => Conditions.apply(save, id, now, id === 'burning' ? { stack: false } : {});
@@ -99,44 +140,32 @@
   });
   test('conditions: one dose a second — a repeat landing inside a second of play is ignored, the next tops up', () => {
     assert.eq(Conditions.APPLY_DEBOUNCE_MS, 1000);
-    // On a top-up row (confusion); the stacking rows bank past the window
+    // On a top-up row (frozen); the stacking rows bank past the window
     // (condition_repeat.test.js), the window itself is the same.
     const save = { energy: 100 };
-    assert.truthy(Conditions.apply(save, 'confused'));
+    assert.truthy(Conditions.apply(save, 'frozen'));
     Conditions.tick(save, 400);
-    assert.falsy(Conditions.apply(save, 'confused'), 'inside the window: ignored');
-    assert.eq(save.conditions.confused.remainingMs, 9600, 'and no top-up');
+    assert.falsy(Conditions.apply(save, 'frozen'), 'inside the window: ignored');
+    assert.eq(save.conditions.frozen.remainingMs, 9600, 'and no top-up');
     Conditions.tick(save, 599);
-    assert.falsy(Conditions.apply(save, 'confused'));
-    assert.eq(save.conditions.confused.remainingMs, 9001);
+    assert.falsy(Conditions.apply(save, 'frozen'));
+    assert.eq(save.conditions.frozen.remainingMs, 9001);
     Conditions.tick(save, 1);
-    assert.falsy(Conditions.apply(save, 'confused'), 'not fresh, so false');
-    assert.eq(save.conditions.confused.remainingMs, 10000, 'but a second of play on, it tops up');
+    assert.falsy(Conditions.apply(save, 'frozen'), 'not fresh, so false');
+    assert.eq(save.conditions.frozen.remainingMs, 10000, 'but a second of play on, it tops up');
     Conditions.tick(save, 500);
-    assert.falsy(Conditions.apply(save, 'confused'));
-    assert.eq(save.conditions.confused.remainingMs, 9500, 'the window restarts from the last landing');
+    assert.falsy(Conditions.apply(save, 'frozen'));
+    assert.eq(save.conditions.frozen.remainingMs, 9500, 'the window restarts from the last landing');
     assert.truthy(Conditions.apply(save, 'paralysis'), 'another status keeps its own clock');
-    assert.truthy(Conditions.apply({ energy: 100 }, 'confused'), 'and another body its own');
-    assert.truthy(Conditions.cure(save, 'confused'));
-    assert.truthy(Conditions.apply(save, 'confused'), 'a cure clears the stamp: the next dose lands at once');
+    assert.truthy(Conditions.apply({ energy: 100 }, 'frozen'), 'and another body its own');
+    assert.truthy(Conditions.cure(save, 'frozen'));
+    assert.truthy(Conditions.apply(save, 'frozen'), 'a cure clears the stamp: the next dose lands at once');
     // Time is play, never the wall: a later wall-clock `now` alone changes nothing.
-    assert.falsy(Conditions.apply(save, 'confused', Date.now() + 60000));
+    assert.falsy(Conditions.apply(save, 'frozen', Date.now() + 60000));
     // A refused dose leaves no stamp: the first real landing is not debounced by it.
     const immune = { energy: 100, immortalPotionUntil: 2000 };
     assert.falsy(Conditions.apply(immune, 'burning', 1000), 'immune');
     assert.truthy(Conditions.apply(immune, 'burning', 2001));
-    // The row the gorgon lands: paralysis in stone grey, five seconds, no stacking.
-    const stone = Conditions.DEFINITIONS.petrified, para = Conditions.DEFINITIONS.paralysis;
-    assert.eq(stone.durationMs, 5000); assert.eq(stone.maxDurationMs, 5000);
-    assert.truthy(stone.blocksMovement && stone.blocksAttacks && para.blocksMovement && para.blocksAttacks);
-    assert.eq(stone.tint, 0x8f8f8f, 'grey');
-    assert.truthy(Conditions.apply(save, 'petrified'));
-    assert.truthy(Conditions.movementBlocked(save) && Conditions.attacksBlocked(save));
-    Conditions.tick(save, 2000);
-    Conditions.apply(save, 'petrified');
-    assert.eq(save.conditions.petrified.remainingMs, 5000, 'topped up, never stacked');
-    assert.truthy(Conditions.describe('petrified').includes('stone'));
-    assert.truthy(StatusIcons.frames[stone.icon] != null, 'its chip has an icon frame');
   });
   test('poison: a repeat banks its minute without postponing the next tick', () => {
     const save = { energy: 100 };
@@ -174,9 +203,9 @@
     const save = { conditions: { poison: { remainingMs: Infinity }, unknown: { remainingMs: 5 } } };
     Conditions.normalize(save);
     assert.eq(Object.keys(save.conditions).length, 0);
-    save.conditions.poison = { remainingMs: 90000, nextTickMs: -1 };
+    save.conditions.poison = { remainingMs: 150000, nextTickMs: -1 };
     Conditions.normalize(save);
-    assert.eq(save.conditions.poison.remainingMs, 60000);
+    assert.eq(save.conditions.poison.remainingMs, 120000);
     assert.eq(save.conditions.poison.nextTickMs, 0);
   });
   test('poison: Purple Slime variants inherit condition; guarded actual damage applies it', () => {
@@ -321,10 +350,10 @@
     second();
     assert.eq(save.conditions.burning.nextTickMs, 1000, 'the tick phase is kept across hits');
     const other = { energy: 100 };
-    Conditions.apply(other, 'confused'); other.conditions.confused.remainingMs = 3000;
+    Conditions.apply(other, 'frozen'); other.conditions.frozen.remainingMs = 3000;
     Conditions.tick(other, 1000);
-    Conditions.apply(other, 'confused');
-    assert.eq(other.conditions.confused.remainingMs, 10000, 'a row with no repeat rule still tops up, never banks');
+    Conditions.apply(other, 'frozen');
+    assert.eq(other.conditions.frozen.remainingMs, 10000, 'a row with no repeat rule still tops up, never banks');
   });
   test('burning: exposure grows five seconds per second, caps at sixty and preserves cadence', () => {
     const save = { energy: 100 };

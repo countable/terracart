@@ -22,38 +22,15 @@
     entry.objects = []; entry.grid[15 * 32 + 15] = WorldGen.T.CAVE_WALL; assert.falsy(legal());
     assert.falsy(CreatureSpawns.canPlaceAt(scene, null, point.x, point.y, point.kind));
   }));
-  test('bounty restoration: passable props preserve saved seats, solid blockers defer without rerolling or duplicates', () => world((scene, entry) => {
-    const at = SCENE_SRC.indexOf('  _tickGuildBounty() {'), end = SCENE_SRC.indexOf('\n  }\n', at);
-    const ledger = SCENE_SRC.match(/\nconst GUILD_BOUNTY_LEDGER = [^\n]+/)[0];
-    const restore = new Function(ledger + '\nreturn ({' + SCENE_SRC.slice(at, end + 4) + '})._tickGuildBounty;')();
-    const key = new Function(ledger + '\nreturn GUILD_BOUNTY_LEDGER;')();
-    const foe = { id: 'saved-bounty', kind: 'goblin', x: 108.5, y: 108.5, tx: 0, ty: 0 };
-    scene.save.guildBounty = { id: 'contract', foes: [foe] };
-    Macros.markToday(scene.save, key);
-    entry.objects = [{ kind: 'rock', pushable: true, x: foe.x, y: foe.y }];
-    restore.call(scene); assert.eq(entry.creatures.length, 0);
-    assert.eq(scene.save.guildBounty.foes[0].x, foe.x, 'blocked restoration retains its saved request');
-    entry.objects[0] = { kind: 'chest', x: foe.x, y: foe.y };
-    restore.call(scene); assert.eq(entry.creatures.length, 1);
-    assert.eq(entry.creatures[0].id, foe.id); assert.eq(entry.creatures[0].x, foe.x);
-    restore.call(scene); assert.eq(entry.creatures.length, 1);
-    scene.save.caught.push(foe.id); entry.creatures = [];
-    restore.call(scene); assert.eq(entry.creatures.length, 0, 'defeated bounty never returns');
-  }));
-  test('bounty generation: passable prop coverage preserves the same three contract seats', () => world((scene, entry) => {
-    const at = SCENE_SRC.indexOf('  _spawnGuildBounty(b, now = Date.now()) {'), end = SCENE_SRC.indexOf('\n  }\n', at);
-    const ledger = SCENE_SRC.match(/\nconst GUILD_BOUNTY_LEDGER = [^\n]+/)[0];
-    const spawn = new Function(ledger + '\nreturn ({' + SCENE_SRC.slice(at, end + 4) + '})._spawnGuildBounty;')();
-    Object.assign(scene, { homeWorldPos: () => null,
-      findWalkableDestination(dist, options) { return walkableDestination(this, 108.5, 108.5, dist, options); } });
-    const contract = { id: 'three-foes', kinds: ['goblin', 'goblin', 'goblin'], pay: 10 };
-    entry._spawnOpts.occupied.clear();
-    assert.eq(spawn.call(scene, contract, Date.now()), 3);
-    const baseline = entry.creatures.map(c => [c.id, c.x, c.y]);
-    entry.creatures = [];
-    entry._spawnOpts.occupied = new Set(Array.from({ length: 1024 }, (_, i) => i));
-    entry.objects = baseline.map(([id, x, y]) => ({ kind: 'chest', id: 'prop-' + id, x, y }));
-    assert.eq(spawn.call(scene, contract, Date.now()), 3);
-    assert.eq(JSON.stringify(entry.creatures.map(c => [c.id, c.x, c.y])), JSON.stringify(baseline));
+  test('guildhall bounties: daily kill quests ride the Quests lane without spawning a separate pack', () => world((scene, entry) => {
+    assert.falsy(/_spawnGuildBounty|GUILD_BOUNTY_LEDGER/.test(ALL_SRC['scene_venues.js']), 'the retired pack spawner is gone');
+    const hall = { id: 'hall-1' };
+    const q = Macros.acceptGuildQuest(scene.save, hall);
+    assert.truthy(q && q.verb === 'kill' && q.need === 1, 'posts a standard kill quest');
+    assert.eq(entry.creatures.length, 0, 'accepting a bounty spawns no extra pack');
+    assert.truthy(Quests.onKill(scene.save, q.target), 'kills anywhere on the map advance the quest');
+    const claimed = Macros.claimGuildQuest(scene.save, hall);
+    assert.truthy(claimed && claimed.reward > 0, 'completed quest pays out');
+    assert.eq(Macros.claimGuildQuest(scene.save, hall), null, 'cannot claim the same daily bounty twice');
   }));
 })();

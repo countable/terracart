@@ -806,35 +806,21 @@ test('the scarecrow\'s baked shadow is its contact shadow', () => {
   assert.truthy(look.visible && look.foot, 'seated with a depth foot');
 });
 
-test('picked wild berries leave a plain bush across redraw and save reload without restoring the pickup', () => {
+test('picked wild berries clear cleanly across redraw and save reload without a bare-bush remnant', () => {
   const plant = { kind: 'wildplant', crop: 'berry', id: 'berry_remains', x: 2, y: 3 };
   const sets = { picked: new Set(), burned: new Set() };
   assert.eq(Render.wildplantView(plant, sets), plant);
   const save = JSON.parse(JSON.stringify({ picked: [plant.id] }));
   sets.picked = new Set(save.picked);
-  for (let redraw = 0; redraw < 2; redraw++) {
-    const view = Render.wildplantView(plant, sets);
-    assert.eq(view.crop, 'shrub');
-    assert.eq(view._pickedRemnant, true, 'fruitless scenery cannot pose as a nest bush');
-    assert.eq(wildplantSprite({ ...view, _biome: 2 }).sheet, 'bushes', 'a berry bush does not become a palm');
-    assert.eq(wildplantSprite(view).sheet, 'bushes');
-    const before = wildplantSprite(plant), after = wildplantSprite(view);
-    for (const key of ['sheet', 'scale', 'seat']) assert.eq(after[key], before[key], key + ' remains identical');
-    assert.eq(wildplantFrame(view), wildplantFrame(plant), 'picking preserves the selected canopy');
-    assert.eq(after.texture, undefined, 'only the berry overlay disappears');
-    assert.eq(view.x, plant.x); assert.eq(view.y, plant.y);
-    assert.eq(view.id, plant.id);
-    assert.eq(plant.crop, 'berry', 'never mutate the tile or reward record');
-    assert.truthy(isSpent(plant, sets), 'the original berry cannot be harvested twice');
-  }
+  assert.eq(Render.wildplantView(plant, sets), null, 'picked berry bush clears cleanly');
+  assert.eq(plant.crop, 'berry', 'never mutate the tile or reward record');
+  assert.truthy(isSpent(plant, sets), 'the original berry cannot be harvested twice');
   assert.eq(Render.wildplantView({ ...plant, crop: 'onion' }, sets), null, 'other plants are removed');
-  const poison = Render.wildplantView({ ...plant, crop: 'poisonberry' }, sets);
-  assert.eq(poison.crop, 'shrub', 'a picked poisonberry leaves its bush too (owner, Oct 2026)');
-  assert.eq(wildplantSprite(poison).texture, undefined, 'without its teal berries');
+  assert.eq(Render.wildplantView({ ...plant, crop: 'poisonberry' }, sets), null, 'picked poisonberry clears cleanly');
   sets.burned.add(plant.id);
-  assert.eq(Render.wildplantView(plant, sets), null, 'burned bushes do not return');
+  assert.eq(Render.wildplantView(plant, sets), null, 'burned bushes stay gone');
   sets.burned.clear(); sets.burnedGround = () => true;
-  assert.eq(Render.wildplantView(plant, sets), null, 'burned ground suppresses the remnant');
+  assert.eq(Render.wildplantView(plant, sets), null, 'burned ground suppresses the bush');
 });
 
 
@@ -874,8 +860,8 @@ test('bush variants stay stable through harvest and reload and cover every appro
     selected.add(frame);
     for (const crop of ['berry', 'poisonberry', 'goldenberry']) {
       const ripe = { ...p, crop };
-      const bare = Render.wildplantView(ripe, { picked: new Set([p.id]), burned: new Set() });
-      assert.eq(wildplantFrame(bare), frame, 'fruit kind and harvest keep the canopy');
+      assert.eq(Render.wildplantView(ripe, { picked: new Set([p.id]), burned: new Set() }), null, 'picked bush clears cleanly');
+      assert.eq(wildplantFrame(ripe), frame, 'fruit kind keeps the canopy');
       assert.eq(wildplantFrame(JSON.parse(JSON.stringify(ripe))), frame, 'reload keeps the canopy');
     }
   }

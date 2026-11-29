@@ -67,9 +67,6 @@
       Starter.placeHomeGreeter(s, entry, 0, 0);
       const chicken = entry.creatures.find(c => c.kind === 'chicken');
       assert.truthy(chicken);
-      assert.truthy(weaponCeremony.hold(), 'an offscreen seat alone is not the bird entrance');
-      // Simulate ordinary arrival at its assigned destination; do not catch it.
-      chicken.x = chicken._homeX; chicken.y = chicken._homeY;
       Starter.tickIntroductions(s);
       assert.truthy(s.save.starter.chickenArrived);
       assert.falsy(weaponCeremony.hold());

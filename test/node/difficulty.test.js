@@ -66,19 +66,32 @@
   test('difficulty: every mode starts penniless and choosing a mode preserves earned coins', () => {
     assert.eq(STARTING_MONEY, 0);
     const chooseMode = liftSceneMethod('chooseMode', {
-      Difficulty, Quests, WorldGen: { tileCache: new Map() }, persistSave() {},
+      Difficulty, Quests, persistSave() {},
     });
     const previous = Difficulty.mode();
     try {
       for (const mode of Object.keys(Difficulty.PROFILES)) {
         for (const money of [STARTING_MONEY, 17, 50]) {
           const save = SaveState.defaults({ money });
-          const scene = { save, _starterTileEntry: () => null, _relayTrapsForMode() {},
-            updateObjectiveDOM() {}, buildInventoryDOM() {} };
+          const scene = { save, updateObjectiveDOM() {}, buildInventoryDOM() {} };
           assert.truthy(chooseMode.call(scene, mode));
           assert.eq(save.money, money, `${mode}: mode selection preserves balance ${money}`);
         }
       }
+      // Pre-boot Easy/Hard selection runs before Phaser starts and preserves save.mode.
+      const m = SCENE_SRC.match(/\nfunction applyPreBootMode\(save, mode\) \{[\s\S]*?\n\}\n/);
+      assert.truthy(m, 'applyPreBootMode exists in app.js');
+      const applyPreBootMode = new Function('Difficulty', 'Quests', 'persistSave', 'flushSave',
+        m[0] + 'return applyPreBootMode;')(Difficulty, Quests, () => {}, () => {});
+      const freshHard = SaveState.defaults({});
+      assert.truthy(applyPreBootMode(freshHard, 'hard'), 'pre-boot sets hard mode');
+      assert.eq(freshHard.mode, 'hard');
+      assert.truthy(Quests.starterHidden(freshHard), 'hard skips tutorial pre-boot');
+      assert.falsy(applyPreBootMode(freshHard, 'easy'), 'never overwrites an already-chosen mode');
+      assert.eq(freshHard.mode, 'hard');
+      assert.truthy(/runPreBootOnboarding\(\(\) => \{\s*game = window\.__game = new Phaser\.Game\(/.test(SCENE_SRC),
+        'pre-boot 2-screen onboarding gates Phaser.Game launch');
+      assert.falsy(/_relayTrapsForMode/.test(SCENE_SRC), 'retroactive mid-game trap repatching is deleted');
     } finally { Difficulty.setMode(previous); }
   });
 

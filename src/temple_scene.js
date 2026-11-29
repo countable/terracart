@@ -239,9 +239,8 @@
     }
     const p = this.point(s.player.x, s.player.y, 9);
     const sourcePlayer = this.source.player;
-    // Stone wears the petrified row's grey (conditions.js — the same tint the
-    // surface body would wear), as every status tints the body.
-    const petrified = s.player.petrified > 0, playerTint = petrified ? root.Conditions.DEFINITIONS.petrified.tint : 0xffffff;
+    // Stone wears the paralysis row's tint (conditions.js), as every status tints the body.
+    const petrified = s.player.petrified > 0, playerTint = petrified ? root.Conditions.DEFINITIONS.paralysis.tint : 0xffffff;
     if (!actor(p.x, p.y - 3, sourcePlayer?.texture?.key, sourcePlayer?.frame?.name ?? 0, playerTint, this.tw * 1.25)) {
       g.fillStyle(petrified ? playerTint : 0x243d42); g.fillCircle(p.x, p.y + 6, this.tw * .27);
       g.fillStyle(petrified ? playerTint : 0xf2cc93); g.fillCircle(p.x, p.y - 3, this.tw * .2);
@@ -255,7 +254,7 @@
     let progress = `${this.plan.enemyKind === 'giant_reaper' ? 'Old Stones' : 'Grove'} Nexus · Floor +1`;
     if (s.kind === 'tower') progress += ` · Ascent ${s.round}/3 · Health ${Math.ceil(s.player.hp)}`;
     if (s.kind === 'duel') progress += ` · Health ${Math.ceil(s.player.hp)}`;
-    if (s.kind === 'maze') progress += ` · Health ${Math.ceil(s.player.hp)}` + (s.player.petrified > 0 ? ` · ${root.Conditions.DEFINITIONS.petrified.label} ${Math.ceil(s.player.petrified)}s` : '');
+    if (s.kind === 'maze') progress += ` · Health ${Math.ceil(s.player.hp)}` + (s.player.petrified > 0 ? ` · ${root.Conditions.DEFINITIONS.paralysis.label} ${Math.ceil(s.player.petrified)}s` : '');
     if (s.kind === 'ballista') progress += `\nHeart ${s.centerHp}/100 · Drones ${s.defeated}/${s.totalDrones}`;
     if (s.status !== 'playing') progress = s.status === 'won' ? `Trial complete · ${root.TemplePuzzles.winCondition(this.plan)}\nReturn to the ground when ready.` : 'Trial failed · Retry to begin again.';
     this.statusText.setPosition(w / 2, this.visibleBottom - 117).setWordWrapWidth(w - 24).setText(progress);

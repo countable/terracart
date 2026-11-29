@@ -109,7 +109,6 @@ const FILES = [
   // Street variants. Pure (reads WorldGen / Streets at CALL time), before worldgen.js like the page.
   'street_variants.js',
   'street_lights.js',
-  'street_signs.js',
   // Scenic paths, beaches and viewpoints. Pure, after street_variants.js like the page.
   'scenic.js',
   // Influence zones. Pure (reads WorldGen at CALL time), before worldgen.js like the page.
@@ -121,7 +120,7 @@ const FILES = [
   // Derelict lairs — pure, reads WorldGen at CALL time like traps.js.
   'lairs.js',
   'dungeon_progression.js', 'elevators.js', 'arena.js', 'cave_hazards.js', 'cave_areas.js', 'underground.js', 'underground_stories.js', 'gameplay_tiers.js', 'worldgen.js', 'save.js',
-  'compass_modules.js', 'art_atlas.js', 'selected_world_atlas.js', 'selected_item_art.js', 'items.js', 'inventory.js', 'energy.js', 'conditions.js', 'player_time.js', 'potion_effects.js', 'crops.js', 'rest.js', 'delivery.js', 'save_state.js', 'gear.js', 'rewards.js', 'shops_math.js', 'shops.js', 'egg_hatch.js', 'chest_themes.js', 'loot_contexts.js', 'rarity.js', 'loot.js',
+  'art_atlas.js', 'selected_world_atlas.js', 'selected_item_art.js', 'items.js', 'inventory.js', 'energy.js', 'conditions.js', 'player_time.js', 'potion_effects.js', 'crops.js', 'rest.js', 'delivery.js', 'save_state.js', 'gear.js', 'rewards.js', 'shops_math.js', 'shops.js', 'chest_themes.js', 'loot_contexts.js', 'rarity.js', 'loot.js',
   // The macro stalls' rules (inn, chapel, apothecary, …). Pure; reads the modules around it at CALL time.
   'macros.js',
   'hidden_objects.js', 'push_blocks.js', 'temple_puzzles.js', 'temple_layout.js', 'temple_scene.js', 'temples.js', 'interactables.js', 'boss_encounters.js', 'houses.js',
@@ -131,7 +130,7 @@ const FILES = [
   // Fight maths (pure; combat.test.js registers a synthetic monster table).
   'ground_fire.js', 'combat.js', 'pirates.js', 'pets.js', 'character_portraits.js', 'companions.js', 'creature_ai.js', 'npc.js', 'npc_benefits.js',
   // The wizard tower's offers — pure, so wizard.test.js drives the shipping rules.
-  'wizard.js', 'dragon_story.js', 'memory_story.js', 'pet_story_art.js', 'pet_stories.js', 'story_encounters.js', 'lost_miner.js',
+  'wizard.js', 'dragon_story.js', 'memory_story.js', 'pet_stories.js',
   'interact.js',
   // The Book curriculum loads after the mechanic owners whose values it teaches.
   'play_tips.js',
@@ -179,7 +178,7 @@ const BRIDGE = `;Object.assign(globalThis, {
   SceneFurniture, Furniture,
   Arena,
   GasRender,
-  GroundFire, SceneFire, INTERACTABLES, runInteractable, NPC, NPCBenefits, CharacterPortraits, SceneModals, DragonStory, MemoryStory, PetStoryArt, PetStories, StoryEncounters, ObstacleStep, WorldLayers, Visibility,
+  GroundFire, SceneFire, INTERACTABLES, runInteractable, NPC, NPCBenefits, CharacterPortraits, SceneModals, DragonStory, MemoryStory, PetStories, ObstacleStep, WorldLayers, Visibility,
   // The lit boundary's corner rule (coords.js) — read by the plateau fill,
   // the one pass that draws that edge; reach_corners.test.js drives it.
   ITEM_BY_ID, TIER_BY_NUM, SHINY_RATE, MAP_MSG_MAX,

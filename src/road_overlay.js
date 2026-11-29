@@ -476,7 +476,6 @@
             const at = Streets.lampsAlong(part, 1, lay.spacingM, lay.minLenM);
             if (!at.length) continue;
             const spacingM = (style.b - style.a) / at.length;
-            const creditM = Streets.lampCreditM(spacingM, path);
             const glow = (hasVariants && StreetVariants.lampGlowFor({ variant: style.variant, size: suppressed ? 'major' : style.size, tags: rec?.tags || f.tags })) || UI_LAMP_GLOW;
             for (const offset of at) {
               const sM = style.a + offset;
@@ -488,7 +487,7 @@
               const lamp = {
                 tileKey, lineKey, tier, suppressed,
                 _streetArt: !suppressed && typeof StreetLights !== 'undefined' ? StreetLights.forVariant(style.variant) : null,
-                glow: zoneGlow || glow, s: sM, x: ox + q.x, y: oy + q.y, spacingM, path, creditM,
+                glow: zoneGlow || glow, s: sM, x: ox + q.x, y: oy + q.y, spacingM, path,
                 id: `lamp_${tileKey}|${lineKey}@${Math.round(sM)}`,
               };
               out.push({ lamp, width: WorldGen.roadOverlayWidthM(f.tags || {}),

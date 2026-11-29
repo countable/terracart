@@ -377,12 +377,7 @@ test('same side: the timed rewards read it, and none waits under ten minutes', (
   const burst = app.slice(app.indexOf('  _coinBurstInteract(sx, sy, poi) {'), app.indexOf('  _coinCellsNearPlayer(count, r, taken) {'));
   assert.truthy(/sameSideAs\(this, /.test(burst), 'the coin burst');
   assert.truthy(/const COIN_BURST_LIFE_MS = 10 \* 60 \* 1000;/.test(app), 'coins wait ten minutes');
-  const spawn = app.slice(app.indexOf('  _spawnGuildBounty(b, now = Date.now()) {'));
-  assert.truthy(/cls: packClass,/.test(spawn.slice(0, 1000)), 'the bounty seats as its foes (walkableDestination is same-side)');
-  const tickB = app.slice(app.indexOf('  _tickGuildBounty() {'));
-  const body = tickB.slice(0, tickB.indexOf('\n  }\n'));
-  assert.falsy(/CREATURE_SIM_CELLS/.test(body), 'the bounty has no walk-away leash');
-  assert.truthy(/!Macros\.usedToday\(this\.save, GUILD_BOUNTY_LEDGER\)/.test(body), 'it waits until the UTC day turns (the one day ledger)');
+  assert.falsy(/_spawnGuildBounty\(/.test(app), 'guildhall uses the standard quest lane, not bespoke bounty packs');
 });
 
 })();

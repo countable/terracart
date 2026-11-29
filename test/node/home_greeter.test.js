@@ -369,9 +369,8 @@
     const setAt = starter.slice(setAtFrom, starter.indexOf('\n  }\n', setAtFrom));
     assert.truthy(/scene\._starterTileEntry\(\)[\s\S]{0,300}_placeHomeGreeter/.test(setAt),
       '_setStarterCratesAt retro-places it');
-    const choose = app.slice(app.indexOf('  chooseMode(mode) {'), app.indexOf('  _stripStarterCrates(entry) {'));
-    assert.truthy(/this\._starterTileEntry\(\)[\s\S]{0,200}_placeHomeGreeter/.test(choose),
-      'chooseMode corrects the greeter the default-easy read seated');
+    assert.truthy(/runPreBootOnboarding\(\(\) => \{\s*game = window\.__game = new Phaser\.Game\(/.test(app),
+      'mode is chosen pre-boot so the starter tile seats the right greeter on first build');
     // The kind is never spelled in the placer — it comes from the mode table,
     // and so do how far out they stand and which ways they lie. The placer is
     // starter.js's (placeHomeGreeter); app.js keeps the call sites.

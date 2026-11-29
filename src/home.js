@@ -80,10 +80,9 @@ const HomeArea = {
   storeys(save) { return save?.homeStoreys === 2 ? 2 : 1; },
 
   // ── Home's footing ────────────────────────────────────────────────────
-  // Offsets for relocating Home and seating its firepit. Moving in uses
-  // the position of the selected house.
+  // Open-ground Home is a 1-cell cabin with an adjacent firepit.
   WAGON_OFFSET: { dx: 0, dy: -1 },
-  FIREPIT_OFFSET: { dx: 0, dy: 2 },
+  FIREPIT_OFFSET: { dx: 0, dy: 1 },
   // Rotate the layout into its saved placement heading, then snap to
   // cells once. Saved positions never follow later camera turns.
   placementOffsets(heading = 0) {
@@ -91,116 +90,29 @@ const HomeArea = {
     const turn = ({ dx, dy }) => ({ dx: Math.round(dx * c - dy * s), dy: Math.round(dx * s + dy * c) });
     return { wagon: turn(this.WAGON_OFFSET), firepit: turn(this.FIREPIT_OFFSET) };
   },
-  // Where Home's firepit may go, best first, as cell offsets from the
-  // player's anchor: the turned FIREPIT_OFFSET, then the ring one cell out
-  // and the ring two out, each by distance from it — never the player's own
-  // doorstep cell or the house's 2×2 footprint. Fixed order, so the same ground always
-  // picks the same cell.
-  firepitCandidates(preferred, wagon) {
-    const d2 = (c) => (c.dx - preferred.dx) ** 2 + (c.dy - preferred.dy) ** 2;
-    const out = [preferred];
-    for (const r of [1, 2]) {
-      const ring = [];
-      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        if (Math.abs(dx - wagon.dx) <= 1 && Math.abs(dy - wagon.dy) <= 1) continue;
-        if (dx === preferred.dx && dy === preferred.dy) continue;
-        ring.push({ dx, dy });
-      }
-      out.push(...ring.sort((a, b) => d2(a) - d2(b)));
-    }
-    // Never one of the house's cells (inHouse): the pit stands in the yard.
-    return out.filter(c => !this.inHouse(c.dx - wagon.dx, c.dy - wagon.dy));
+  // Simple adjacent firepit cell offsets from Home's cabin cell: preferred
+  // cardinal first, then the remaining three cardinal neighbours.
+  firepitOffsets(heading = 0) {
+    const pref = this.placementOffsets(heading).firepit;
+    const base = [pref, { dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: -1 }];
+    const seen = new Set();
+    return base.filter(c => {
+      const k = `${c.dx},${c.dy}`;
+      if (seen.has(k) || (c.dx === 0 && c.dy === 0)) return false;
+      seen.add(k);
+      return true;
+    });
   },
-  // The pit's cells between one wall of the house and a target cell beyond
-  // it (cells from the house's anchor/wagon cell, best first): in the
-  // doorway lane nearer the target, FIREPIT_OFFSET.dy cells past the
-  // doorstep (the open-ground spacing), closer if the target comes sooner —
-  // always short of it and never on the doorstep. None when the target is
-  // right at the doorstep. The target is the street by the door
-  // (scene_venues.js _homeNearestStreet), else the player.
-  firepitCellsToward(side, target) {
-    const { minCell, maxCell } = this.HOUSE;
-    const n = this.SIDE_NORMAL[side];
-    if (!n || !target) return [];
-    const ns = n.dx + n.dy, alongY = n.dx === 0;
-    const step = ns > 0 ? maxCell + 1 : 1 - minCell;   // doorstep, cells out along n
-    const across = alongY ? target.dx : target.dy;
-    const lane = across <= minCell ? minCell : maxCell;
-    const targetOut = (alongY ? target.dy : target.dx) * ns;
-    const out = [];
-    for (let m = Math.min(this.FIREPIT_OFFSET.dy, targetOut - step - 1); m >= 1; m--) {
-      const o = (step + m) * ns;
-      out.push(alongY ? { dx: lane, dy: o } : { dx: o, dy: lane });
-    }
-    return out;
-  },
-  SIDE_NORMAL: { N: { dx: 0, dy: -1 }, S: { dx: 0, dy: 1 }, E: { dx: 1, dy: 0 }, W: { dx: -1, dy: 0 } },
-  // Which side of the house a cell (from the anchor cell) lies on, by the
-  // wider of its two gaps from the footprint ('N'/'S'/'E'/'W'); a diagonal
-  // tie takes north/south. Null for a cell of the house itself.
-  sideOfHouse(dx, dy) {
-    const { minCell, maxCell } = this.HOUSE;
-    const gap = (v) => (v > maxCell ? v - maxCell : v < minCell ? v - minCell : 0);
-    const gx = gap(dx), gy = gap(dy);
-    if (!gx && !gy) return null;
-    if (Math.abs(gy) >= Math.abs(gx)) return gy > 0 ? 'S' : 'N';
-    return gx > 0 ? 'E' : 'W';
-  },
-  // With no street by the door and the player outside the house, the pit's
-  // cells on the player's side of the house, best first: between them and
-  // the house (firepitCellsToward); with no room there, straight behind
-  // them (FIREPIT_OFFSET.dy cells, then one — the open-ground layout when
-  // they stand at the door); then round them, nearest first and nearer the
-  // house on a tie. Never the player's own cell, so they are never
-  // standing in it, nor the two cells outside the `door` wall's doorway.
-  // Cells from the anchor; none from inside.
-  playerSideFirepitCells(player, door) {
-    const side = this.sideOfHouse(player.dx, player.dy);
-    if (!side) return [];
-    const n = this.SIDE_NORMAL[side], { minCell, maxCell } = this.HOUSE;
-    const ns = n.dx + n.dy, alongY = n.dx === 0;
-    const wallOut = ns > 0 ? maxCell : -minCell;      // the house's last row, out along n
-    const out = this.firepitCellsToward(side, player);
-    for (let m = this.FIREPIT_OFFSET.dy; m >= 1; m--) out.push({ dx: player.dx + n.dx * m, dy: player.dy + n.dy * m });
-    const ring = [];
-    for (const r of [1, 2]) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-      const c = { dx: player.dx + dx, dy: player.dy + dy };
-      if ((alongY ? c.dy : c.dx) * ns <= wallOut) continue;   // not on the player's side
-      ring.push({ c, d: dx * dx + dy * dy, o: (alongY ? c.dy : c.dx) * ns });
-    }
-    ring.sort((a, b) => a.d - b.d || a.o - b.o);
-    const seen = new Set(out.map(c => c.dx + ',' + c.dy));
-    for (const { c } of ring) if (!seen.has(c.dx + ',' + c.dy)) { seen.add(c.dx + ',' + c.dy); out.push(c); }
-    const step = ns > 0 ? maxCell + 1 : 1 - minCell;
-    const doorstep = (c) => side === door && (alongY ? c.dy : c.dx) * ns === step
-      && (alongY ? c.dx : c.dy) >= minCell && (alongY ? c.dx : c.dy) <= maxCell;
-    return out.filter(c => (c.dx !== player.dx || c.dy !== player.dy) && !doorstep(c));
-  },
-  // The firepit waits for the first compass reading — but only this long
-  // (ms, from Home standing on the surface this session). A device that
-  // never reports a heading (desktop, a phone without motion permission)
-  // still gets its pit; the reading never changes which cell it takes.
-  FIREPIT_COMPASS_GRACE_MS: 2000,
   // A tree's canopy rises into the cells north of its trunk, so a tree up to
   // this many cells due south of the pit would stand over the fire; Home's
   // footing sweep (scene_venues.js clearHomeFooting) fells those too.
   FIREPIT_CANOPY_CELLS: 2,
   // ── Your house ────────────────────────────────────────────────────────
-  // A fallback Home is a 2×2-cell HOUSE anchored
-  // on the wagon cell (WAGON_OFFSET keeps its name for the save's sake —
-  // `starterTrailer` is the record, `starter_trailer` the id). It is stamped
-  // into its tile as real building cells and a polygon ring
-  // (scene_venues.js _stampHomeFootprint), so everything that reads building
-  // cells — the spawn gate, the clutter moat, the tap zone, the overlay —
-  // sees a building, and the building overlay draws it as walls with height
-  // and thickness under a roof (building_overlay.js drawHome). While the
-  // player stands on one of its cells (scene_venues.js homeInside) the roof
-  // comes off and the lightmap masks everything outside the walls
-  // (lighting.js paintIndoorMask).
+  // Open-ground Home is a 1×1 cabin anchored on its cell; visual constants
+  // below also dress adopted OSM Home footprints in building_overlay.js and
+  // lighting.js.
   HOUSE: {
-    minCell: -1, maxCell: 0, // fallback house: exactly two cells per side
+    minCell: 0, maxCell: 0, // 1-cell cabin
     wallPx: 14,        // wall height, screen px (a fort's wall is 5)
     thicknessPx: 2,    // wall thickness, px — a third under the fort's 3 (owner, Oct 2026)
     ridgePx: 5,        // the roof's ridge above the eaves
@@ -208,29 +120,16 @@ const HomeArea = {
     signLiftPx: 26,    // the sign's seat above the footprint's centre, px
     wall: { face: 0xa88a62, top: 0xe8dcc2, dark: 0x5e4730 },
     roof: { top: 0xa8463a, shade: 0x7f3329, lite: 0xcf6a53, dark: 0x5f2820 },
-    // The world outside the house while the player is inside it: the
-    // lightmap's multiply colour, how much of the picture it takes, and how
-    // far its edge feathers into the room across the walls' outline
-    // (lighting.js paintIndoorMask), map px.
     maskColour: 0x0a0d12, maskAlpha: 0.86, maskFeatherPx: 2,
-    // The plank floor's scale against the cell (building_overlay.js
-    // patternFor 'home'): 1/n, n planks' worth per native tile.
     floorTexScale: 0.5,
-    // Where the planks sit against the cell lattice, px: the plank art's
-    // board joints fall 4px into its 32px swatch (2px at floorTexScale), so
-    // this lays one row of joints on every cell line instead of 2px beside it.
     floorTexOffsetPx: [-2, 0],
-    // How the floor rules its cells (building_overlay.js drawHomeFloor):
-    // solid (no gap) at this alpha, over the ground grid's ink and weight.
     floorGrid: { gap: 0, alpha: 0.22 },
   },
-  // Is the cell (dx, dy) from the wagon cell one of the house's?
+  // Is the cell (dx, dy) from the cabin cell one of the house's?
   inHouse(dx, dy) {
     const { minCell, maxCell } = this.HOUSE;
     return dx >= minCell && dx <= maxCell && dy >= minCell && dy <= maxCell;
   },
-  // The 2×2 ring in world metres, offset half a cell from the saved anchor,
-  // clockwise on screen: NW, NE, SE, SW.
   houseRingM(cx, cy, cellM, minCell = this.HOUSE.minCell) {
     const { maxCell } = this.HOUSE;
     const shift = (minCell + maxCell) * cellM / 2;
@@ -239,22 +138,12 @@ const HomeArea = {
     return [{ x: cx - half, y: cy - half }, { x: cx + half, y: cy - half },
       { x: cx + half, y: cy + half }, { x: cx - half, y: cy + half }];
   },
-  // How far (cells) from Home's anchor cell a road cell may be and still
-  // decide the door's wall (scene_venues.js _homeDoorSideToStreet): the
-  // door faces the nearest street; only with none that near does the
-  // placement heading decide (doorSide).
-  DOOR_STREET_CELLS: 6,
-  // Which wall the door is in when no street is near: the side facing the
-  // player's anchor, which sits at the turned WAGON_OFFSET's opposite. A
-  // diagonal heading ties and takes the north/south answer.
   doorSide(heading = 0) {
-    // In CELLS, as placed: the anchor is the turned WAGON_OFFSET's opposite.
     const w = this.placementOffsets(heading).wagon;
     const px = -w.dx, py = -w.dy;
-    if (Math.abs(py) >= Math.abs(px)) return py > 0 ? 'S' : 'N';   // a diagonal ties: north/south
+    if (Math.abs(py) >= Math.abs(px)) return py > 0 ? 'S' : 'N';
     return px > 0 ? 'E' : 'W';
   },
-  // The doorway's centre on that wall, world metres.
   doorPointM(cx, cy, cellM, side, minCell = this.HOUSE.minCell) {
     const { maxCell } = this.HOUSE;
     const shift = (minCell + maxCell) * cellM / 2;

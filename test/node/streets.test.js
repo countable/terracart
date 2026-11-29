@@ -346,104 +346,6 @@
     assert.eq(shape(S.unflatten([6, 9, 0, 4])), '0..4 6..9', 'and comes back sorted');
   });
 
-  // ── The dwell ─────────────────────────────────────────────────────────
-  const DWELL = 2000;
-
-  test('streets sight: nothing ripens before the dwell is up', () => {
-    const sight = S.createSight();
-    sight.snapshot(0, 'k', [[0, 100]]);
-    assert.eq(sight.ripe(0, DWELL, 'k').length, 0, 'the instant it came into sight');
-    assert.eq(sight.ripe(1999, DWELL, 'k').length, 0, 'a millisecond short');
-    assert.eq(sight.ripe(500, DWELL, 'nobody').length, 0, 'and an unwatched key is empty');
-  });
-
-  test('streets sight: the whole window in sight ripens', () => {
-    const sight = S.createSight();
-    sight.snapshot(0, 'k', [[0, 100]]);
-    assert.eq(shape(sight.ripe(2000, DWELL, 'k')), '0..100', 'at exactly the dwell');
-    assert.eq(shape(sight.ripe(5000, DWELL, 'k')), '0..100', 'and after it');
-  });
-
-  test('streets sight: a stretch that left mid-window is not ripe', () => {
-    // The rule is CONTINUOUS sight. A street the player walked past, turned
-    // away from and came back to has not been watched for two seconds.
-    const sight = S.createSight();
-    sight.snapshot(0, 'k', [[0, 100]]);
-    sight.snapshot(1000, 'k', []);          // out of reach — the clock is dropped
-    assert.eq(sight.keys().length, 0, 'and the key with it');
-    sight.snapshot(1200, 'k', [[0, 100]]);  // back again
-    assert.eq(sight.ripe(3000, DWELL, 'k').length, 0, 'only 1800 ms of the window');
-    assert.eq(shape(sight.ripe(3200, DWELL, 'k')), '0..100', 'two full seconds later it is ripe');
-  });
-
-  test('streets sight: only the metres held for the WHOLE window ripen', () => {
-    // The reach slid along the street: 0..100 was in sight, then only 60..140.
-    // What has been watched throughout is the overlap, and nothing else — the
-    // rest starts its own clock from where it came in.
-    const sight = S.createSight();
-    sight.snapshot(0, 'k', [[0, 100]]);
-    sight.snapshot(1000, 'k', [[60, 140]]);
-    assert.eq(shape(sight.ripe(2000, DWELL, 'k')), '60..100', 'the intersection only');
-    // Once the older snapshot has aged out of the window entirely, the newer
-    // stretch is the whole answer.
-    assert.eq(shape(sight.ripe(3000, DWELL, 'k')), '60..140', 'a second later, all of it');
-  });
-
-  test('streets sight: a stretch that shrank to nothing ripens nothing', () => {
-    const sight = S.createSight();
-    sight.snapshot(0, 'k', [[0, 50]]);
-    sight.snapshot(500, 'k', [[80, 120]]);   // no overlap at all
-    assert.eq(sight.ripe(2000, DWELL, 'k').length, 0, 'they share no metres');
-  });
-
-  test('streets sight: pruning keeps the boundary snapshot', () => {
-    // The snapshot that was CURRENT when the window opened is what says what
-    // was in sight at that instant; prune it and the street can never ripen.
-    const sight = S.createSight();
-    for (let t = 0; t <= 10000; t += 100) sight.snapshot(t, 'k', [[0, 100]]);
-    assert.eq(shape(sight.ripe(10000, DWELL, 'k')), '0..100', 'ripe over a long watch');
-    // Asked again at the same instant — the prune must not have eaten the
-    // boundary out from under the second call.
-    assert.eq(shape(sight.ripe(10000, DWELL, 'k')), '0..100', 'and ripe again');
-    assert.eq(shape(sight.ripe(10500, DWELL, 'k')), '0..100', 'and still ripe later');
-  });
-
-  test('streets sight: ripeAll reports every street that is ready, and only those', () => {
-    const sight = S.createSight();
-    sight.snapshot(0, 'a', [[0, 100]]);
-    sight.snapshot(0, 'b', [[0, 50]]);
-    sight.snapshot(1500, 'c', [[0, 10]]);    // too new
-    const all = sight.ripeAll(2000, DWELL);
-    assert.eq(all.length, 2, 'two ripe');
-    const byKey = Object.fromEntries(all.map((r) => [r.key, shape(r.intervals)]));
-    assert.eq(byKey.a, '0..100');
-    assert.eq(byKey.b, '0..50');
-    assert.eq(byKey.c, undefined, 'the newcomer waits its turn');
-    assert.eq(sight.ripeAll(0, DWELL).length, 0, 'nothing is ripe at the start');
-  });
-
-  test('streets sight: drop and clear forget the clock', () => {
-    const sight = S.createSight();
-    sight.snapshot(0, 'a', [[0, 100]]);
-    sight.snapshot(0, 'b', [[0, 100]]);
-    sight.drop('a');
-    assert.eq(sight.keys().join(','), 'b', 'a is forgotten');
-    assert.eq(sight.ripe(9000, DWELL, 'a').length, 0, 'and starts over when it returns');
-    sight.clear();
-    assert.eq(sight.keys().length, 0, 'and clear forgets the lot');
-    assert.eq(sight.ripeAll(9000, DWELL).length, 0);
-  });
-
-  test('streets sight: what it hands back is a copy', () => {
-    // app.js restores straight out of this list; mutating it must not rewrite
-    // what the sight still believes it is watching.
-    const sight = S.createSight();
-    sight.snapshot(0, 'k', [[0, 100]]);
-    const got = sight.ripe(2000, DWELL, 'k');
-    got[0][1] = 5;
-    assert.eq(shape(sight.ripe(2000, DWELL, 'k')), '0..100', 'the sight is unharmed');
-  });
-
   // ── The save ──────────────────────────────────────────────────────────
   const TK = '14/8190/5443';
   const LK = '12345:deadbeef';
@@ -535,31 +437,21 @@
 
   // ── The whole loop, end to end ────────────────────────────────────────
   test('streets: a walk down a street restores exactly the metres walked', () => {
-    // A straight residential way across the tile, the player standing beside
-    // it with a 3×3 reach, holding still for the dwell. What restores is the
-    // three cells of street in reach — not the way, not the cells.
     const f = feat(4242, 'residential', [pt(0, 55), pt(1000, 55)]);
     const line = f.geom[0];
     const key = S.lineKey(f, 0);
     const save = {};
-    const sight = S.createSight();
     const seen = S.intersect(
       S.reachIntervals(line, MVT_TO_M, CELL_M, box(4, 6, 4, 6)),
       S.tileSpans(line, MVT_TO_M, EXTENT));
     const fresh = S.subtract(seen, S.restoredList(save, TK, key));
-    sight.snapshot(0, `${TK}|${key}`, fresh);
-    assert.eq(sight.ripeAll(1000, DWELL).length, 0, 'a second is not enough');
-    const ripe = sight.ripeAll(2000, DWELL);
-    assert.eq(ripe.length, 1, 'the street ripens');
-    const out = S.restore(save, TK, key, ripe[0].intervals);
+    const out = S.restore(save, TK, key, fresh);
     assert.eq(out.addedM, 30, 'thirty metres, which is what the reach covered');
-    // …and the run the overlay strokes is that exact stretch of the street.
     const pts = S.subLineM(line, MVT_TO_M, out.newly[0][0], out.newly[0][1]);
     assert.eq(pts.length, 2, 'a straight run');
     near(pts[0].x, 40, 1e-9, 'from 40 m');
     near(pts[1].x, 70, 1e-9, 'to 70 m');
-    // Standing there another second earns nothing more.
-    const round2 = S.restore(save, TK, key, ripe[0].intervals);
+    const round2 = S.restore(save, TK, key, fresh);
     assert.eq(round2.addedM, 0, 'the street is already clean');
   });
 

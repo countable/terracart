@@ -1,30 +1,28 @@
 (function () {
   function withSites(fn) {
-    const oldOffer = Houses.wreckOffer, oldBlessed = Houses.isBlessedSite;
+    const oldOffer = Houses.wreckOffer;
     Houses.wreckOffer = (save, o) => save.offers?.[Houses.castleKey(o) || o.id] || null;
-    Houses.isBlessedSite = (save, o) => !!save.blessed?.[Houses.castleKey(o) || o.id];
-    try { fn(); } finally { Houses.wreckOffer = oldOffer; Houses.isBlessedSite = oldBlessed; }
+    try { fn(); } finally { Houses.wreckOffer = oldOffer; }
   }
-  test('wreck shine: every special offer shares the shine cue without Magic Hammer powers', () => withSites(() => {
+  test('wreck shine: shiny site wrecks share the shine cue before restoration', () => withSites(() => {
     const house = { kind: 'house', id: 'site', tier: 9 };
-    for (const key of ['discount', 'blessed', 'contract']) {
-      const save = { offers: { site: { key } } };
-      assert.truthy(Render.buildingShines(save, house), key);
-      assert.falsy(Houses.isShinyHouse(save, house), 'visual marking does not grant the Magic Hammer benefit');
-      assert.eq(Houses.priceMul(save, house), 1, 'no Magic Hammer trading discount');
-    }
+    const save = { offers: { site: Houses.WRECK_OFFER } };
+    assert.truthy(Render.buildingShines(save, house), 'unrestored shiny site shines');
+    assert.falsy(Houses.isShinyHouse(save, house), 'unrestored wreck is not yet a shiny house');
+    assert.eq(Houses.priceMul(save, house), 1, 'no trading discount before restore');
     assert.falsy(Render.buildingShines({}, house), 'ordinary wreck remains unmarked');
-    assert.falsy(Render.buildingShines({ offers: { site: { key: 'discount' } } }, { kind: 'tree', id: 'site' }));
+    assert.falsy(Render.buildingShines({ offers: { site: Houses.WRECK_OFFER } }, { kind: 'tree', id: 'site' }));
   }));
-  test('wreck shine: completed blessed sites keep their glow while spent offers stop shining', () => withSites(() => {
+  test('wreck shine: restored shiny sites and legacy blessed sites keep their glow while ordinary builds stop shining', () => withSites(() => {
     const house = { kind: 'house', id: 'site', tier: 9 };
-    const save = { restoredHouses: { site: 'plain' }, blessed: { site: true } };
-    assert.truthy(Render.buildingShines(save, house));
-    assert.falsy(Houses.isShinyHouse(save, house));
-    delete save.blessed.site;
-    assert.falsy(Render.buildingShines(save, house));
-    save.shinyHouses = { site: true };
-    assert.truthy(Render.buildingShines(save, house), 'Magic Hammer visual remains supported');
+    const save = { restoredHouses: { site: 'plain' }, shinyHouses: { site: 1 } };
+    assert.truthy(Render.buildingShines(save, house), 'shinyHouses keeps the glow');
+    assert.truthy(Houses.isShinyHouse(save, house));
+    delete save.shinyHouses.site;
+    assert.falsy(Render.buildingShines(save, house), 'ordinary restored house stops shining');
+    save.wreckOffers = { site: 'blessed' };
+    assert.truthy(Houses.isShinyHouse(save, house), 'legacy blessed save stays shiny');
+    assert.truthy(Render.buildingShines(save, house), 'legacy blessed save keeps its glow');
   }));
   test('wreck shine: only house wreck offers produce a site light and all-renderer sparkle', () => {
     const save = {};

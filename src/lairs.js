@@ -716,8 +716,6 @@
   // building footing, and a guard drawn over a roof reads as a bug however it
   // got there. One cell out is close enough to read as "this ruin is held".
   const LAIR_RING_PAD_CELLS = 1;
-  // Ordinary ruin guards gather by the doorway, before the nearest street.
-  const LAIR_FRONTAGE_CELLS = 3;
   // Preserve the original polar draws first, then exhaust legal seats in
   // the same feature ring. Core/floor/cloud formations retain exact authored
   // placement: their geometry is part of the building encounter.
@@ -892,55 +890,6 @@
     return idx;
   }
 
-  // Use the renderer's doorway-side selection on source geometry, independent
-  // of loaded neighbours or the camera. Buffered MVT streets cover tile seams.
-  // Geometry belongs to the generated entry; residency may ask for the same
-  // frontage many times. Never cache seats or their live eligibility here.
-  const frontageCache = new WeakMap();
-  function buildingFront(entry, cand, cellM, tileEdgeM) {
-    const shape = cand.shape, B = root.BuildingLowPoly, R = root.RoadOverlay;
-    if (!shape?.ring || !B?.streetDoor || !R?.transportLines) return null;
-    let cache = frontageCache.get(entry);
-    if (!cache || cache.layers !== entry.layers || cache.cellM !== cellM || cache.tileEdgeM !== tileEdgeM) {
-      cache = { layers: entry.layers, cellM, tileEdgeM, fronts: new WeakMap(), streets: null };
-      frontageCache.set(entry, cache);
-    }
-    let saved = cache.fronts.get(shape);
-    if (!saved || saved.ring !== shape.ring || saved.door !== shape.door) {
-      saved = { ring: shape.ring, door: shape.door, front: findBuildingFront() };
-      cache.fronts.set(shape, saved);
-    }
-    if (!saved.front) return null;
-    return { ...saved.front,
-      halfSpan: Math.min(LAIR_FRONTAGE_CELLS * cellM, Math.max(cellM, Math.hypot(cand.halfW, cand.halfH))) };
-
-    function findBuildingFront() {
-      const scale = root.SpriteLayout.CELL_PX / cellM;
-      const points = [];
-      for (let i = 0; i < shape.ring.length; i += 2)
-        points.push({ x: shape.ring[i] * scale, y: shape.ring[i + 1] * scale });
-      let door;
-      if (shape.door) {
-        const at = { x: shape.door.x * scale, y: shape.door.y * scale };
-        door = B.edgeDoor(points, B.ringEdgeNearest(points, at));
-        if (door) door = { ...door, center: at, distance: Infinity };
-      } else {
-        if (!entry.layers) return null;
-        if (!cache.streets) {
-          cache.streets = [];
-          for (const { line, mvtToM } of R.transportLines([{ entry: { layers: entry.layers, tileEdgeM }, tx: 0, ty: 0 }]))
-            for (let i = 1; i < line.length; i++)
-              cache.streets.push([line[i - 1], line[i]].map(p => ({ x: p.x * mvtToM * scale, y: p.y * mvtToM * scale })));
-        }
-        door = B.streetDoor(points, cache.streets);
-      }
-      if (!door) return null;
-      return { x: door.center.x / scale, y: door.center.y / scale,
-        normal: door.normal, along: door.along,
-        depth: Math.min(LAIR_FRONTAGE_CELLS * cellM, door.distance / scale) };
-    }
-  }
-
   // ── Waking one ruin ──────────────────────────────────────────────────────
   // The guards of ONE structure, seeded from that structure alone. Returns the
   // creature objects to add — the same shape spawnInTile builds, plus
@@ -973,30 +922,22 @@
       (entry.objects || []).filter((obj) => !generated.has(obj) && root.PushBlocks?.isBlock(obj)));
   }
 
-  // Seat one guard on the generated layer, preserving exact seatPolar RNG draws
-  // and falling back to a deterministic frontage/ring scan when tries miss.
+  // Seat one guard on the generated layer in a 1-cell ring around the anchor,
+  // preserving exact seatPolar RNG draws and falling back to a deterministic
+  // ring scan when tries miss.
   function seatGuardCell(ctx, spec, id, kind, rng) {
-    const { cand, N, cellM, ox, oy, radii, front, facing, genGrid, foeOpts, roadOwner, reservedSeats, sameOwner } = ctx;
+    const { cand, N, cellM, ox, oy, radii, facing, genGrid, foeOpts, roadOwner, reservedSeats, sameOwner } = ctx;
     const guardCell = (ix, iy) => (!roadOwner || roadOwner(ix, iy) === cand._street)
       && root.CreatureSpawns.isSpawnCell(genGrid, N, N, ix, iy, foeOpts, kind);
     const ringLike = !spec.place || spec.place === 'ring';
-    const frontage = front && ringLike;
-    const onFront = (lx, ly) => {
-      const dx = lx - front.x, dy = ly - front.y;
-      const out = dx * front.normal.x + dy * front.normal.y;
-      return out >= cellM * .5 && out <= front.depth
-        && Math.abs(dx * front.along.x + dy * front.along.y) <= front.halfSpan;
-    };
     for (let a = 0; a < LAIR_SEAT_TRIES; a++) {
       const p = seatPolar(spec, a, facing, rng);
       const r = radii[p.base] * p.rMul;
-      const offset = frontage ? Math.sin(p.ang) * front.halfSpan : 0;
-      const outward = frontage ? Math.min(front.depth, cellM * p.rMul) : 0;
-      const lx = frontage ? front.x + front.normal.x * outward + front.along.x * offset : cand.lx + Math.cos(p.ang) * r;
-      const ly = frontage ? front.y + front.normal.y * outward + front.along.y * offset : cand.ly + Math.sin(p.ang) * r;
+      const lx = cand.lx + Math.cos(p.ang) * r;
+      const ly = cand.ly + Math.sin(p.ang) * r;
       const ix = Math.floor(lx / cellM), iy = Math.floor(ly / cellM);
       if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
-      if (frontage && (!onFront((ix + .5) * cellM, (iy + .5) * cellM) || reservedSeats.has(iy * N + ix))) continue;
+      if (ringLike && reservedSeats.has(iy * N + ix)) continue;
       if (!guardCell(ix, iy)) continue;
       const seat = (p.core || p.over) ? { x: ox + lx, y: oy + ly, ix, iy }
         : { x: ox + (ix + 0.5) * cellM, y: oy + (iy + 0.5) * cellM, ix, iy };
@@ -1004,19 +945,17 @@
     }
     if (!ringLike) return null;
     const band = spec.band || [1, 1.35], outer = radii.ring * band[1];
-    const r = Math.ceil((frontage ? Math.hypot(front.halfSpan, front.depth) : outer) / cellM + 1);
-    const centreX = Math.floor((frontage ? front.x : cand.lx) / cellM), centreY = Math.floor((frontage ? front.y : cand.ly) / cellM);
+    const r = Math.ceil(outer / cellM + 1);
+    const centreX = Math.floor(cand.lx / cellM), centreY = Math.floor(cand.ly / cellM);
     let best = null, rank = Infinity;
     for (let iy = Math.max(0, centreY - r); iy <= Math.min(N - 1, centreY + r); iy++) {
       for (let ix = Math.max(0, centreX - r); ix <= Math.min(N - 1, centreX + r); ix++) {
         const at = iy * N + ix, lx = (ix + .5) * cellM, ly = (iy + .5) * cellM;
         const distance = Math.hypot(lx - cand.lx, ly - cand.ly);
-        if ((frontage ? !onFront(lx, ly) : distance < radii.ring * band[0] - cellM * Math.SQRT1_2
-            || distance > outer + cellM * Math.SQRT1_2)
+        if (distance < radii.ring * band[0] - cellM * Math.SQRT1_2
+            || distance > outer + cellM * Math.SQRT1_2
             || reservedSeats.has(at) || !sameOwner(at) || !guardCell(ix, iy)) continue;
-        const score = frontage ? Math.hypot(lx - front.x, ly - front.y) / cellM
-          + hashKey(`${id}:fallback:${ix}:${iy}`) / 0x100000000
-          : hashKey(`${id}:fallback:${ix}:${iy}`);
+        const score = hashKey(`${id}:fallback:${ix}:${iy}`);
         if (score < rank) { rank = score; best = { x: ox + lx, y: oy + ly, ix, iy }; }
       }
     }
@@ -1120,16 +1059,12 @@
       return entry.grid !== genGrid && entry.grid[at] !== genGrid[at]
         && !WG.isWalkable(entry.grid[at]);
     };
-    // A keep seats inside (CORE_SEATED_TIERS); an ordinary ruin uses its
-    // street-facing doorway frontage, or its old ring when no door is known. seatR is the knot's / ring's radius either way,
-    // and it is the `lairR` both chase rings are offset by — for a GROUP too,
-    // whatever mix of placements its members take, so the garrison still
-    // notices and gives up as one. A group member is placed by its own spec
-    // (seatPolar): the knot (coreR) or the ring (ringR) by its place.
+    // A keep seats inside (CORE_SEATED_TIERS); an ordinary ruin seats in a
+    // clean 1-cell ring around the building anchor. seatR is the knot's / ring's
+    // radius either way, and it is the `lairR` both chase rings are offset by.
     const core = CORE_SEATED_TIERS.has(cand.tier);
     const radii = seatRadii(cand.halfW, cand.halfH, cellM);
     const seatR = core ? radii.core : radii.ring;
-    const front = !core ? buildingFront(entry, cand, cellM, tileEdgeM) : null;
     const plainSpec = { place: core ? 'core' : 'ring', of: nWorld };
     const C = root.Combat;
     const reservedSeats = new Set();
@@ -1144,7 +1079,7 @@
       }
       return true;
     };
-    const seatCtx = { cand, N, cellM, ox, oy, radii, front, facing, genGrid, foeOpts, roadOwner, reservedSeats, sameOwner };
+    const seatCtx = { cand, N, cellM, ox, oy, radii, facing, genGrid, foeOpts, roadOwner, reservedSeats, sameOwner };
     const out = [];
     // A DAILY tier's guard carries the UTC day in its id (see DAILY_TIERS).
     const day = DAILY_TIERS.has(cand.tier)

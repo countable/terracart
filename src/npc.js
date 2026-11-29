@@ -424,12 +424,27 @@ const NPC = (() => {
   const CHILD_SCALE = 0.77;
   const STORY_ROLES = {
     warden: { label: 'Warden', name: 'Bryn', art: 'npc_bryn', minMemories: 3 },
-    witness: { label: 'Survivor', name: 'Maud', art: 'npc_maud', minMemories: 6, arrives: 'rescue' },
+    witness: { label: 'Survivor', name: 'Maud', art: 'npc_maud', minMemories: 6,
+      gift: Object.freeze({ kind: 'item', id: 'starfruit_seed', qty: 1 }),
+      giftBody: 'You made the lane safe again. Thank you! Take this starfruit seed.',
+      giftFullBody: 'Thank you for helping clear the lane. Make room in your bag; I have a starfruit seed for you.' },
     wanderer: { label: 'Wanderer', name: 'Tilly', art: 'npc_tilly', housedArt: 'npc_tilly_happy', artScale: CHILD_SCALE, minMemories: 0 },
     believer: { label: 'Believer', name: 'Edda', art: 'npc_edda', minMemories: 9 },
     archaeologist: { label: 'Dragon Archaeologist', name: 'Orrin', art: 'npc_orrin', minMemories: 0, radiusM: 250 },
     stranger: { label: 'Newcomer', name: 'White-haired woman', minMemories: 11, transient: true },
-    miner: { label: 'Miner', name: 'Cobb', minMemories: 0, arrives: 'underground' },
+    miner: { label: 'Miner', name: 'Cobb', minMemories: 5,
+      introPages: Object.freeze([
+        '<em>Shields his eyes from your light.</em>\n“A face! Fifty years, give or take, and all I have met down below is rock and worse. Cobb. I came down for ore before the roofs fell, and the way up… went.”',
+        '“I followed the noise of the mended street back to the sky. Find me a roof on the lane and I will keep you in torches. A man learns to make them, down there.”',
+      ]),
+      waitingLines: Object.freeze([
+        '<em>Squints at the sky.</em>\n“Daylight. I had stopped believing in it. Find me a roof on the lane and I will keep you in torches.”',
+        '“Fifty years of rock, and now a street. I would take any roof that stands.”',
+      ]),
+      housedLines: Object.freeze([
+        '“A roof, and the sky where it belongs. I still make torches; old habits keep a man alive.”',
+        '<em>Turns a torch in his hands.</em>\n“Down there a light is the difference between a man and a ghost. Take mine.”',
+      ]) },
   };
   const STORY_NEIGHBOURS = Object.keys(STORY_ROLES);
   function storyNeighbour(id, role) {
@@ -445,7 +460,7 @@ const NPC = (() => {
   }
   function storyNeighbourDue(save, role) {
     const row = STORY_ROLES[role];
-    if (row?.arrives === 'underground') return typeof LostMiner !== 'undefined' && LostMiner.found(save);
+    if (role === 'miner' && save?.lostMiner?.status === 'found') return true;
     return memoriesOf(save) >= (row?.minMemories ?? 0);
   }
 
@@ -893,8 +908,9 @@ const NPC = (() => {
       body = RESTING_LINE;
     } else if (story && !housedScout) {
       body = story;
-    } else if (c.role === 'miner' && typeof LostMiner !== 'undefined') {
-      body = LostMiner.dialogue(scene, c, now);
+    } else if (c.role === 'miner') {
+      const housed = typeof NPCBenefits !== 'undefined' && NPCBenefits.homed(scene, c);
+      body = daily(housed ? STORY_ROLES.miner.housedLines : STORY_ROLES.miner.waitingLines);
     } else if (c.role === 'warden') {
       body = WARDEN_LINE;
     } else if (c.role === 'scholar') {
@@ -1041,8 +1057,29 @@ const NPC = (() => {
       });
       return;
     }
-    if (typeof StoryEncounters !== 'undefined' && StoryEncounters.interact(scene, c)) return;
-    if (typeof LostMiner !== 'undefined' && LostMiner.interact(scene, c)) return;
+    if (c.role === 'witness' && scene.save.storyEncounter?.status !== 'rewarded' && typeof MemoryStory !== 'undefined') {
+      const row = STORY_ROLES.witness;
+      MemoryStory.grantGiftDialog(scene, {
+        speaker: c, gift: row.gift, body: row.giftBody, fullBody: row.giftFullBody,
+        onCommit: () => {
+          scene.save.storyEncounter = { ...(scene.save.storyEncounter || {}), key: 'fourth_home', npcId: c.id, status: 'rewarded', greeted: true };
+        },
+        onFull: () => {
+          scene.save.storyEncounter = { ...(scene.save.storyEncounter || {}), key: 'fourth_home', npcId: c.id, status: 'grateful', greeted: true };
+          Save.persist(scene.save);
+        },
+      });
+      return;
+    }
+    if (c.role === 'miner' && scene.save.lostMiner?.status !== 'found' && typeof MemoryStory !== 'undefined') {
+      scene.save.lostMiner = { status: 'found', foundAt: Date.now() };
+      Save.persist(scene.save);
+      MemoryStory.showPages(scene, STORY_ROLES.miner.introPages, {
+        ...speech(c), portrait: portrait(scene, c), source: dialogSource(scene, c),
+        ...(offerAction ? { actions: [offerAction] } : {}),
+      });
+      return;
+    }
     if (c.role !== 'merchant' && c.role !== 'trader') { say(); return; }
     // No per-hour deal cap (shops_math.js header), but a peddling trader
     // rests briefly after a closed deal (ShopsMath.DEAL_COOLDOWN_MS — the same

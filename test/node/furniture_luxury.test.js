@@ -78,80 +78,20 @@
     assert.eq(Furniture.luxuryOf(scene.save),5);
     assert.eq(Object.keys(scene.save.discovered).join(','),before);
   }));
-  test('luxury: NPC exterior furnishings retain the best four and return replaced property', () => world(({scene,entry}) => {
-    const house = {id:'neighbour',kind:'house',x:12.5,y:2.5};
-    scene.save.npcHomes = {tilly:{houseId:house.id}};
-    scene.save.inv = [{id:'bed_quilted',count:4},{id:'lamp_floor',count:1}];
-    scene.save.selSlot = 0;
-    for (let i=0;i<4;i++) assert.truthy(Furniture.furnishHouse(scene,house,'bed_quilted').accepted);
-    assert.eq(Furniture.luxuryOf(scene.save,house.id),4);
-    assert.eq(Furniture.luxuryOf(scene.save),14,'player indoor luxury is independent');
-    assert.eq(Furniture.houseFurniture(scene.save,house.id).length,4);
-    const accepted = Furniture.furnishHouse(scene,house,'lamp_floor');
-    assert.truthy(accepted.accepted); assert.eq(accepted.replaced.itemId,'bed_quilted');
-    assert.eq(Inventory.count(scene.save,'bed_quilted'),1);
-    assert.eq(Inventory.count(scene.save,'lamp_floor'),0);
-    assert.eq(Furniture.luxuryOf(scene.save,house.id),12);
-    const refused = Furniture.furnishHouse(scene,house,'bed_quilted');
-    assert.falsy(refused.accepted,'equal luxury is retained in hand');
-    assert.lte([...refused.reason].length,30,'luxury refusal fits the map toast');
-    assert.eq(Inventory.count(scene.save,'bed_quilted'),1);
-    assert.eq(scene.save.furniture.length,5,'exterior furnishings never enter floor occupancy');
-    assert.eq(entry.objects.length,0,'no exterior furniture sprites replace the house');
-    scene.save = JSON.parse(JSON.stringify(scene.save));
+  test('luxury: Shiny Site boosts Home luxury once across reloads and NPC house furniture modal is dropped', () => world(({scene}) => {
+    assert.falsy(Furniture.isNpcHouse(scene, { id: 'neighbour', kind: 'house' }), 'NPC house furniture modal dropped');
+    assert.eq(typeof Furniture.furnishHouse, 'undefined', '4-slot NPC furnishing removed');
+    scene.save.shinyHouses = { home: 1 };
     Furniture.recompute(scene);
-    assert.eq(Furniture.luxuryOf(scene.save,house.id),12,'reload scores the saved furnishings');
-  }));
-  test('luxury: NPC furnishing refuses a full return stack without consuming the upgrade', () => world(({scene}) => {
-    const house = {id:'neighbour',kind:'house',x:12.5,y:2.5};
-    scene.save.npcHomes = {tilly:{houseId:house.id}};
-    scene.save.houseFurniture = {[house.id]:Array.from({length:4},(_,i)=>({id:`slot${i}`,itemId:'bed_quilted'}))};
-    scene.save.inv = [{id:'bed_quilted',count:Inventory.stackCap(scene.save)},{id:'lamp_floor',count:1}];
-    const full = Furniture.furnishHouse(scene,house,'lamp_floor');
-    assert.falsy(full.accepted);
-    assert.lte([...full.reason].length,30,'full-return refusal fits the map toast');
-    assert.eq(Inventory.count(scene.save,'lamp_floor'),1);
-    assert.eq(Furniture.houseFurniture(scene.save,house.id).length,4);
-    scene.save.npcHomes = {};
-    const vacant = Furniture.furnishHouse(scene,house,'lamp_floor');
-    assert.falsy(vacant.accepted,'unoccupied house does not consume furniture');
-    assert.lte([...vacant.reason].length,30,'unavailable-house refusal fits the map toast');
-  }));
-  test('luxury: picking up an NPC furnishing updates only its house and rejects a stale dialog', () => world(({scene}) => {
-    const house = {id:'neighbour',kind:'house',x:12.5,y:2.5};
-    const record = {id:'furnishing',itemId:'lamp_floor'};
-    scene.save.npcHomes = {tilly:{houseId:house.id}};
-    scene.save.houseFurniture = {[house.id]:[record]};
-    Object.assign(scene,{addToInv:(id,n)=>Inventory.add(scene.save,id,n).accepted,
-      _finishInventoryChange(){},flashAtPlayer(){}});
-    Furniture.recompute(scene);
-    assert.eq(Furniture.luxuryOf(scene.save,house.id),9);
-    assert.truthy(SceneFurniture.prototype.pickupHouseFurniture.call(scene,house,record));
-    assert.eq(Furniture.luxuryOf(scene.save,house.id),0);
-    assert.eq(Furniture.luxuryOf(scene.save),14);
-    assert.eq(Inventory.count(scene.save,'lamp_floor'),1);
-    assert.falsy(SceneFurniture.prototype.pickupHouseFurniture.call(scene,house,record));
-    assert.eq(Inventory.count(scene.save,'lamp_floor'),1);
-  }));
-  test('luxury: Blessed Site boosts plain houses and adopted Home once across reloads', () => world(({scene}) => {
-    scene.save.restoredHouses = { neighbour: 'plain', shop: 'shop' };
-    scene.save.wreckOffers = { neighbour: 'blessed', shop: 'blessed', home: 'blessed' };
-    scene.save.houseFurniture = {
-      neighbour: [{ id: 'cot', itemId: 'bed_quilted' }],
-      shop: [{ id: 'shop-cot', itemId: 'bed_quilted' }],
-    };
-    Furniture.recompute(scene);
-    assert.eq(scene.save.houseLuxury.neighbour.score, 1, 'cache retains unmodified furniture sum');
-    assert.eq(Furniture.luxuryOf(scene.save, 'neighbour'), 1.5, 'fractional half point is preserved');
-    assert.eq(Furniture.luxuryOf(scene.save, 'shop'), 1, 'shop blessing has its own benefit');
-    assert.eq(Furniture.luxuryOf(scene.save), 21, 'adopted Home retains site blessing');
+    assert.eq(scene.save.houseLuxury.home.score, 14, 'cache retains unmodified furniture sum');
+    assert.eq(Furniture.luxuryOf(scene.save), 21, 'shiny Home receives +50% luxury bonus');
     scene.save = JSON.parse(JSON.stringify(scene.save));
     Furniture.recompute(scene);
     Furniture.recompute(scene);
-    assert.eq(Furniture.luxuryOf(scene.save, 'neighbour'), 1.5, 'reconciliation never compounds');
+    assert.eq(Furniture.luxuryOf(scene.save), 21, 'reconciliation never compounds');
+    // Legacy blessed site save also retains bonus through unified isShinyHouse.
+    delete scene.save.shinyHouses;
+    scene.save.wreckOffers = { home: 'blessed' };
     assert.eq(Furniture.luxuryOf(scene.save), 21);
-    scene.save.houseFurniture.neighbour = [];
-    Furniture.recompute(scene);
-    assert.eq(Furniture.luxuryOf(scene.save, 'neighbour'), 0, 'blessing does not grant free furnishings');
   }));
 })();

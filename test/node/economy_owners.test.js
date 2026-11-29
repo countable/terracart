@@ -76,9 +76,9 @@ test('economy: Gear.gearTier / canUpgrade are the one downgrade guard', () => {
   assert.falsy(/this\.save\.relics\?\.\[offer\.slot\]\?\.tier/.test(SHOPS_SRC), 'and keep no ternary of their own');
 });
 
-test('economy: one re-roll ladder family — the trader re-rolls at the smith\'s price', () => {
+test('economy: one flat re-roll price — the trader re-rolls at the smith\'s price', () => {
   for (let n = 0; n < 8; n++) assert.eq(ShopsMath.traderRerollCost(n), ShopsMath.smithyRerollCost(n), `rung ${n}`);
-  assert.eq([0, 1, 2, 3].map(ShopsMath.traderRerollCost).join(), '5,7,10,15');
+  assert.eq([0, 1, 2, 3].map(ShopsMath.traderRerollCost).join(), '5,5,5,5');
   assert.falsy(/5 \* Math\.pow\(2/.test(SHOPS_SRC), 'the doubling ladder is gone');
   assert.falsy(/_traderRerollSecondary\(sx, sy, house, recordDeal, offer\) \{[\s\S]{0,400}?label:/.test(SHOPS_SRC),
     'the trader builds no button of its own');

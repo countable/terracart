@@ -24,7 +24,7 @@
       ...over,
     };
     for (const name of ['_macroStory', '_storySplashOnce', '_macroTransaction', '_enqueueCeremony', '_drainCeremonies', '_dialogOpen', '_presentInn', '_presentSleep', '_afterRest',
-      '_presentCurio', '_presentTraining', '_presentStallOffer', '_settleDeal', '_guildBountyDefeat']) s[name] = method(name);
+      '_presentCurio', '_presentTraining', '_presentStallOffer', '_settleDeal', '_presentGuildhall']) s[name] = method(name);
     s.invRoomFor = id => Inventory.roomFor(s.save, id);
     s.addToInv = (id, n, flash, opts) => { s.grantOptions = opts; return Inventory.add(s.save, id, n).accepted; };
     return s;
@@ -89,25 +89,25 @@
     s.offers.at(-1).onCancel();
     assert.eq(s.events.join(), 'committed,committed,read');
   });
-  boothTest('booth scriptorium: one Book each, the next scriptorium asks 4× the last', () => {
+  boothTest('booth scriptorium: flat stall price for Books and Torches across scriptoria', () => {
     const s = fixture();
     const row = Macros.KIND_DIALOG.scriptorium;
     const counter = (o) => ({ boothKind: 'scriptorium', items: row.stock(o, s.save), title: row.title,
-      restock: () => row.stock(o, s.save), priceOf: (save, id) => row.price(o, save, id),
-      bought: (save, id, n, unit) => row.bought(o, save, id, n, unit) });
-    const first = Macros.scriptoriumPrice(s.save, 'book');
+      restock: () => row.stock(o, s.save) });
+    const flat = ShopsMath.standPrice(s.save, ShopsMath.listPrice(s.save, 'book'));
     s._presentStallOffer(0, 0, counter({ id: 'scrip-1' }));
     assert.includes(s.offers.at(-1).get, ITEM_BY_ID.book.name);
+    assert.includes(s.offers.at(-1).cost, s.moneyHTML(flat));
     s.offers.at(-1).onAccept();
-    assert.eq(s.save.money, 10000 - first);
+    assert.eq(s.save.money, 10000 - flat);
     s.offers.at(-1).repeat();
-    assert.includes(s.offers.at(-1).get, ITEM_BY_ID.torch.name, 'the shelf moves on to the torch');
-    assert.eq(s.offers.at(-1).tabs, undefined, 'no Book tab is left');
+    assert.includes(s.offers.at(-1).get, ITEM_BY_ID.book.name, 'Books stay on the counter');
+    assert.truthy(s.offers.at(-1).tabs.some(t => t.label.includes(ITEM_BY_ID.torch.name)), 'torches share the shelf');
     s._presentStallOffer(0, 0, counter({ id: 'scrip-2' }));
-    assert.includes(s.offers.at(-1).get, ITEM_BY_ID.book.name, 'another scriptorium has its own Book');
-    assert.includes(s.offers.at(-1).cost, s.moneyHTML(first * 4), 'at four times the last');
+    assert.includes(s.offers.at(-1).get, ITEM_BY_ID.book.name, 'another scriptorium has the same Book');
+    assert.includes(s.offers.at(-1).cost, s.moneyHTML(flat), 'at the same flat stall price');
     s.offers.at(-1).onAccept();
-    assert.eq(s.save.money, 10000 - first * 5);
+    assert.eq(s.save.money, 10000 - flat * 2);
     assert.eq(Inventory.count(s.save, 'book'), 2);
   });
   boothTest('booth shop: insufficient cash or a refused grant neither charges nor confirms', () => {
@@ -153,27 +153,41 @@
     assert.includes(s.messages[0].body, 'memory has returned');
     s.offers[0].onAccept(); assert.eq(s.messages.length, 1);
   });
-  boothTest('booth guildhall: receipt repeats for completed bounties but never pays a pack twice', () => {
+  boothTest('booth guildhall: receipt repeats for completed bounties but never pays a quest twice', () => {
     const s = fixture();
+    const dress = { kind: Macros.KIND_DIALOG.guildhall.modal, art: Macros.KIND_DIALOG.guildhall.art };
+    let expectedPay = 0;
     for (let i = 0; i < 2; i++) {
-      s.save.guildBounty = { id: 'hunt' + i, pay: 30, foes: [{ id: 'foe' + i }] };
-      const victim = { id: 'foe' + i, bounty: 'hunt' + i };
-      s._guildBountyDefeat(victim); s._guildBountyDefeat(victim);
+      const hall = { id: 'hall-' + i };
+      s._presentGuildhall(0, 0, hall, dress);
+      s.offers.at(-1).onAccept();
+      const q = Macros.guildQuest(s.save, hall);
+      assert.truthy(q && q.verb === 'kill', 'bounty quest posted');
+      Quests.onKill(s.save, q.target);
+      s._presentGuildhall(0, 0, hall, dress);
+      const claimOffer = s.offers.at(-1);
+      claimOffer.onAccept();
+      claimOffer.onAccept();   // second tap cannot pay twice
+      expectedPay += q.reward;
+      assert.includes(s.messages.at(-1).body, s.moneyHTML(q.reward));
       s.messages.at(-1).onDismiss();   // the next receipt waits for this one
     }
     assert.eq(s.messages.length, 2);
-    assert.eq(s.save.money, 10060);
-    assert.includes(s.messages[0].body, s.moneyHTML(30));
+    assert.eq(s.save.money, 10000 + expectedPay);
   });
   boothTest('booth bounty: a busy shop keeps its dialog while the paid receipt waits', () => {
     const s = fixture();
+    const dress = { kind: Macros.KIND_DIALOG.guildhall.modal, art: Macros.KIND_DIALOG.guildhall.art };
     const previous = document.body;
     let busy = true;
     document.body = { classList: { contains: () => busy } };
     try {
-      s.save.guildBounty = { id: 'busy-hunt', pay: 30, foes: [{ id: 'busy-foe' }] };
-      s._guildBountyDefeat({ id: 'busy-foe', bounty: 'busy-hunt' });
-      assert.eq(s.save.money, 10030);
+      const hall = { id: 'busy-hall' };
+      const q = Macros.acceptGuildQuest(s.save, hall);
+      Quests.onKill(s.save, q.target);
+      s._presentGuildhall(0, 0, hall, dress);
+      s.offers.at(-1).onAccept();
+      assert.eq(s.save.money, 10000 + q.reward);
       assert.eq(s.messages.length, 0, 'the open shop has not been replaced');
       assert.eq(s._ceremonies.length, 1, 'the receipt waits in the ceremony queue');
       assert.eq(s._ceremonies[0].kind, 'receipt');

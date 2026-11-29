@@ -2912,22 +2912,6 @@
       return out;
     };
 
-    if (root.StreetSigns) for (const sign of (yield* root.StreetSigns.candidatesSteps({ ...idx, mvtToM:gM }, CELL_M))) {
-      const rec=sign.rec;
-      // The sign belongs to the junction, not to one road's corridor: either
-      // road's verge will seat it. Gone to seed keeps its life-cycle row
-      // continuous, so its sign keeps to the opposite verge.
-      activeVariant=null;
-      const c = root.StreetSigns.cornerSeats(sign, CELL_M, rec.variant === 'overgrown' ? { lineSide: -1 } : {})
-        .find(c => cellOk(c.ix, c.iy));
-      if(!c)continue;
-      claim(c.ix,c.iy);
-      res.objects.push(WG.makeObject('roadsign',
-        cx(c.ix) + (c.x / CELL_M - c.ix - .5) * frameCellM,
-        cy(c.iy) + (c.y / CELL_M - c.iy - .5) * frameCellM,
-        WG.cellId('street_sign',tx,ty,c.ix,c.iy),
-        { _street:rec.variant,directions:sign.directions }));
-    }
     const burnedSeen = new Set();
     // Barricade street key → every owned piece end in the
     // square (tile-local MVT points), in line order.

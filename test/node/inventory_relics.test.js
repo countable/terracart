@@ -160,7 +160,7 @@
     assert.eq(s.save.invCat, 'relics'); assert.eq(s.save.invPage, 1);
     assert.truthy(s.slots().some(slot => slot.dataset.slot === 0), 'pickup visible after six equipped slots');
     const tab = s.document.getElementById('inv-tabs').children.find(e => e.dataset.cat === 'relics');
-    assert.eq(tab.children.at(-1).textContent, '7', 'six equipped plus one carried');
+    assert.eq(tab.ariaLabel, 'Relics, 7 entries', 'six equipped plus one carried');
     assert.eq(s.save.selSlot, -1, 'pickup does not auto-select the carried item');
     s.click(s.slots().find(slot => slot.dataset.slot === 0));
     Inventory.remove(s.save, 'field_scope', 1);

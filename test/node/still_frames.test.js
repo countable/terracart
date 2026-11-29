@@ -125,9 +125,11 @@ test('still frames: draw() reads the quantised clock and gates before it touches
 test('still frames: the loop steps on a cap, and the profile can tell the cap from the passes', () => {
   const a = SCENE_SRC;
   assert.truthy(/const FPS_LIMIT_DEFAULT = 30;/.test(a), 'thirty steps a second by default');
+  assert.truthy(/runPreBootOnboarding\(\(\) => \{\s*game = window\.__game = new Phaser\.Game\(\{/.test(a),
+    'pre-boot onboarding gates Phaser.Game startup');
   const cfg = a.slice(a.indexOf('new Phaser.Game({'));
   assert.truthy(/fps: \{ limit: FPS_LIMIT \},/.test(cfg), 'the Phaser config carries the cap');
-  assert.truthy(/preBoot: \(game\) => installFrameCadence\(game\.loop\)/.test(cfg),
+  assert.truthy(/preBoot:\s*\((\w+)\)\s*=>\s*installFrameCadence\(\1\.loop\)/.test(cfg),
     'the cadence adapter is installed before Phaser binds its display callback');
   assert.truthy(/urlNumParam\('fps'\)/.test(a) && /urlNumParam\('rscale'\)/.test(a), 'both A/B knobs read off the URL');
   // The profile: still steps apart from walking ones, the lightmap apart

@@ -86,14 +86,10 @@ test('grass regrowth: cold foreground time pauses longgrass without moving or re
   assert.falsy(save.picked.includes('grass'), 'normal timer progress resumes after the band');
 });
 
-test('berry regrowth: a picked berry or poisonberry bush stands bare, then fruits again through the one grass table', () => {
-  // The bush stays (WILDPLANT_RULES pickedCrop → the plain bush) while its
-  // id is in `picked`; the regrowth sweep removes the id, and the berries are
-  // back. The golden berry bush is a one-time find: no row, no regrowth.
+test('berry regrowth: a picked berry or poisonberry bush clears cleanly, then fruits again through the one grass table', () => {
   for (const crop of ['berry', 'poisonberry']) {
     assert.truthy(SaveState.regrows(crop), crop + ' regrows');
     assert.eq(SaveState.WILD_REGROWTH[crop], SaveState.GRASS_REGROWTH_MEAN_MS, crop + ' shares the grass mean');
-    assert.eq(WILDPLANT_RULES[crop].pickedCrop, 'shrub', crop + ': picked, the bush stays');
   }
   assert.falsy(SaveState.regrows('goldenberry'), 'the golden bush does not');
   const save = { picked: ['wp-berry', 'wp-poisonberry', 'wp-goldenberry'] };
@@ -103,9 +99,7 @@ test('berry regrowth: a picked berry or poisonberry bush stands bare, then fruit
   assert.eq(Object.keys(save.grassRegrowth).sort().join(','), 'wp-berry,wp-poisonberry', 'two clocks, none for the golden bush');
   const sets = { picked: new Set(save.picked), burned: new Set() };
   for (const id of ['wp-berry', 'wp-poisonberry']) {
-    const view = Render.wildplantView(plants[id], sets);
-    assert.eq(view.crop, 'shrub', id + ' stands as a bare bush meanwhile');
-    assert.truthy(view._pickedRemnant);
+    assert.eq(Render.wildplantView(plants[id], sets), null, id + ' clears cleanly while regrowing');
   }
   const deadline = Math.max(save.grassRegrowth['wp-berry'], save.grassRegrowth['wp-poisonberry']);
   assert.truthy(SaveState.regrowGrass(save, deadline + 1));
@@ -128,7 +122,7 @@ test('grass regrowth: a tuft cleared from a tilled cell never grows back', () =>
   assert.truthy(SCENE_SRC.includes('SaveState.stopRegrowth(this.save, plant)'), 'the heartbeat checks tilled beds');
 });
 
-test('till: a standing bush blocks the hoe, a picked tuft does not', () => {
+test('till: an unpicked bush blocks the hoe, picked flora leaves the cell clear', () => {
   const key = 'till-blocker-fixture';
   const scene = { save: null, brokenRockSet: new Set() };
   WorldGen.tileCache.set(key, { wildplants: [
@@ -138,7 +132,7 @@ test('till: a standing bush blocks the hoe, a picked tuft does not', () => {
   try {
     const save = { picked: ['tb-berry', 'tb-grass'], burnedObjects: [] };
     scene.save = save;
-    assert.eq(groundObjectBlocker(scene, save, 0, 0, 1), 'A bush stands here.', 'picked berry bush still stands');
+    assert.eq(groundObjectBlocker(scene, save, 0, 0, 1), null, 'picked berry bush leaves the cell clear');
     assert.eq(groundObjectBlocker(scene, save, 10, 0, 1), null, 'picked grass leaves the cell clear');
     const fresh = { picked: [], burnedObjects: [] };
     scene.save = fresh;

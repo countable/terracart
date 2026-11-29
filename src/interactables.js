@@ -106,14 +106,6 @@ function boneCacheSkeleton(o) {
   return makeRng32(fnv1a(o.id + '#bone-skeleton'))() < .25;
 }
 
-// ---- Slow grind ------------------------------------------------------------
-// A tool job EXACTLY one tier out of reach (bare hands = tier 0 included) is
-// not refused outright: the player can choose to grind it out with what they
-// have — a long fixed wheel at a steep flat energy price. See the gate branch
-// in runInteractable.
-const SLOW_GRIND_MS = 30000;
-const SLOW_GRIND_ENERGY = 15;
-
 // A chest's HARDCODED payload → the reward shape pickReward would have
 // returned, so both kinds of chest leave the handler down the same paths.
 //
@@ -272,23 +264,16 @@ function caveWallDrop(scene) {
   return 1;
 }
 
-// 'a' or 'an' for a tier name. Iron is the only vowel-initial rung, and both
-// tool gates read it out in a line short enough that the mistake is the whole
-// sentence.
-function tierArticle(name) {
-  return /^[aeiou]/i.test(String(name)) ? 'an' : 'a';
-}
 // THE TOOL-GATE LINE (the tree, the rock, a thorny bush): the tool TIER is
 // the only actionable half — the player is looking at the thing they just
 // tapped, so naming it and the verb spent twenty characters restating the
 // obvious (util.js MAP_MSG_MAX).
 function needToolLine(reqTier, tool) {
   const need = TIER_BY_NUM[reqTier]?.name || 'better';
-  return `Need ${tierArticle(need)} ${need} ${tool}.`;
+  return `Requires ${need} ${tool}.`;
 }
 // The pick tier an ORE rock asks for: its deposit's, its own, else one under
-// its yield tier. A plain rock is ungated (the gate and tierShort test that
-// first).
+// its yield tier. A plain rock is ungated (the gate tests that first).
 function rockReqTier(o) {
   return mineralDeposit(o)?.requiredTier || o.requiredTier || Math.max(1, (o.yieldTier || 1) - 1);
 }
@@ -335,10 +320,6 @@ const INTERACTABLES = {
       const reqTier = treeAxeReqTier(o);
       return (save.relics?.axe?.tier || 0) < reqTier ? needToolLine(reqTier, 'axe') : null;
     },
-    // How many tiers the current axe falls short (0/negative = able). Bare
-    // hands are tier 0, so a tier-1 tree bare-handed is exactly 1 short —
-    // that's the slow-grind case (see runInteractable).
-    tierShort: (o, save) => treeAxeReqTier(o) - (save.relics?.axe?.tier || 0),
     energy: (save, o) => (typeof effectiveChopCost === 'function')
       ? effectiveChopCost(save.relics, o) : 0,
     complete: (ctx, o) => {
@@ -389,9 +370,6 @@ const INTERACTABLES = {
       if (isPlainRock(o)) return null;   // plain rock is ungated
       return (save.relics?.pickaxe?.tier || 0) < rockReqTier(o) ? needToolLine(rockReqTier(o), 'pick') : null;
     },
-    // Tier shortfall for the slow-grind offer — same req the gate reads.
-    // Plain rock is ungated, so it never reports short.
-    tierShort: (o, save) => isPlainRock(o) ? 0 : rockReqTier(o) - (save.relics?.pickaxe?.tier || 0),
     // Shared tool-tier baseline (9 bare → 1 Frost via effectivePickCost) OR a
     // +9-per-tier surcharge when the rock out-tiers the pick, whichever is more.
     energy: (save, o) => {
@@ -1136,20 +1114,11 @@ function restocks(o) {
   if (L.barrel) return false;
   return !!(L.box && !L.stand && !L.bike && !L.macro && !L.wagon);
 }
-// Fruit picking leaves a bare plant that can still be chopped. Rendering and
-// taps share this view; the generated fruit record and its picked id stay intact.
-function wildplantRemnant(plant, sets) {
-  if (plant.tide || !sets.picked.has(plant.id) || sets.chopped?.has(plant.id)
-      || sets.burned?.has(plant.id) || sets.burnedGround?.(plant)) return null;
-  const crop = wildplantRule(plant.crop)?.pickedCrop;
-  return crop ? { ...plant, crop, _pickedRemnant: true, _plantArt: 'ordinary',
-    _hedgeFrame: undefined, _zoneObjectFrame: undefined, _streetArt: undefined } : null;
-}
 
 function isSpent(o, sets) {
   if (o && sets.burned?.has(o.id)) return true;
   if (o && sets.burnedGround?.(o)) return true;
-  switch (o && o.kind) {
+  switch (o && (o.kind || (o.crop ? 'wildplant' : undefined))) {
     // A bike rack used TODAY is spent until the UTC day
     // rolls. A market stall and a macro stall (loot.js produceStandFor /
     // macroFor) are never spent: a counter is not a chest, and an id a save
@@ -1267,27 +1236,10 @@ function startToolJob(ctx, { x, y, tool = null, durationMs, cost = 0, refund = c
   }, durationMs, refund, tool);
   return true;
 }
-// A TOOL GATE'S REFUSAL. EXACTLY one tier short (bare hands = tier 0
-// included): offer to grind it out — a long SLOW_GRIND_MS wheel at a steep
-// flat SLOW_GRIND_ENERGY next to the ~3-9s / few-⚡ the right tool would pay;
-// `start(durationMs, cost)` runs the same job. Two or more tiers short stays
-// a hard no: `blockMsg`. Trees, rocks and a thorny bush all refuse this way.
-function refuseToolGate(ctx, blockMsg, short, start) {
-  const { scene, save, sx, sy } = ctx;
-  if (short === 1 && typeof scene.showOfferModal === 'function') {
-    scene.showOfferModal({
-      kind: 'note',
-      title: 'Your tools would make hard work of this.',
-      get: 'Do it anyway?',
-      cost: `${SLOW_GRIND_ENERGY}⚡ · ${shortDuration(Gear.workDurationMs(save, SLOW_GRIND_MS))} of work`,
-      canAfford: (save.energy ?? 0) >= SLOW_GRIND_ENERGY,
-      acceptLabel: 'Do it',
-      cancelLabel: 'Not now',
-      onAccept: () => start(SLOW_GRIND_MS, SLOW_GRIND_ENERGY),
-    });
-    return true;
-  }
-  scene.flash(blockMsg, sx, sy);
+// Strict tool-tier refusal: trees, ore rocks and thorny bushes all flash
+// "Requires <Tier> <tool>." when the player's tool is below the required tier.
+function refuseToolGate(ctx, blockMsg) {
+  ctx.scene.flash(blockMsg, ctx.sx, ctx.sy);
   return true;
 }
 
@@ -1304,10 +1256,17 @@ function runInteractable(ctx, o, definition) {
   // Non-tool interactables (fruit harvest, …) own their whole flow.
   if (def.custom) return def.custom(ctx, o);
 
-  // Cancellation never invokes the completion story; a job that went spent
-  // while the wheel ran (a reload) completes nothing.
-  const job = (durationMs, cost) => startToolJob(ctx, {
-    x: o.x, y: o.y, tool: def.tool, durationMs, cost,
+  // Tool pipeline: strict gate → spend energy → start the tier-driven work wheel.
+  const blockMsg = def.gate ? def.gate(o, save) : null;
+  if (blockMsg) return refuseToolGate(ctx, blockMsg);
+
+  // `workMul(o)`, when a row declares it, scales the tool's time for this
+  // object (the smallest rock art mines at double speed).
+  const workMul = def.workMul ? def.workMul(o) : 1;
+  return startToolJob(ctx, {
+    x: o.x, y: o.y, tool: def.tool,
+    durationMs: toolDurationMs(save.relics, def.tool) * workMul,
+    cost: def.energy ? def.energy(save, o) : 0,
     action: { axe: 'chop', pickaxe: 'dig', hoe: 'till' }[def.tool] || null,
     onDone: () => {
       if (def.spent && def.spent(o, ctx)) return false;
@@ -1315,14 +1274,6 @@ function runInteractable(ctx, o, definition) {
     },
     after: (startingTier) => scene._barehandWorkStory?.(def.tool, startingTier, o.kind === 'tree' && o.size !== 'bush'),
   });
-
-  // Tool pipeline: gate → spend energy → start the tier-driven work wheel.
-  const blockMsg = def.gate ? def.gate(o, save) : null;
-  if (blockMsg) return refuseToolGate(ctx, blockMsg, def.tierShort ? def.tierShort(o, save) : 0, job);
-  // `workMul(o)`, when a row declares it, scales the tool's time for this
-  // object (the smallest rock art mines at double speed).
-  const workMul = def.workMul ? def.workMul(o) : 1;
-  return job(toolDurationMs(save.relics, def.tool) * workMul, def.energy ? def.energy(save, o) : 0);
 }
 
 
@@ -1335,7 +1286,6 @@ function runWildplantTimber(ctx, plant) {
     spent: (o, c) => isSpent(o, spentSets(c.scene, c.save)),
     spentAction: 'skip',
     gate: (_o, save) => tree.gate(timber, save),
-    tierShort: (_o, save) => tree.tierShort(timber, save),
     energy: (save) => tree.energy(save, timber),
     complete: ({ scene, save, sx, sy }, o) => {
       save.picked = [...(save.picked || []), o.id];

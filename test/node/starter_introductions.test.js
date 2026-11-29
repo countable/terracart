@@ -27,24 +27,19 @@
     entry.genObjects = entry.objects.slice();
   }
 
-  test('starter introductions: Easy chicken waits for completion, enters offscreen, and unlocks the next beat when visible', () => fixture((scene, entry) => {
+  test('starter introductions: Easy chicken waits for completion, seats on the doorstep ring, and unlocks the next beat', () => fixture((scene, entry) => {
     Starter.placeHomeGreeter(scene, entry, 0, 0);
     assert.eq(entry.creatures.length, 0, 'a fresh lesson cannot seat the bird');
     Quests.starterSkipAll(scene.save);
     Starter.placeHomeGreeter(scene, entry, 0, 0);
     assert.eq(entry.creatures.length, 1);
-    const bird = entry.creatures[0], screen = scene.worldMetersToScreen(bird.x, bird.y);
-    assert.gte(Math.hypot(screen.x - 100, screen.y - 100), 92, 'first seat is beyond the visible rim');
-    assert.falsy(scene.save.starter.chickenArrived, 'a seat outside view does not release the weapon gift');
-    const arrival = JSON.stringify(scene.save.starter.chickenArrival);
+    assert.eq(entry.creatures[0].kind, 'chicken');
+    assert.truthy(scene.save.starter.chickenArrived, 'seating the chicken unlocks the weapon gift immediately');
+    const seated = `${entry.creatures[0].x},${entry.creatures[0].y}`;
     entry.creatures = [];
     Starter.placeHomeGreeter(scene, entry, 0, 0);
-    assert.eq(JSON.stringify(scene.save.starter.chickenArrival), arrival, 'rebuild retains the same arrival');
-    const rebuilt = entry.creatures[0];
-    rebuilt.x = rebuilt._homeX; rebuilt.y = rebuilt._homeY;
-    Starter.tickIntroductions(scene);
-    assert.truthy(scene.save.starter.chickenArrived, 'ordinary approach into view finishes the introduction');
-    scene.save.caught.push(rebuilt.id); entry.creatures = [];
+    assert.eq(`${entry.creatures[0].x},${entry.creatures[0].y}`, seated, 'rebuild seats the bird in the same cell');
+    scene.save.caught.push(entry.creatures[0].id); entry.creatures = [];
     Starter.placeHomeGreeter(scene, entry, 0, 0);
     assert.eq(entry.creatures.length, 0, 'catching remains durable across rebuilds');
   }));
@@ -55,30 +50,6 @@
     Quests.starterSkipAll(scene.save);
     assert.truthy(EnemySpawns.homeFaunaAllows(scene, bird));
     assert.eq(bird.id, 'incidental_bird');
-  }));
-
-  test('starter introductions: a sealed entrance waits, then a legal opening admits the chicken without reserving an isolated seat', () => fixture((scene, entry) => {
-    Quests.starterSkipAll(scene.save);
-    const ax = Math.floor(anchor.x / CELL), ay = Math.floor(anchor.y / CELL), radius = 4;
-    for (let iy = ay - radius; iy <= ay + radius; iy++) {
-      for (let ix = ax - radius; ix <= ax + radius; ix++) {
-        if (Math.max(Math.abs(ix - ax), Math.abs(iy - ay)) === radius)
-          entry.grid[iy * N + ix] = WorldGen.T.WATER;
-      }
-    }
-    Starter.placeHomeGreeter(scene, entry, 0, 0);
-    assert.eq(entry.creatures.length, 0, 'legal offscreen ground beyond the sealed moat is not reachable');
-    assert.falsy(scene.save.starter.chickenArrival, 'an impossible entrance cannot reserve the introduction');
-    assert.falsy(scene.save.starter.chickenArrived);
-    entry.grid[(ay - radius) * N + ax] = WorldGen.T.GRASS;
-    Starter.placeHomeGreeter(scene, entry, 0, 0);
-    assert.eq(entry.creatures.length, 1, 'opening one creature-walkable route releases the entrance');
-    const entrance = scene.save.starter.chickenArrival;
-    assert.lt(entrance.cy, ay - radius, 'the bird starts on the connected side of the moat opening');
-    const saved = JSON.stringify(entrance);
-    entry.creatures = [];
-    Starter.placeHomeGreeter(scene, entry, 0, 0);
-    assert.eq(JSON.stringify(scene.save.starter.chickenArrival), saved, 'the checked route does not reroll on rebuild');
   }));
 
   test('starter introductions: one reachable wreck beyond the safe area holds a single thief until the first weapon is chosen', () => fixture((scene, entry) => {

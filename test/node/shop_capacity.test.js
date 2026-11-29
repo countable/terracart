@@ -19,16 +19,14 @@
     scene.offer = scene._buildThemedItemOffer(0, 0, { id: 'seed-shop' }, () => scene.deals++, 'potato_seed');
     return scene;
   }
-  test('book shop: saved shelf prices cannot bypass the climbing book price', () => {
+  test('book shop: Books use flat pricing and honor saved shelf quotes', () => {
     const s = fixture(0, 1000);
     s.shopLine = () => ({ theme: 'book', tier: 1 });
-    s.save.booksBought = 4;
     const quote = s._buildThemedItemOffer(0, 0, { id: 'book-shop' }, () => {}, 'book',
-      { id: 'book', units: 1, price: 1 });
+      { id: 'book', units: 1, price: 30 });
     const before = s.save.money;
-    quote.onAccept();
-    assert.gt(before - s.save.money, 1, 'ignores stale shelf quote');
-    assert.eq(s.save.booksBought, 5);
+    assert.eq(quote.onAccept(), true);
+    assert.eq(before - s.save.money, 30, 'flat Book pricing honors shelf quote');
   });
   test('seed shop: affordable pack explains insufficient bag room separately from money', () => {
     for (const held of [7, 8, 9]) {

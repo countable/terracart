@@ -188,7 +188,6 @@ class SceneShops {
         if (!(take > 0)) return;
         pay = unitPrice * take;
         addMoney(this.save, -pay);
-        if (id === 'book') ShopsMath.bookBought(this.save, take);
         opts.bought?.(this.save, id, take, unitPrice);
         this._settleDeal(null, [`${take}× ${itemName}\n−${pay}`, UI_GOLD, 1, id]);
         receipt = `Bought ${take}× ${itemName} for ${pay} coins.`;
@@ -268,7 +267,7 @@ class SceneShops {
   shopInteract(sx, sy, house) {
     // Single-modal guard: if a confirmation modal is already open, ignore the tap so
     // rapid double-taps can't stack two modals or stale closures.
-    if (document.getElementById('offer-modal') || document.getElementById('slots-modal')) return;
+    if (document.getElementById('offer-modal')) return;
     if (typeof Hives !== 'undefined' && Hives.active(this.save, house)) {
       if (!Gear.meleeActive(this.save)) this.flash('Equip a melee weapon.', sx, sy);
       else if (!this.startCombat(house)) {
@@ -314,7 +313,7 @@ class SceneShops {
     }
     if (house && house.tier === 11) {
       if (house.id === Delivery.fortId(this.save)) this.openDeliveryMenu(house);
-      else this.presentFortSlots(sx, sy, house);
+      else this.presentFortCrate(sx, sy, house);
       return;
     }
     const castle = isCastle(house);
@@ -342,21 +341,8 @@ class SceneShops {
       this.presentResidentialHouse(sx, sy, house);
       return;
     }
-    // There is no per-hour deal cap (shops_math.js header). A deal is still
-    // RECORDED against the house — it settles the shop: the shelf turns over
-    // (the deal count is in shopRng's seed), the re-roll ladder drops back to
-    // its base rung, and the trader's cooldown starts — called from inside
-    // every accept path.
+    // Record each closed deal against the house so the shelf turns over.
     const recordDeal = () => { ShopsMath.recordDeal(this.save, house); };
-    // THE ONE CLOCK ON A DOOR: a role with a row in ShopsMath.DEAL_COOLDOWN_MS
-    // (the trader) rests briefly after a closed deal. The wait is printed in
-    // the shared notation, same number the peddler speaks (npc.js interact).
-    // A role with no row never reaches the flash.
-    const dealWait = house ? ShopsMath.dealWaitMs(this.save, house, shopType) : 0;
-    if (dealWait > 0) {
-      this.flash(`${shopType} busy — back in ${shortDuration(dealWait)}`, sx, sy);
-      return;
-    }
     // FLOWER GIFT — tapping a cash shop with Flowers selected charms the keeper
     // for SHOP_CHARM_MS (half prices). Skipped while already charmed.
     if (house && house.id != null && sel && sel.id === 'flowers' && (sel.count ?? 0) > 0
@@ -464,7 +450,17 @@ class SceneShops {
     if (satisfied && !canMoveIn) {
       const resident = NPC.houseResident(this, house);
       const visit = resident ? NPCBenefits.visit(this, resident) : null;
-      this.presentHouseFurniture(house, { resident, message: visit?.message });
+      const benefit = resident && typeof NPCBenefits !== 'undefined' ? NPCBenefits.summary(this, resident) : '';
+      const body = resident?.role === 'wanderer' ? 'Tilly sometimes helps you water your crops.'
+        : [...new Set([visit?.message, benefit].filter(Boolean))].join(' ')
+          || 'Delivery received. This house is ready for an available neighbour.';
+      this.showMessageModal({
+        kind: 'build',
+        kindLabel: resident?.name ? `${resident.name}'s home` : 'Neighbour home',
+        art: 'restore_house',
+        body,
+        okLabel: 'Leave',
+      });
       return;
     }
     const wanted = satisfied ? [] : this.wantedProduce(house);
@@ -843,7 +839,7 @@ class SceneShops {
   // climbs only when that peek produces an offer.
   _makeRerollSecondary(house, sx, sy, emptyMsg, present, opts) {
     const curState = house?.id ? this.shopBucketState(house) : null;
-    const rerollCost = Math.max(1, Math.ceil(opts.cost(curState?.rerolls || 0) * Houses.rerollPriceMul(this.save, house)));
+    const rerollCost = opts.cost ? opts.cost(curState?.rerolls || 0) : ShopsMath.REROLL_COST;
     const peek = opts.peek || (() => this.peekOrBuildRelicOffer(house));
     return {
       label: `Re-roll<br><span style="font-weight:400;font-size:10px;opacity:.85">${this.moneyHTML(rerollCost, 12)}</span>`,
@@ -1007,7 +1003,7 @@ class SceneShops {
     const { tier } = this.shopLine(house);
     const quantityRng = house?.id ? this.shopRng(house, 'theme-quantity') : Math.random;
     const units = entry?.units ?? Shops.themedQuantity(id, tier, quantityRng);
-    const offer = this.buildShopOffer(id, units * ShopsMath.listPrice(this.save, id, itemValue(id)), { house, price: id === 'book' ? undefined : entry?.price });
+    const offer = this.buildShopOffer(id, units * ShopsMath.listPrice(this.save, id, itemValue(id)), { house, price: entry?.price });
     const buyQty = units * (1 + (isLowTierSeed(id) ? LOW_TIER_SEED_QTY_BONUS : 0));
     return {
       get: `${Rewards.itemTapHTML(this, id, 20, item?.name || id)} ×${buyQty}`,
@@ -1019,7 +1015,6 @@ class SceneShops {
         if (this.invRoomFor(id) < buyQty) { this.flash(bagFullFor(id), sx, sy); return false; }
         offer.consume();
         this.addToInv(id, buyQty, false, { notWild: true, deferRefresh: true });
-        if (id === 'book') ShopsMath.bookBought(this.save, buyQty);
         this._settleDeal(recordDeal, [`${buyQty}× ${item?.name || id}\n${offer.shortGain}`, UI_GOLD, 1, id]);
         return true;
       },
@@ -1749,9 +1744,9 @@ class SceneShops {
     const first = !Delivery.fortId(this.save), need = this._fortUnlockCost();
     presentMaterialRestore(this, sx, sy, house, {
       itemId: 'wood', need, title: 'Unseal this fort?',
-      get: first ? 'Delivery Fort' : 'The fort gambling hall',
+      get: first ? 'Delivery Fort' : "Quartermaster's Mystery Crate",
       blurb: first ? 'The quartermaster will take produce orders for the neighbourhood.'
-        : 'Behind the gate, the quartermaster’s reels still turn.',
+        : 'Behind the gate, the quartermaster opens sealed supply crates for coin.',
       cost: (have, ok) => `${need}× ${Rewards.itemTapHTML(this, 'wood', 20, ITEM_BY_ID['wood']?.name || 'Wood')}`
         + (ok ? '' : ` <span style="opacity:.7">(have ${have})</span>`),
       acceptLabel: 'Unseal',
@@ -1772,7 +1767,7 @@ class SceneShops {
             kind: 'build', iconHTML: '', art: 'fort_unseal', header: 'Unsealed!',
             name: first ? 'Delivery Fort' : 'You unsealed a Fort',
             sub: first ? 'The quartermaster unfolds a list of household orders. Bring the requested goods here to collect your pay.'
-              : 'The gate opens in a cloud of dust. The quartermaster waves you over to his clattering reels.',
+              : 'The gate opens in a cloud of dust. The quartermaster beckons you over to his stacked mystery crates.',
             color: UI_GREEN, accent: UI_GREEN,
           });
         } else this.flashLoot('🛡️ unsealed', UI_GREEN, 1.25);

@@ -1,49 +1,40 @@
 (function () {
-  test('rare effects: mute expires in foreground time and preserves ordinary attacks', () => {
-    const save = { energy: 100 };
-    Conditions.apply(save, 'mute', 0, { durationMs: 120000 });
-    assert.truthy(Conditions.spellsBlocked(save));
-    assert.eq(Conditions.attacksBlocked(save), false);
-    assert.eq(Conditions.meleeOnly(save), false);
-    Conditions.tick(save, 119999);
-    assert.truthy(Conditions.spellsBlocked(save));
-    Conditions.tick(save, 1);
-    assert.eq(Conditions.spellsBlocked(save), false);
-  });
-  test('rare effects: slime curse forces bare melee and restores selected weapon after three minutes', () => {
+  test('rare effects: retired 1-off player conditions (mute, slime_form) are dropped', () => {
     const save = { energy: 100, activeWeapon: 'bow', relics: { bow: { tier: 2 } } };
-    Conditions.apply(save, 'slime_form', 0);
-    assert.truthy(Conditions.spellsBlocked(save));
-    assert.truthy(Gear.meleeActive(save));
-    assert.eq(Gear.activeWeapon(save), null);
-    assert.eq(save.activeWeapon, 'bow');
-    Conditions.normalize(save);
-    Conditions.tick(save, 180000);
+    assert.falsy(Conditions.apply(save, 'mute', 0, { durationMs: 120000 }));
+    assert.falsy(Conditions.apply(save, 'slime_form', 0));
+    assert.eq(Conditions.spellsBlocked(save), false);
     assert.eq(Conditions.meleeOnly(save), false);
     assert.eq(Gear.activeWeapon(save), 'bow');
   });
-  test('rare effects: paralysis dose and ten-second curse never change default definitions', () => {
+  test('rare effects: paralysis dose and curse debuffs draw only from the 6 unified conditions', () => {
     const save = { energy: 100 };
     Conditions.apply(save, 'paralysis', 0, { durationMs: 3000 });
     assert.eq(save.conditions.paralysis.remainingMs, 3000);
     assert.eq(Conditions.DEFINITIONS.paralysis.durationMs, 5000);
+    assert.eq(Conditions.CURSE_DEBUFFS.join(','), 'poison,blinded,frozen,paralysis');
     for (let i = 0; i < Conditions.CURSE_DEBUFFS.length; i++) {
       const target = { energy: 100 }, id = Conditions.curseDebuff(i);
+      assert.truthy(Conditions.DEFINITIONS[id], `${id} is one of the 6 canonical conditions`);
+      const maxMs = Conditions.DEFINITIONS[id].maxDurationMs || Conditions.DEFINITIONS[id].durationMs;
+      const expected = Math.min(10000, maxMs);
       Conditions.apply(target, id, 0, { durationMs: 10000 });
-      assert.eq(target.conditions[id].remainingMs, 10000);
-      Conditions.tick(target, 10000);
+      assert.eq(target.conditions[id].remainingMs, expected);
+      Conditions.tick(target, expected);
       assert.eq(Conditions.active(target, id), false);
     }
     assert.eq(Conditions.DEFINITIONS.poison.durationMs, 60000);
-    assert.eq(Conditions.DEFINITIONS.mute.durationMs, 120000);
   });
-  test('rare effects: venom is stronger than ordinary poison and antidote removes it', () => {
+  test('rare effects: venom folds to stronger poison and antidote removes it', () => {
     const save = { energy: 100 };
     Conditions.apply(save, 'venom', 0);
+    assert.truthy(Conditions.active(save, 'poison'));
+    assert.eq(save.conditions.poison.remainingMs, 80000, 'stronger than ordinary 60s poison');
     Conditions.tick(save, 2000);
-    assert.eq(save.energy, 96);
+    assert.eq(save.energy, 99);
     assert.truthy(Conditions.useAntidote(save));
     assert.eq(Conditions.active(save, 'venom'), false);
+    assert.eq(Conditions.active(save, 'poison'), false);
   });
   test('rare effects: hit dispatch preserves the roster-derived shot duration', () => {
     const body = SCENE_SRC.match(/\n  _shotHitsPlayer\(shot\) \{([\s\S]*?)\n  \}\n/)[1];
@@ -52,49 +43,8 @@
     const land = (scene, source, damage, options) => { received = options; return 1; };
     hit.call({ save: {} }, { projectile: 'curse_star', curseSeed: 4, conditionDurationMs: 37000, damage: 3 }, Conditions,
       { incomingProjectileDamage: () => 3 }, land);
-    assert.eq(received.condition, 'mute');
+    assert.eq(received.condition, Conditions.curseDebuff(4));
     assert.eq(received.conditionDurationMs, 37000);
-  });
-  test('rare effects: mute refuses spell use before consuming inventory but still permits cures', () => {
-    const body = SCENE_SRC.match(/\n  _selectedConsumable\(id\) \{([\s\S]*?)\n  \}\n/)[1];
-    const selected = new Function('id', 'ITEM_BY_ID', 'Conditions', 'getSelectedSlot', body);
-    const save = { energy: 100 };
-    Conditions.apply(save, 'mute', 0);
-    const scene = { save }, slot = { id: 'fireball_scroll', count: 2 };
-    const get = () => slot;
-    assert.eq(selected.call(scene, slot.id, ITEM_BY_ID, Conditions, get), null);
-    assert.eq(slot.count, 2);
-    slot.id = 'antidote';
-    assert.eq(selected.call(scene, slot.id, ITEM_BY_ID, Conditions, get), slot);
-    slot.id = 'tome_frost_aura';
-    assert.eq(selected.call(scene, slot.id, ITEM_BY_ID, Conditions, get), null);
-  });
-  test('rare effects: slime expiration restarts human animation even when facing has not changed', () => {
-    const body = SCENE_SRC.match(/\n  _playDirected\(sprite, baseKey, dx, dy\) \{([\s\S]*?)\n  \}\n/)[1];
-    const play = new Function('sprite', 'baseKey', 'dx', 'dy', 'Conditions', 'HeadingUp', 'SpriteLayout', 'performance', body);
-    let texture = 'farmer', plays = 0;
-    const sprite = { anims: { currentAnim: { key: 'farmer-idle-down' }, stop() {} },
-      setTexture(key) { texture = key; return this; }, setFlipX() { return this; },
-      play(key) { texture = key; plays++; return this; } };
-    const save = { energy: 100 }, scene = { save, player: sprite, _spriteDir: { x: 0, y: 1 },
-      _slimeFormTexture: () => 'player_slime_form', _syncPlayerSkin() {} };
-    const heading = { toScreenVec: (scene, x, y) => ({ x, y }) };
-    const layout = { PLAYER_ART: { farmer: { sheet: 'farmer' } } };
-    Conditions.apply(save, 'slime_form', 0);
-    play.call(scene, sprite, 'idle', 0, 1, Conditions, heading, layout, { now: () => 0 });
-    assert.eq(texture, 'player_slime_form');
-    Conditions.tick(save, 180000);
-    play.call(scene, sprite, 'idle', 0, 1, Conditions, heading, layout, { now: () => 180000 });
-    assert.eq(texture, 'farmer-idle-down');
-    assert.eq(plays, 1);
-  });
-  test('rare effects: a running moonbeam and tome buttons are suppressed while muted', () => {
-    const segment = new Function('Conditions', SCENE_SRC.match(/\n  _moonbeamSegment\(now = Date.now\(\)\) \{([\s\S]*?)\n  \}\n/)[1]);
-    const usable = new Function('id', 'Conditions', SCENE_SRC.match(/tomeUsable\(id\) \{([^}]+)\}/)[1]);
-    const scene = { save: { energy: 100 }, _tomeWait() { throw Error('must refuse before cooldown'); } };
-    Conditions.apply(scene.save, 'mute', 0);
-    assert.eq(segment.call(scene, Conditions), null);
-    assert.eq(usable.call(scene, 'tome_frost_aura', Conditions), false);
   });
   test('rare effects: illusion damage dissolves its actual HP without a defeat reward or capture', () => {
     const body = SCENE_SRC.match(/\n  _damageEnemy\(c, amount, source = 'player', options = \{\}\) \{([\s\S]*?)\n  \}\n/)[1];

@@ -12,7 +12,7 @@
 //   ITEMS_BY_CLASS_TIER      — { class → { tier → [id, …] } }
 //   pickReward(key, save, rng)        → { kind:'item'|'relic'|'armor'|'gold', … }
 //                                        (chest contexts roll relic OR armor via rollGearUpgrade)
-//   reconcileRelicOffer(rolled, save, rng) → walk-up ladder for dupes
+//   reconcileRelicOffer(rolled, save, rng) → equip if upgrade, else 50% gold
 //                                             (relic by default; pass rolled.kind
 //                                             'armor' for an armor slot)
 
@@ -79,7 +79,6 @@
       6: { chainSteps: 4, chainMax: 5, maxTier: 7, relicCap: 7, relicChainMax: 5 },
       7: { chainSteps: 4, chainMax: 5, maxTier: 7, relicCap: 7, relicChainMax: 5 },
     },
-    walkUpStepP:         0.5,    // walk-up ladder: P(climb vs cash-out)
   };
 
   // The per-context rows (loot_contexts.js). Read their fields, never their keys.
@@ -202,30 +201,23 @@
     return kept.length ? kept : pool;
   }
 
-  // Shared gear upgrade vs consolation-gold resolver used by reconcileRelicOffer,
-  // rollGearUpgrade, rollChestGear and eliteSignatureReward.
+  // Unified duplicate-gear rule used everywhere (reconcileRelicOffer,
+  // rollGearUpgrade, rollChestGear, eliteSignatureReward):
+  // equip if strictly higher tier than owned, else 50% gold.
   function gearCashOut(kind, slot, tier, extra) {
     return { kind: 'gold', slot, gearKind: kind, tier, amount: consolationGold(kind, slot, tier), ...extra };
   }
-  function resolveGearReward(save, kind, slot, tier, { minTier = 1, maxTier = 7, walkUpRng, extra } = {}) {
-    const allowed = Gear.slotTiers(kind, slot).filter(t => t <= maxTier);
-    const cap = allowed[allowed.length - 1];
-    let t = Gear.clampSlotTier(kind, slot, tier, minTier, maxTier);
-    const owned = Gear.gearTier(save, kind, slot);
-    if (t > owned) return { kind, slot, tier: t, ...extra };
-    if (!walkUpRng) return gearCashOut(kind, slot, t, extra);
-    t = owned;
-    while (t < cap) {
-      if (walkUpRng() < RARITY_TUNING.walkUpStepP) return gearCashOut(kind, slot, t, extra);
-      t = allowed.find(rung => rung > t);
-    }
-    return t > owned ? { kind, slot, tier: cap, ...extra } : gearCashOut(kind, slot, t, extra);
+  function resolveGearReward(save, kind, slot, tier, { minTier = 1, maxTier = 7, extra } = {}) {
+    const t = Gear.clampSlotTier(kind, slot, tier, minTier, maxTier);
+    return t > Gear.gearTier(save, kind, slot)
+      ? { kind, slot, tier: t, ...extra }
+      : gearCashOut(kind, slot, t, extra);
   }
 
-  // Walk-up ladder for gear the player already owns (`cap` defaults to T7).
-  function reconcileRelicOffer(rolled, save, rng, cap = 7) {
+  // Reconcile rolled gear against owned equipment (`cap` defaults to T7).
+  function reconcileRelicOffer(rolled, save, _rng, cap = 7) {
     return resolveGearReward(save, rolled.kind || 'relic', rolled.slot, rolled.tier,
-      { maxTier: cap, walkUpRng: rng, extra: { jackpot: rolled.jackpot || 0 } });
+      { maxTier: cap, extra: { jackpot: rolled.jackpot || 0 } });
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -313,9 +305,6 @@
     // reached reliably while still providing variance. A bracket only raises
     // the roll's budget (ChestThemes.budget), so it has no cap of its own.
     let tier = 1, bracket = 0;
-    // Steps that could not apply (a roll bonus with no tier headroom, or a
-    // bracket on gear, which has no stack) pay small consolation coins.
-    let wastedQtyBumps = 0;
     const chainSteps = ctx.chainSteps ?? 0;
     const luck = upgradeLuck(save);
     const budgetP = Math.max(0, Math.min(0.95, (RARITY_TUNING.chainBudgetP ?? 0.33) - luck));
@@ -324,20 +313,9 @@
       if (!goBudget && tier < chainCap) tier += 1;
       else bracket += 1;
     }
-    // ROLL BONUS — extra steps the caller paid for (opts.rollBonus; the
-    // cobble-trail prize spends Trail.PRIZE_ROLL_BONUS on it, one more for
-    // every prize already won). These buy TIER AND NOTHING ELSE.
-    // A bonus step is not an ordinary chain step: with no tier headroom it
-    // pays consolation coins rather than padding the stack, so a longer walk
-    // buys a BETTER find, not a bigger pile of the same one.
-    //
-    // The context's maxTier / chainMax still bound the result, so a bonus can
-    // lift a roll toward its ceiling but never above it. It does not touch a
-    // chest gear roll — those use rollGearUpgrade on the chest tier alone.
     const bonusSteps = Math.max(0, Math.floor((opts && opts.rollBonus) || 0));
     for (let i = 0; i < bonusSteps; i++) {
       if (tier < chainCap) tier += 1;
-      else wastedQtyBumps += 1;        // no headroom left — pay it out in coins
     }
     // The wizard's budget upgrade: one extra bracket roll (not a post-multiply, which would double unbounded).
     if (!isRelic && rng() < budgetBoostChance(save)) bracket += 1;
@@ -359,7 +337,7 @@
     }
     const jackpotApplied = jackpotSteps;
 
-    return { tier, bracket, finalCap, jackpotApplied, wastedQtyBumps };
+    return { tier, bracket, finalCap, jackpotApplied, wastedQtyBumps: 0 };
   }
 
   function pickChestReward(theme, save, rng, opts = {}) {
@@ -404,12 +382,7 @@
       return { kind: 'relic', slot: _pickFromArray(starterSlots, rng), tier: 1, ...meta };
     }
     if (resolved.kind === 'gear') {
-      const gear = rollChestGear(resolved.group, tier, chestTier, save, rng, selectionOpts);
-      if (theme !== 'vista' || gear.kind !== 'gold') return { ...gear, ...meta };
-      // A grail never turns an owned equipment roll into a coin consolation.
-      resolved = ChestThemes.resolve('magic', tier, selectionOpts);
-      meta.resolvedGroup = resolved.group;
-      meta.fallback = true;
+      return { ...rollChestGear(resolved.group, tier, chestTier, save, rng, selectionOpts), ...meta };
     }
     if (resolved.kind === 'cash') {
       return { kind: 'gold', amount: cashValue(tier, bracket, rng), cls: 'cash', tier, ...meta };
@@ -420,40 +393,27 @@
       cls: _ITEM_BY_ID[id].kind, ...meta };
   }
 
-  // CHEST GEAR (ChestThemes.CHEST_GEAR). The first roll starts tierPenalty
-  // below the rolled quality; a roll landing on a piece the player already
-  // holds at exactly that tier rerolls once without the penalty, and only a
-  // miss on that second roll takes rollGearUpgrade's half-price coins. A roll
-  // under owned gear (a downgrade) pays the coins at once. A `withUniques`
-  // group (bonusGear) draws evenly over its slots and the unique relics
-  // eligible at the gear tier, as the class picker's `gear` draw does.
+  // CHEST GEAR (ChestThemes.CHEST_GEAR). Single roll reconciled by the one
+  // duplicate-gear rule (equip if upgrade, else 50% gold). A `withUniques`
+  // group (bonusGear) draws evenly over its slots and eligible unique relics.
   function rollChestGear(group, tier, chestTier, save, rng, opts) {
     const slots = ChestThemes.gearSlots(group);
     const luck = typeof Shrines !== 'undefined' && Shrines.leverActive(save, 'fortune') ? Shrines.FORTUNE_LUCK_BONUS : 0;
-    const roll = (penalty) => {
-      const gearTier = Math.max(1, tier - penalty);
-      // A physical T1 chest never pays a unique relic, as in ChestThemes.weights.
-      const uniques = ChestThemes.groups[group].withUniques && chestTier >= 2
-        ? ChestThemes.eligible('uniqueRelics', gearTier, opts) : [];
-      const pick = Math.floor(rng() * (slots.length + uniques.length));
-      if (pick >= slots.length) {
-        const id = uniques[pick - slots.length];
-        return { kind: 'item', id, qty: 1, tier: _ITEM_BY_ID[id].baseTier, cls: 'unique_relic' };
-      }
-      const slot = slots[pick];
-      const floor = chestTier >= 3 ? chestTier - 1 : 1;
-      // A material-tier weapon (Rusty / Iron / Magic: 1, 3, 5) with no rung
-      // between the chest floor and the lowered tier takes the full roll
-      // rather than falling under the floor.
-      const rungs = Gear.slotTiers(slot.kind, slot.slot);
-      const slotTier = !rungs.some(t => t >= Math.min(gearTier, floor) && t <= gearTier) ? tier : gearTier;
-      return rollGearUpgrade(rng, save?.relics, slotTier, save?.armor, [slot], luck,
-        floor, opts.theme === 'vista' ? tier : 7);
-    };
-    const first = roll(ChestThemes.CHEST_GEAR.tierPenalty);
-    if (first.kind !== 'gold') return first;
-    const owned = Gear.gearTier(save, first.gearKind, first.slot);
-    return owned === first.tier ? roll(0) : first;
+    const gearTier = Math.max(1, tier - ChestThemes.CHEST_GEAR.tierPenalty);
+    // A physical T1 chest never pays a unique relic, as in ChestThemes.weights.
+    const uniques = ChestThemes.groups[group].withUniques && chestTier >= 2
+      ? ChestThemes.eligible('uniqueRelics', gearTier, opts) : [];
+    const pick = Math.floor(rng() * (slots.length + uniques.length));
+    if (pick >= slots.length) {
+      const id = uniques[pick - slots.length];
+      return { kind: 'item', id, qty: 1, tier: _ITEM_BY_ID[id].baseTier, cls: 'unique_relic' };
+    }
+    const slot = slots[pick];
+    const floor = chestTier >= 3 ? chestTier - 1 : 1;
+    const rungs = Gear.slotTiers(slot.kind, slot.slot);
+    const slotTier = !rungs.some(t => t >= Math.min(gearTier, floor) && t <= gearTier) ? tier : gearTier;
+    return rollGearUpgrade(rng, save?.relics, slotTier, save?.armor, [slot], luck,
+      floor, opts.theme === 'vista' ? tier : 7);
   }
 
   // Resolve one authored signature for gameplay and the monster review page.
@@ -503,24 +463,10 @@
 
     const quality = rollRewardQuality(ctx, cls, save, rng, opts);
     const { tier, bracket, finalCap, jackpotApplied } = quality;
-    let wastedQtyBumps = quality.wastedQtyBumps;
 
-    // Consolation gold for wasted qty bumps: $5 × wastedBumps × tier, capped per pull at $100.
-    const consolationFor = (rewardTier) => {
-      if (wastedQtyBumps <= 0) return 0;
-      const per = 5 * Math.max(1, rewardTier || 1);
-      return Math.min(wastedQtyBumps * per, 100);
-    };
-
-    // A piece of gear, reconciled against what is worn (reconcileRelicOffer:
-    // never a downgrade), with its consolation — the tail every gear class
-    // (relic, gear, boots) shares. Every chain budget-step on a gear class was
-    // "wasted" (gear has no qty axis), so the brackets roll into consolation
-    // beside the qty-cap waste.
-    const gearOut = (rolled, rewardTier, cap) => {
-      wastedQtyBumps += bracket;
+    const gearOut = (rolled, cap) => {
       const out = reconcileRelicOffer({ ...rolled, jackpot: jackpotApplied }, save, rng, cap);
-      if (out) out.consolation = consolationFor(rewardTier);
+      if (out) out.consolation = 0;
       return out;
     };
 
@@ -529,15 +475,9 @@
       const slots = Object.keys(_RELIC_DEFS);
       if (!slots.length) return null;
       const slot = pickFromArray(slots, rng);
-      // Relics deduct one tier off whatever the chain rolled — a T2 chest
-      // that produced tier=2 still offers a T1 (wood) relic. Floor at 1 and
-      // re-clamp against relicCap.
       const relicTier = Math.max(1, Math.min(finalCap, tier - 1));
-      return gearOut({ slot, tier: relicTier }, relicTier);
+      return gearOut({ slot, tier: relicTier });
     }
-    // GEAR — one even draw over every tool / weapon slot, armour slot and
-    // unique relic not carried at or under the rolled tier (Gear.uniqueRelics).
-    // Keeps the rolled tier (no relic deduction) and the usual duplicate handling.
     if (cls === 'gear') {
       const uniques = Gear.uniqueRelics().filter(it => it.baseTier <= tier && !carriesItem(save, it.id));
       const pool = [
@@ -546,33 +486,18 @@
       ];
       const pick = pickFromArray(pool, rng);
       if (pick.kind === 'item') {
-        wastedQtyBumps += bracket;
         const uTier = _ITEM_BY_ID[pick.id].baseTier;
         return { kind: 'item', id: pick.id, qty: 1, tier: uTier, cls: 'unique_relic',
-                 jackpot: jackpotApplied, consolation: consolationFor(uTier) };
+                 jackpot: jackpotApplied, consolation: 0 };
       }
-      return gearOut({ kind: pick.kind, slot: pick.slot, tier }, tier, finalCap);
+      return gearOut({ kind: pick.kind, slot: pick.slot, tier }, finalCap);
     }
-    // BOOTS — the road's equipment option, with the same duplicate/upgrade
-    // handling as other gear so a reward never replaces better owned boots.
-    if (cls === 'boots') return gearOut({ kind: 'armor', slot: 'boots', tier }, tier, finalCap);
-    // CASH — coins, worth what an item of the rolled tier is worth
-    // (CASH_TIER_VALUE) and fattened by the same budget brackets a stack
-    // would have been, so the qty axis is not dead weight on a money roll.
-    // NO `slot`: that is what tells every payer apart from a gear cash-out
-    // (interact.js grantTreasureRoll, interactables.js) — money is money.
-    // It pays no separate consolation; coins beside coins is one number said
-    // twice.
+    if (cls === 'boots') return gearOut({ kind: 'armor', slot: 'boots', tier }, finalCap);
     if (cls === 'cash') {
       const amount = cashValue(tier, bracket, rng) * (ctx.cashMul ?? 1);
       return { kind: 'gold', amount: Math.max(1, Math.round(amount)), tier, cls: 'cash',
                jackpot: jackpotApplied, consolation: 0 };
     }
-    // FAVOURITE - a non-chest context may pin one item id, or a weighted set,
-    // inside its own class (the road prize and grove shrine; themed chests
-    // resolve through ChestThemes first). Separate from dropWeight, which
-    // affects every context. The pin ignores tier unless tierCapped says
-    // otherwise, and only members of the rolled class count.
     const fav = ctx.favourite;
     let favId = null;
     if (fav) {
@@ -586,13 +511,9 @@
     }
     const id = favId || pickItemInClass(cls, tier, rng) || (cls === 'magic' ? 'torch' : null);
     if (!id) return null;
-    // Quantity is the roll's budget over the item's price, the same stack a
-    // chest pays (ChestThemes.quantity: budget share, per-item cap; leftover
-    // budget pays no coins).
-    const itemTier = _ITEM_BY_ID[id]?.baseTier ?? tier;
     const qty = ChestThemes.quantity(id, tier, bracket);
     return { kind: 'item', id, qty, tier, cls: _ITEM_BY_ID[id].kind, jackpot: jackpotApplied,
-             consolation: consolationFor(itemTier) };
+             consolation: 0 };
   }
 
   // Every gear tier a roll may land on. The real ceiling is the per-source loot

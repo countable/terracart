@@ -1,6 +1,6 @@
 // The jackpot fanfare: over a dialog it is set in the DOM, large, above the
 // dialog (the canvas toast would sit hidden behind it); a treasure dialog that
-// offers a CHOICE never fires it; the slot machine's two jackpots do.
+// offers a CHOICE never fires it; reward jackpots and high-tier gem finds do.
 
 (function () {
 const app = SCENE_SRC;
@@ -28,8 +28,11 @@ test('jackpot fanfare: a treasure dialog with more than one choice fires none', 
   assert.falsy(/flashJackpot/.test(pick), 'no fanfare on a pick among several finds');
 });
 
-test('jackpot fanfare: the slot machine fires it for the jackpot and for three stars', () => {
-  assert.truthy(/if \(p\.jackpot\) this\.flashJackpot\(1, '✨ JACKPOT ✨'\);/.test(app), 'the jackpot prize');
-  assert.truthy(/this\._payStarJackpot\([^)]*\);\s*\n\s*this\.flashJackpot\(1, '✨ THREE STARS ✨'\);/.test(app), 'three stars');
+test('jackpot fanfare: jackpot rewards and rare gem finds fire it; the retired slot machine is gone', () => {
+  assert.truthy(/if \(reward\?\.jackpot >= 1 && typeof scene\.flashJackpot === 'function'\) scene\.flashJackpot\(reward\.jackpot\);/.test(ALL_SRC['rewards.js']),
+    'jackpot rewards trigger the fanfare');
+  assert.truthy(/if \(GEM_BY_TIER\[4\]\.includes\(find\) && typeof scene\.flashJackpot === 'function'\) scene\.flashJackpot\(1\);/.test(ALL_SRC['interactables.js']),
+    'tier-4 gem finds trigger the fanfare');
+  assert.falsy(/fortSlotMachine|_payStarJackpot/.test(app), 'the retired slot machine is gone');
 });
 })();

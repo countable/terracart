@@ -24,7 +24,7 @@
     assert.eq(row.surface, null); assert.eq(row.cave, null);
     assert.eq(row.board, false, 'off the quest board');
     assert.falsy(Combat.boardKind?.('medusa'));
-    assert.eq(row.gaze.condition, 'petrified');
+    assert.eq(row.gaze.condition, 'paralysis');
     assert.gt(row.gaze.cells, 0); assert.gt(row.gaze.halfAngleDeg, 0);
     assert.truthy(Conditions.DEFINITIONS[row.gaze.condition], 'the gaze lands a real status row');
     assert.eq(P.TRIAL_FOE.maze, 'medusa');
@@ -91,7 +91,7 @@
   });
 
   test('maze: her gaze turns the player to stone for five seconds, topped up once a second, never stacked', () => {
-    const duration = Conditions.DEFINITIONS.petrified.durationMs / 1000, window = Conditions.APPLY_DEBOUNCE_MS / 1000;
+    const duration = Conditions.DEFINITIONS.paralysis.durationMs / 1000, window = Conditions.APPLY_DEBOUNCE_MS / 1000;
     let s = open({ x: 1, y: 3 }, { x: 4, y: 3 }, { enemyStepSeconds: 100 });
     s = P.tick(s, .1, { facing: { x: -1, y: 0 } });
     assert.eq(s.player.petrified, 0, 'looking away is safe');

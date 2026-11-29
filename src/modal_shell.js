@@ -803,7 +803,7 @@ class SceneModals {
         // A bubble may replace a mechanical panel in the same event turn.
         // Sample the HUD's normal display, not the outgoing sheet's gate.
         document.body.classList.remove('modal-open');
-        for (const el of document.querySelectorAll('#map-zoom, #move-pad, #gps-pad, #inv-tabs, #inv, #inv-name, #hud, #objective, #menu, #mp-btn, #compass-inventory-shutter')) {
+        for (const el of document.querySelectorAll('#map-zoom, #move-pad, #gps-pad, #inv-tabs, #inv, #inv-name, #hud, #objective, #menu, #mp-btn')) {
           el.style.setProperty('--speech-display', getComputedStyle(el).display);
         }
       }
@@ -905,14 +905,8 @@ class SceneModals {
   //                 for offers tied to a persistent venue (a shop, a wreck,
   //                 a sealed building) the player can simply come back to —
   //                 "Later" reads as "still on the table" rather than "gone".
-  //   secondary:    OPTIONAL { label: HTML, disabled: bool, onClick: fn, withChoice?, takes? }
-  //                 — rendered between Cancel and accept (re-roll button).
-  //                 `withChoice`: a second way to ACCEPT the pick (restore
-  //                 with the hammer): armed exactly as accept is, and its
-  //                 onClick receives the selected card's key. `takes(key)`
-  //                 (optional, with withChoice) says whether that card may
-  //                 be accepted this way — the hammer refuses a plain
-  //                 House — and the button greys on a card it refuses.
+  //   secondary:    OPTIONAL { label: HTML, disabled: bool, onClick: fn }
+  //                 — rendered between Cancel and accept (re-roll / toggle button).
   //   topAction:    OPTIONAL { label, onClick } — top-right ghost station control.
   //                 Returning false keeps the offer open when the action is refused.
   //   selector: OPTIONAL { label, index, options: [{ label, onSelect }] }
@@ -1008,10 +1002,6 @@ class SceneModals {
     let syncAccept = () => {};
     let liveCanAfford = canAfford;
     let costDiv = null;
-    // Cards that price themselves and carry no `info` (the wreck's build
-    // pick) spend the dialog's height on the cards: no info line, no cost
-    // caption — the hint and then the price sit on the one cost line.
-    const priced = hasChoices && choices.some((c) => c.cost != null) && !choices.some((c) => c.info);
     // The selected card's own price, if it carries one, onto the cost line.
     const applyChoiceCost = () => {
       if (!selected || selected.cost == null) return;
@@ -1028,7 +1018,7 @@ class SceneModals {
         renderLabel: c => (c.iconHTML ? `<div style="font-size:0;margin-bottom:2px">${c.iconHTML}</div>` : '') + c.label,
         cardOpts: c => ({ variant: 'ghost', disabled: !!c.disabled,
           css: 'flex:1 1 30%;min-width:84px;max-width:32.5%;padding:5px 3px 3px;font:700 12px var(--font-ui);border-radius:7px;' }),
-        showInfo: !priced,
+        showInfo: anyInfo,
         infoCss: `font-size:12px;line-height:1.35;opacity:.9;margin:4px 0 6px;min-height:${anyInfo ? 2.7 : 1.4}em;`,
         pickHint, initial: selected, isClosed: ctrl.isClosed,
         onImmediate: c => { close('transition'); c.onSelect(c.key); },
@@ -1044,17 +1034,14 @@ class SceneModals {
     // (the quest board) pass no cost and get neither row.
     const hasCost = (cost != null && cost !== '') || (hasChoices && choices.some((c) => c.cost != null));
     if (hasCost) {
-      if (priced) {
-        // no caption: the line below is the cost
-      } else if (costLabel) {
+      if (costLabel) {
         box.appendChild(mkCaption(costLabel));
       } else if (forLabel) {
         SceneModals._el('div', { css: 'opacity:.85;margin:6px 0 4px', text: forLabel, parent: box });
       }
       costDiv = SceneModals._el('div', {
         cls: 'offer-cost', attrs: { 'aria-live': 'polite' }, parent: box,
-        css: (priced ? 'font-size:15px;font-weight:700;margin:4px 0 6px;' : 'font-size:16px;font-weight:700;margin:3px 0 8px;')
-          + `color:${canAfford ? '#a7ffb0' : '#ff8a7a'};`,
+        css: `font-size:16px;font-weight:700;margin:3px 0 8px;color:${canAfford ? '#a7ffb0' : '#ff8a7a'};`,
         html: (cost != null && cost !== '') ? cost
           : `<span style="opacity:.6;font-weight:400;font-size:12px">${pickHint}</span>`,
       });
@@ -1078,7 +1065,7 @@ class SceneModals {
       });
     }
     const cancel = mkBtn(back ? '‹ Back' : cancelLabel, false, false);
-    const sec    = secondary ? mkBtn(secondary.label, false, !!secondary.disabled || !!(secondary.withChoice && hasChoices && !selected)) : null;
+    const sec    = secondary ? mkBtn(secondary.label, false, !!secondary.disabled) : null;
     const accept = mkBtn(acceptLabel, true, !canAfford || !!disabledReason || (hasChoices && !selected));
     cancel.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1102,21 +1089,11 @@ class SceneModals {
         const armed = liveCanAfford && !disabledReason && !!selected;
         accept.innerHTML = selected?.acceptLabel || acceptLabel;
         accept._setEnabled(armed);
-        if (sec && secondary.withChoice) {
-          sec._setEnabled(armed && !secondary.disabled && (!secondary.takes || !!secondary.takes(selected.key)));
-        }
       };
       syncAccept();
     }
     if (sec) sec.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (secondary.withChoice) {
-        if (accepted || sec.disabled || (hasChoices && !selected)) return;
-        accepted = true;
-        close('transition');
-        secondary.onClick(hasChoices ? selected.key : undefined);
-        return;
-      }
       close('transition'); secondary.onClick();
     });
     row.appendChild(cancel);

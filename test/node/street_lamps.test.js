@@ -47,30 +47,22 @@ test('street lamps: the RESTORING sweep still measures from the REACH cell — t
   // exactly like every tap gate and the fog reveal. Pinning both halves in
   // one test is the point: a peek must widen what you can SEE lit without
   // widening what you can RESTORE.
-  const sweepSrc = app.slice(app.indexOf('  _sweepStreets() {'), app.indexOf('  // Forget every stretch'));
+  const sweepSrc = app.slice(app.indexOf('  _sweepStreets() {'), app.indexOf('  _resetStreetSight() {'));
   assert.truthy(/const p = playerReachCell\(this\);/.test(sweepSrc),
     '_sweepStreets measures the scan from the reach cell');
   assert.falsy(/viewAnchorCell/.test(sweepSrc), 'never the camera anchor — a peek must not reach further than the arm');
   // …and _rescanStreets (the actual scan) takes that reach-cell point as a
   // parameter rather than deriving its own — so there is only one place in
   // the whole sweep that could ever read the wrong cell.
-  assert.truthy(/_rescanStreets\(p, reachM, now, sight\)/.test(sweepSrc),
+  assert.truthy(/_rescanStreets\(p, reachM, now\)/.test(sweepSrc),
     'the reach-cell point is threaded through, not re-derived');
 });
 
 test('street lamps: the memo key carries Streets.epoch and the anchor cell', () => {
-  // Streets.epoch(save) is the integer that changes exactly when a restore
-  // banked new metres — folding it into the key is what lights the new
-  // lamps on the very next frame a restore completes. The anchor cell is
-  // there so standing still (the common case, every frame) costs nothing:
-  // the whole tile scan below only runs when one of the two moves.
-  // …plus the LIVING-LAMP inputs: the session's visit epoch and the fade's
-  // clock bucketed at Streets.LAMP_REFRESH_MS (each lamp's `bright` is
-  // quantised, so the lightmap moves only on a real step).
-  assert.truthy(/const key = `\$\{cellIX\},\$\{cellIY\}\|\$\{Streets\.epoch\(this\.save\)\}\|\$\{this\._lampVisitEpoch \| 0\}`\s*\n\s*\+ `\|\$\{Math\.floor\(now \/ Streets\.LAMP_REFRESH_MS\)\}`;/.test(updateSrc),
-    'the key is the anchor cell, Streets.epoch, the visit epoch and the fade bucket — nothing else');
-  assert.truthy(/if \(this\._streetLampKey === key && this\._streetLamps\s*&& now < this\._streetLampExpiresAt\) return;/.test(updateSrc),
-    'an unchanged key skips work until the next exact expiry');
+  assert.truthy(/const key = `\$\{cellIX\},\$\{cellIY\}\|\$\{Streets\.epoch\(this\.save\)\}`;/.test(updateSrc),
+    'the key is the anchor cell and Streets.epoch — nothing else');
+  assert.truthy(/if \(this\._streetLampKey === key && this\._streetLamps\) return;/.test(updateSrc),
+    'an unchanged key skips work');
 });
 
 test('street lamps: _streetLampsForTile caches on the TILE ENTRY, so a rebuilt tile re-derives', () => {
@@ -148,7 +140,7 @@ test('street lamps: the light collector reads the same list and skips the dark o
   // by Streets.covers over the restored intervals; the draw pass and
   // Lighting.collectLamps both read that flag, so a stone can never be drawn
   // lit while throwing no light, or the reverse.
-  assert.truthy(/const lit = isRestored && Streets\.lampIsLit\(lastVisit, now\);/.test(updateSrc),
+  assert.truthy(/const lit = Streets\.covers\(iv, L\.s\);/.test(updateSrc),
     'the flag is Streets.covers over the line\'s restored list, on a fresh object (never written onto the tile cache)');
   assert.falsy(/if \(!Streets\.covers\(iv, L\.s\)\) continue;/.test(updateSrc), 'a dark lamp is no longer dropped from the list');
   assert.truthy(/if \(!L\.lit\) continue;/.test(LIGHTING_SRC), 'collectLamps skips a dark lamp');
@@ -370,10 +362,6 @@ const withTile = (entry, fn) => {
 const lineKeyOf = () => Streets.lineKey(mkFeature(), 0);
 const restoreAround = (save, s, halfM) => {
   Streets.restore(save, KEY, lineKeyOf(), [[s - halfM, s + halfM]]);
-  // Production restoration also stamps the newly lit sites in _markLampsRestored.
-  for (const lamp of P._streetLampsForTile.call({}, TX, TY, readyEntry())) {
-    if (Math.abs(lamp.s - s) <= halfM) Streets.visitLamp(save, lamp, Date.now(), false);
-  }
 };
 
 test('street lamps: a ready tile stands one lamp per Streets.lampSpacingM() of street', () => {
@@ -474,7 +462,7 @@ test('street lamps: a ready ring memoises, so standing still costs nothing', () 
   });
 });
 
-test('street lamps: expire exactly after 24 hours, survive reload, and relight on a visit', () => {
+test('street lamps: restored lamps stay warmly lit permanently across time and reloads', () => {
   const entry = readyEntry(), scene = lampScene(), realNow = Date.now;
   const start = 1000000000123;
   let now = start;
@@ -484,32 +472,15 @@ test('street lamps: expire exactly after 24 hours, survive reload, and relight o
     const saved = JSON.stringify(scene.save);
     withTile(entry, () => {
       scene._updateStreetLamps();
-      const lamp = litOf(scene)[0];
-      assert.truthy(lamp, 'restoration lights the lamp');
-      now = start + Streets.LAMP_FADE_MS - 1;
+      assert.eq(litOf(scene).length, 1, 'restoration lights the lamp');
+      now = start + 72 * 3600 * 1000;
+      scene._streetLampKey = null;
       scene._updateStreetLamps();
-      assert.eq(litOf(scene).length, 1, 'still lit one millisecond before expiry');
-      const key = scene._streetLampKey;
-      now++;
-      scene._updateStreetLamps();
-      assert.eq(scene._streetLampKey, key, 'expiry falls inside the same minute cache bucket');
-      assert.eq(litOf(scene).length, 0, 'stationary view extinguishes at the exact deadline');
-      const expired = scene._streetLamps.find(l => l.id === lamp.id);
-      assert.truthy(expired.restored, 'road restoration is permanent');
-      assert.eq(expired.bright, 0, 'no residual emitted light');
+      assert.eq(litOf(scene).length, 1, 'still lit days later with no fade timer');
       const reloaded = lampScene({ save: JSON.parse(saved) });
       reloaded._updateStreetLamps();
-      assert.eq(litOf(reloaded).length, 0, 'time offline also extinguishes the lamp');
-      Streets.visitLamp(reloaded.save, lamp, now);
-      reloaded._lampVisitEpoch = 1;
-      reloaded._updateStreetLamps();
-      assert.eq(litOf(reloaded).length, 1, 'returning relights it');
-      assert.eq(litOf(reloaded)[0].bright, Streets.LAMP_BRIGHT_PEAK);
-      assert.eq(reloaded._streetLampExpiresAt, now + Streets.LAMP_FADE_MS);
-      delete reloaded.save.lampVisits;
-      reloaded._lampVisitEpoch++;
-      reloaded._updateStreetLamps();
-      assert.eq(litOf(reloaded).length, 0, 'old restored roads without visit records remain unlit');
+      assert.eq(litOf(reloaded).length, 1, 'survives reload with no lampVisits ledger');
+      assert.falsy(reloaded.save.lampVisits, 'no lampVisits stored');
     });
   } finally { Date.now = realNow; }
 });
@@ -576,7 +547,7 @@ test('street lamps: each lamp carries its street\'s glow — StreetVariants.lamp
   const other = P._streetLampsForTile.call({}, TX, TY, withIndex([{ fi: 0, li: 1, size: v.size, variant: v.id }]));
   assert.eq(other[0].glow, UI_LAMP_GLOW, 'keyed by fi:li — another line\'s theme stays on that line');
   // …and the frame list carries it through untouched.
-  assert.truthy(/out\.push\(\{ \.\.\.L, restored: isRestored, lit,/.test(updateSrc), 'the frame list spreads the tile lamp, glow and all');
+  assert.truthy(/out\.push\(\{ \.\.\.L, restored: lit, lit \}\);/.test(updateSrc), 'the frame list spreads the tile lamp, glow and all');
 });
 
 test('street lamps: density and glow stop at the same compact theme intervals', () => {

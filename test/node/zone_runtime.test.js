@@ -107,21 +107,9 @@
     assert.truthy(Traps.isDisarmed(scene.save,same.id));
   });
 
-  for (const street of [false,true]) test(`${street ? 'street' : 'zone'} runtime: difficulty changes retain unsprung authored traps`, () => {
-    const { entry, scene, trap } = fixture([],undefined,street);
-    const at = SCENE_SRC.indexOf('  _relayTrapsForMode() {');
-    const end = SCENE_SRC.indexOf('\n  }', at);
-    const relay = new Function(`return {${SCENE_SRC.slice(at, end + 4)}};`)();
-    const priorMode = window.__TEST_MODE;
-    const prior = WorldGen.tileCache.get('surface/0/0');
-    WorldGen.tileCache.set('surface/0/0', entry);
-    window.__TEST_MODE = false;
-    try { relay._relayTrapsForMode.call(scene); }
-    finally {
-      window.__TEST_MODE = priorMode;
-      if (prior) WorldGen.tileCache.set('surface/0/0', prior);
-      else WorldGen.tileCache.delete('surface/0/0');
-    }
+  for (const street of [false,true]) test(`${street ? 'street' : 'zone'} runtime: pre-boot mode avoids retroactive trap repatching while authored traps persist`, () => {
+    const { entry, trap } = fixture([],undefined,street);
+    assert.falsy(/_relayTrapsForMode/.test(SCENE_SRC), 'retroactive mid-game trap repatching is removed');
     assert.eq(entry.traps.filter(t => t.id === trap.id).length, 1);
   });
 

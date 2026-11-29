@@ -2765,7 +2765,7 @@ test('approved decorations never overlap theme obstacles or signs and regenerate
     const cells=pieces.map(p=>Math.floor(p.y/7)+','+Math.floor(p.x/7));
     assert.eq(new Set(cells).size,cells.length,variant+' has one interactable per cell');
     assert.eq(JSON.stringify(a),JSON.stringify(b),variant+' placement is deterministic');
-    assert.truthy(a.objects.some(o=>o.kind==='roadsign'),variant+' has a junction sign');
+    assert.falsy(a.objects.some(o=>o.kind==='roadsign'),variant+' has no 3D fingerpost');
   }
 });
 

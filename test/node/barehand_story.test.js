@@ -113,25 +113,21 @@ test('equipped mining keeps its tool story if equipment changes mid-job', () => 
   assert.eq(s.modals.length, 1);
   assert.falsy(s.save.storySeen['work:barehands']);
 });
-test('slow-grind tree story waits for accepted successful work', () => {
+test('strict tool gate: tapping a tier-1 tree bare-handed refuses without a slow-grind modal', () => {
   const tree = { kind: 'tree', size: 'medium', species: 'pine', x: 0, y: 0 };
   let n = 0;
   do { tree.id = 'barehand-tree-' + n++; } while (treeAxeReqTier(tree) !== 1);
   const s = sceneFor();
-  s.save.energy = SLOW_GRIND_ENERGY;
   let offer, complete;
+  const flashes = [];
+  s.flash = msg => flashes.push(msg);
   s.showOfferModal = opts => { offer = opts; };
   s.startWorkProgress = (x, y, callback) => { complete = callback; };
   runInteractable(makeCtx(s, s.save), tree);
-  assert.truthy(offer);
-  assert.falsy(complete, 'declining never starts work');
-  assert.eq(s.modals.length, 0);
-  offer.onAccept();
-  assert.truthy(complete);
-  assert.eq(s.modals.length, 0, 'cancelling the wheel leaves story unseen');
-  complete();
-  assert.eq(s.modals[0].art, 'barehand_tree');
-  assert.truthy(tree.chopped);
+  assert.falsy(offer, 'no slow-grind modal offered');
+  assert.falsy(complete, 'no work started without the required axe');
+  assert.eq(flashes[0], 'Requires Wood axe.');
+  assert.falsy(tree.chopped);
 });
 
 

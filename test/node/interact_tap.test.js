@@ -886,18 +886,19 @@ test('creature: a tap on the tile BELOW the foot does NOT grab the creature', ()
     'tap well below the animal falls through to the cell handler');
 });
 
-test('creature: touch padding accepts near misses for animals, NPCs and enemies', () => {
-  for (const [kind, halfW] of [['chicken', 1.5], ['npc', 1.8], ['slime', 2]]) {
+test('creature: one consistent hit circle accepts near misses for animals, NPCs and enemies', () => {
+  const px2m = 7 / 32;
+  const padM = 4 * px2m;
+  for (const kind of ['chicken', 'npc', 'slime']) {
     const span = SpriteLayout.creatureTapSpanPx(kind);
-    const cy = (span.top + span.bottom) / 2 * 7 / 32;
-    // The padded box (4 px pad = 0.875 m here) grows 10% for off-grid bodies.
-    const edge = (halfW + 0.875) * 1.1;
-    assert.eq(runCreatureTap(kind, { x: edge - 0.05, y: cy }, false), 'far');
-    assert.eq(runCreatureTap(kind, { x: edge + 0.05, y: cy }, false), false);
-    assert.eq(runCreatureTap(kind, { x: halfW + 1, y: cy }, false), 'far',
-      'a tap just past the old edge now lands');
-    assert.eq(runCreatureTap(kind, { x: 0, y: span.top * 7 / 32 - 0.7 }, false), 'far');
-    assert.eq(runCreatureTap(kind, { x: 0, y: span.bottom * 7 / 32 + 1 }, false), 'far');
+    const cy = (span.top + span.bottom) / 2 * px2m;
+    const hitR = (span.bottom - span.top) / 2 * px2m + padM;
+    assert.eq(runCreatureTap(kind, { x: hitR - 0.05, y: cy }, false), 'far', kind + ' inside horizontal edge');
+    assert.eq(runCreatureTap(kind, { x: hitR + 0.05, y: cy }, false), false, kind + ' outside horizontal edge');
+    assert.eq(runCreatureTap(kind, { x: 0, y: span.top * px2m - 0.7 }, false), 'far', kind + ' inside crown pad');
+    assert.eq(runCreatureTap(kind, { x: 0, y: span.bottom * px2m + 0.7 }, false), 'far', kind + ' inside foot pad');
+    assert.eq(runCreatureTap(kind, { x: 0, y: cy - hitR - 0.05 }, false), false, kind + ' above hit circle');
+    assert.eq(runCreatureTap(kind, { x: 0, y: cy + hitR + 0.05 }, false), false, kind + ' below hit circle');
   }
 });
 
@@ -1091,7 +1092,7 @@ test('giant mushroom harvest awards wood and mushroom once through axe work', ()
   } finally {globalThis.WorldGen=original;}
 });
 
-test('barricade: T4 tree work, weaker-tool gate and selected disarm kit', () => {
+test('barricade: T4 tree work, strict weaker-tool gate and selected disarm kit', () => {
   const original = globalThis.WorldGen;
   const plant = {kind:'wildplant', crop:'barricade', id:'barricade_harvest_test', x:2.5, y:2.5};
   const handler = TAP_HANDLERS.find(h => h.name === 'wildplant');
@@ -1099,23 +1100,23 @@ test('barricade: T4 tree work, weaker-tool gate and selected disarm kit', () => 
     globalThis.WorldGen = {...original, forEachItem:(layer, cb) => { if (layer === 'wildplants') cb(plant); }};
     for (const tier of [2, 3, 4]) {
       let award, duration, cost, offer;
+      const flashes = [];
       const save = {picked:[], energy:100, relics:{axe:{tier}}};
       const scene = makeGridScene({save,
+        flash: m => flashes.push(m),
         startWorkProgress:(x,y,cb,ms,energy) => { award=cb; duration=ms; cost=energy; },
         showOfferModal: o => { offer=o; },
       });
       assert.eq(handler.try({scene,save,wm:{x:2.5,y:2.5},sx:0,sy:0}), true);
-      if (tier === 2) { assert.falsy(award); assert.falsy(offer); continue; }
-      if (tier === 3) {
-        assert.truthy(offer, 'one tier short offers the shared slow grind');
-        offer.onAccept();
-        assert.eq(duration, SLOW_GRIND_MS);
-        assert.eq(cost, SLOW_GRIND_ENERGY);
-      } else {
-        assert.eq(duration, toolDurationMs(save.relics, 'axe'));
-        const expected = toolEnergyExpected(tier, ENERGY_COST.chop) * 4;
-        assert.inRange(cost, Math.floor(expected), Math.ceil(expected));
+      if (tier < 4) {
+        assert.falsy(award, `tier ${tier} refused strictly`);
+        assert.falsy(offer, `tier ${tier} does not open a slow-grind modal`);
+        assert.eq(flashes[0], 'Requires Gold axe.');
+        continue;
       }
+      assert.eq(duration, toolDurationMs(save.relics, 'axe'));
+      const expected = toolEnergyExpected(tier, ENERGY_COST.chop) * 4;
+      assert.inRange(cost, Math.floor(expected), Math.ceil(expected));
       assert.eq(scene.invCount('wood'), 0);
       award();
       const wood = scene.invCount('wood');
@@ -1137,7 +1138,7 @@ test('barricade: T4 tree work, weaker-tool gate and selected disarm kit', () => 
 });
 
 
-test('spike bushes: minimum T1 axe, the slow grind offered one tier short, ordinary bushes barehand work', () => {
+test('spike bushes: strict minimum T1 axe refusal, ordinary bushes barehand work', () => {
   const original = globalThis.WorldGen;
   const handler = TAP_HANDLERS.find(h => h.name === 'wildplant');
   try {
@@ -1147,19 +1148,19 @@ test('spike bushes: minimum T1 axe, the slow grind offered one tier short, ordin
         if (art) plant[art] = 'bramble';
         globalThis.WorldGen = {...original, forEachItem:(layer,cb) => { if (layer === 'wildplants') cb(plant); }};
         let worked = null, spent = 0, offer = null;
+        const flashes = [];
         const save = {picked:[],energy:100,relics:{axe:{tier}}};
-        const scene = makeGridScene({save, startWorkProgress(x, y, cb, ms, energy) { worked = { ms, energy }; },
+        const scene = makeGridScene({save, flash: m => flashes.push(m),
+          startWorkProgress(x, y, cb, ms, energy) { worked = { ms, energy }; },
           spendEnergy(n) { spent += n; return true; }, showOfferModal(o) { offer = o; }});
         assert.eq(handler.try({scene,save,wm:{x:2.5,y:2.5},sx:0,sy:0}),true);
         const gated = !!art && tier < 1;
         assert.eq(!!worked, !gated, 'a bramble needs the Wood axe; a plain bush is barehand work');
-        assert.eq(!!offer, gated, 'exactly one tier short: the shared slow grind is offered, like a tree or a rock');
+        assert.falsy(offer, 'no slow-grind modal on strict tool gate');
         assert.eq(save.picked.length,0,'starting or refusing work never removes the bush');
         if (gated) {
           assert.eq(spent, 0, 'nothing spent on the refusal');
-          offer.onAccept();
-          assert.eq(spent, SLOW_GRIND_ENERGY, 'accepting pays the grind');
-          assert.eq(worked.ms, SLOW_GRIND_MS); assert.eq(worked.energy, SLOW_GRIND_ENERGY);
+          assert.eq(flashes[0], 'Requires Wood axe.');
         } else {
           assert.eq(spent, worked.energy, 'the cost is the refund');
         }
@@ -1193,43 +1194,23 @@ test('light-fire: surface farming does not block the mirrored cave cell', () => 
   }
 });
 
-test('picked berry bushes on Small roads chop once instead of falling through to road soil refusal', () => {
+test('picked berry bushes clear cleanly without a bare-bush remnant state', () => {
   const original = globalThis.WorldGen;
   try {
     for (const crop of ['berry', 'poisonberry', 'goldenberry']) {
-      let id = crop + '-road-bush';
-      while (!isNestBush('shrub', id)) id += 'x';
+      const id = crop + '-road-bush';
       const plant = { kind: 'wildplant', crop, id, x: 2.5, y: 2.5 };
       globalThis.WorldGen = { ...original, forEachItem: (layer, cb) => { if (layer === 'wildplants') cb(plant); } };
-      const save = { picked: [id], energy: 100, relics: { axe: { tier: 1 } },
-        grassRegrowth: { [id]: Date.now() + 10000 } };
-      let finish, duration; const messages = [];
-      const scene = makeGridScene({ save, flash: msg => messages.push(msg),
-        startWorkProgress: (x, y, cb, ms) => { finish = cb; duration = ms; },
-        showBabyFound: () => { throw Error('Bare fruit bushes do not contain nest bonuses'); },
-        awardShinyBonus: () => { throw Error('Fruit picking already handled shiny rewards'); },
+      const save = { picked: [id], energy: 100, relics: { axe: { tier: 1 } } };
+      const scene = makeGridScene({ save,
+        startWorkProgress: () => { throw Error('picked bush must not start remnant chop work'); },
       });
       const ctx = { scene, save, wm: { x: 2.5, y: 2.5 }, sx: 0, sy: 0,
         cell: { type: TERRAIN.ROAD, underRoad: true } };
-      const consumed = TAP_HANDLERS.find(h => h.name === 'wildplant').try(ctx);
-      if (!consumed) TAP_HANDLERS.find(h => h.name === 'flavor').try(ctx);
-      assert.eq(consumed, true, 'the visible bare bush owns the tap');
-      assert.falsy(messages.includes(TERRAIN_FLAVOR[TERRAIN.ROAD]), 'road soil does not intercept chopping');
-      assert.eq(duration, toolDurationMs(save.relics, 'axe'));
-      assert.eq(scene.invCount('wood'), 0, 'completion awards the wood');
-      finish(); finish();
-      assert.eq(scene.invCount('wood'), wildplantRewards('shrub')[0].qty, 'one wood reward despite repeat callbacks');
-      assert.eq(scene.invCount(crop), 0, 'no repeat fruit reward');
-      assert.eq(save.chopped.filter(x => x === id).length, 1);
-      assert.eq(save.picked.filter(x => x === id).length, 1, 'original fruit stays spent');
-      assert.eq(save.grassRegrowth[id], undefined, 'felling cancels fruit regrowth');
-      const restored = JSON.parse(JSON.stringify(save));
-      const sets = spentSets(scene, restored);
-      assert.eq(Render.wildplantView(plant, sets), null, 'felled bush stays gone after reload');
-      assert.truthy(isSpent(plant, sets));
-      SaveState.regrowGrass(restored, Date.now() + 100000);
-      assert.eq(Render.wildplantView(plant, spentSets(scene, restored)), null);
-      assert.falsy(TAP_HANDLERS.find(h => h.name === 'wildplant').try(ctx), 'chopped plant no longer accepts taps');
+      assert.falsy(TAP_HANDLERS.find(h => h.name === 'wildplant').try(ctx), 'picked bush clears cleanly');
+      const sets = spentSets(scene, save);
+      assert.eq(Render.wildplantView(plant, sets), null, 'picked bush does not render a remnant');
+      assert.truthy(isSpent(plant, sets), 'picked bush is spent');
     }
   } finally { globalThis.WorldGen = original; }
 });
@@ -1370,3 +1351,39 @@ test('flavor: a tapped road cell names its street variant, as the feet story rea
     } finally { Trail.repairEnabled = was; }
   });
 })();
+
+test('placeables: all 7 placeables share one walkable-empty-ground rule', () => {
+  const cases = [
+    ['place-furniture', 'bed_quilted'],
+    ['place-scarecrow', 'scarecrow'],
+    ['light-fire', 'flint_shard'],
+    ['place-magic-trap', 'magic_trap'],
+    ['place-barricade', 'barricade'],
+    ['wand-sow', 'grass_wand'],
+    ['place-rock', 'rubble'],
+  ];
+  const old = WorldGen.tileCache.get(WorldGen.tileKey(0, 0));
+  try {
+    for (const [name, itemId] of cases) {
+      const h = TAP_HANDLERS.find(x => x.name === name);
+      for (const [label, terrain, occupied] of [['open grass', TERRAIN.GRASS, false], ['water', TERRAIN.WATER, false], ['road', TERRAIN.ROAD_MD, false], ['occupied', TERRAIN.GRASS, true]]) {
+        const entry = { grid: new Uint8Array(1024).fill(terrain), cellsPerEdge: 32,
+          objects: occupied ? [{ kind: 'tree', id: 'blocker', x: 2.5, y: 2.5 }] : [], wildplants: [], traps: [] };
+        WorldGen.tileCache.set(WorldGen.tileKey(0, 0), entry);
+        const save = SaveState.defaults({ energy: 100, inv: [{ id: itemId, count: 2 }], selSlot: 0 });
+        const scene = Object.assign(makeScene({ save }), {
+          depth: 0, cellM: 5, cellsPerTile: 32, tileEdgeM: 160,
+          mPerPx: 5 / (WorldGen.TILE_PX / 32), originPx: { x: 0, y: 0 }, startWorldM: { x: 0, y: 0 },
+          tilledSet: new Set(), placedRockSet: new Set(), buildInventoryDOM() {},
+        });
+        const ctx = { scene, save, sx: 0, sy: 0, cwmx: 2.5, cwmy: 2.5, cellKey: '0_0',
+          cell: { tx: 0, ty: 0, ix: 0, iy: 0, type: terrain, underRoad: false } };
+        h.try(ctx);
+        assert.eq(!!ctx.dirty, label === 'open grass', `${name} on ${label}`);
+      }
+    }
+  } finally {
+    if (old) WorldGen.tileCache.set(WorldGen.tileKey(0, 0), old);
+    else WorldGen.tileCache.delete(WorldGen.tileKey(0, 0));
+  }
+});

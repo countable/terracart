@@ -16,7 +16,7 @@
     frame: { realWidth: 16, realHeight: 40 }, _staticObject: object,
     _staticAppearance: { spec: {}, texKey: 'tall_prop_tap_test', frameVal: 0, visible: true }, ...over,
   });
-  const sign = { kind: 'roadsign', id: 'sign', ...centre(10, 11), directions: [{ direction: 'North', title: 'Hill Road' }] };
+  const sign = { kind: 'infoboard', id: 'board', ...centre(10, 11) };
 
   test('tall prop tap: the drawn crown over a neighbouring cell names its prop', () => {
     const scene = { ...geometry, objectPool: [sprite(sign)] };
@@ -30,22 +30,11 @@
     assert.eq(Render.tallPropHit({ ...geometry }, 100, 80, centre(10, 10)), null, 'no pool, no hit');
   });
 
-  test('tall prop tap: a retained fingerpost answers for its drawn triangles and the frontmost crown wins', () => {
-    // A mesh sign's triangles live in its group's space; the group scrolls by (10, 0).
-    const tri = (x, y) => [{ x: x - 5, y: y + 10 }, { x: x + 5, y: y + 10 }, { x, y: y - 10 }];
-    const mesh = (o, x, y, visible = true) => ({ o, blocks: [{ support: { x, y }, materialFaces: [{ visible, projected: tri(x, y) }] }] });
-    const meshScene = (meshes, over = {}) => ({ ...geometry, _wallPerspective: { roadSigns: { gfx: { visible: true }, x: 10, y: 0 } }, _roadSignMeshes: meshes, ...over });
-    assert.eq(Render.tallPropHit(meshScene([mesh(sign, 90, 100)]), 100, 95, centre(10, 10)), sign, 'inside a visible triangle, offset by the group scroll');
-    assert.eq(Render.tallPropHit(meshScene([mesh(sign, 90, 100)]), 100, 95, centre(10, 11)), null, 'its own cell is the ordinary cell hit');
-    assert.eq(Render.tallPropHit(meshScene([mesh(sign, 90, 100)]), 120, 95, centre(10, 10)), null, 'outside the triangles');
-    assert.eq(Render.tallPropHit(meshScene([mesh(sign, 90, 100, false)]), 100, 95, centre(10, 10)), null, 'a culled face is not drawn');
-    assert.eq(Render.tallPropHit(meshScene([mesh(sign, 90, 100)], { _wallPerspective: { roadSigns: { gfx: { visible: false }, x: 10, y: 0 } } }), 100, 95, centre(10, 10)), null, 'nor a hidden group');
+  test('tall prop tap: frontmost sprite crown wins regardless of pool order', () => {
     const back = { kind: 'tree', id: 'back', ...centre(10, 11) }, front = { kind: 'tree', id: 'front', ...centre(11, 11) };
     const pool = [sprite(front, { y: 101 }), sprite(back)];
     assert.eq(Render.tallPropHit({ ...geometry, objectPool: pool }, 100, 80, centre(10, 10)), front);
     assert.eq(Render.tallPropHit({ ...geometry, objectPool: pool.slice().reverse() }, 100, 80, centre(10, 10)), front, 'regardless of pool order');
-    assert.eq(Render.tallPropHit(meshScene([mesh(sign, 90, 100)], { objectPool: pool }), 100, 95, centre(10, 10)), front, 'a sprite standing lower on screen is in front of the sign');
-    assert.eq(Render.tallPropHit(meshScene([mesh(sign, 90, 102)], { objectPool: pool }), 100, 95, centre(10, 10)), sign, 'and the sign in front when its foot is');
   });
 
   test('tall prop tap: heading-up turns the point back about the ground anchor', () => {
@@ -58,25 +47,25 @@
   test('tall prop tap: the object handler takes the crown only for a bare cell', () => {
     const handler = TAP_HANDLERS.find(h => h.name === 'object');
     const prior = [...WorldGen.tileCache.entries()];
-    const other = { kind: 'roadsign', id: 'other', ...centre(10, 10), directions: [{ direction: 'East', title: 'Mill Lane' }] };
+    const below = { kind: 'chest', id: 'chest_below', ...centre(10, 11), fixedLoot: { id: 'wood', qty: 1 } };
+    const own = { kind: 'chest', id: 'chest_own', ...centre(10, 10), fixedLoot: { id: 'rubble', qty: 1 } };
     const run = (objects, spill) => {
       WorldGen.tileCache.clear();
       WorldGen.tileCache.set('tall-prop-test', { objects, wildplants: [] });
-      const shown = [];
-      const scene = makeScene({ ...geometry, depth: 0, playerM: centre(10, 10), gpsM: centre(10, 10),
-        showMessageModal: m => shown.push(m.body) });
+      const scene = makeScene({ ...geometry, depth: 0, playerM: centre(10, 10), gpsM: centre(10, 10) });
       const ctx = Object.assign(makeCtx(scene, { energy: 100 }), { wm: centre(10, 10), spill });
       scene.save = ctx.save;
-      return { consumed: handler.try(ctx), shown };
+      return { consumed: handler.try(ctx), opened: ctx.save.opened || [] };
     };
     try {
-      let r = run([sign], sign);
-      assert.eq(r.consumed, true, 'the crown of the sign below answers a tap on the bare cell');
-      assert.eq(r.shown.join('|'), 'North: Hill Road');
-      r = run([sign], null);
+      let r = run([below], below);
+      assert.eq(r.consumed, true, 'the crown of the prop below answers a tap on the bare cell');
+      assert.eq(r.opened.join('|'), below.id);
+      r = run([below], null);
       assert.eq(r.consumed, false, 'with nothing drawn over the bare cell the tap falls through');
-      r = run([sign, other], sign);
-      assert.eq(r.shown.join('|'), 'East: Mill Lane', 'an occupied cell keeps its own occupant');
+      r = run([below, own], below);
+      assert.eq(r.consumed, true, 'an occupied cell keeps its own occupant');
+      assert.eq(r.opened.join('|'), own.id);
     } finally {
       WorldGen.tileCache.clear();
       for (const [key, entry] of prior) WorldGen.tileCache.set(key, entry);

@@ -54,7 +54,7 @@
     const x=c.x-21,y=c.y;
     s.facing={x:-1,y:0};rosterEnemyAttack(s,c,row,10000,x,y,false,.1);assert.eq(s.conditions.length,0);
     s.facing={x:1,y:0};s._cellBlocked=()=>true;rosterEnemyAttack(s,c,row,12000,x,y,false,.1);assert.eq(s.conditions.length,0);
-    s._cellBlocked=()=>false;rosterEnemyAttack(s,c,row,14000,x,y,false,.1);assert.eq(s.conditions[0][0],'petrified');
+    s._cellBlocked=()=>false;rosterEnemyAttack(s,c,row,14000,x,y,false,.1);assert.eq(s.conditions[0][0],'paralysis');
   }));
   test('Nighthop fires three diverging curse stars with fresh per-shot seeds and ten-second doses',()=>fixture('nighthop',(s,c,row)=>{
     attack(s,c,row,10000,c.x+28,c.y);assert.eq(s._shots.length,3);

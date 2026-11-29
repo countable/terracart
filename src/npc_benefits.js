@@ -1,13 +1,10 @@
-// A furnished neighbour's help. Persistent clocks use epoch time; walking
-// uses the creature simulation clock and integrates foreground time only.
-// WHAT a housed neighbour gives is their role's: Tilly waters (tick), a
-// scout gives directions (directions), everyone else a daily gift (GIFTS).
-// HOW MUCH is the home's luxury through one reward ladder (rewardSize): one
-// from the first luxury point, one more at each REWARD_STEPS rung — so a
-// gift's count and a scout's directions a day climb together.
+// A furnished neighbour's help. Persistent clocks use epoch time; Tilly
+// passively waters dry surface crops around her home, a scout rotates daily
+// directions, and every other role gives a daily gift sized by home luxury.
 const NPCBenefits = (() => {
   const HOUR_MS = 60 * 60 * 1000;
   const MINUTE_MS = 60 * 1000;
+  const DAY_MS = 24 * HOUR_MS;
   const RANGE_CELLS = 15;
   const WATER_INTERVAL_MS = 1200;
   const REWARD_STEPS = Object.freeze([4, 12, 20, 28]);
@@ -28,42 +25,34 @@ const NPCBenefits = (() => {
     const home = homeOf(scene, c);
     return home?.houseId ? Furniture.luxuryOf(scene.save, home.houseId) : 0;
   }
-  // The reward ladder: nothing from a bare home, one from the first luxury
-  // point, one more at each rung of REWARD_STEPS.
   function rewardSize(luxury) {
     return luxury > 0 ? 1 + REWARD_STEPS.filter(step => luxury >= step).length : 0;
   }
-  // A scout's directions are a sighting a day — one not pointed at before
-  // while any remain, else the one longest ago — rewardSize of them, pinned
-  // for the UTC day on the first talk so a second talk hears the same ones.
-  // `candidates` are the scout's sightings (NPC.sightings: { o, label, d }).
-  // Null hands the choice back to the unhoused daily pick.
+  // A scout's daily directions: deterministic UTC-day rotation over sorted
+  // sightings, pinned for the day on first talk (no per-sighting LRU cache).
   function directions(scene, c, candidates, now = Date.now()) {
     const size = rewardSize(luxuryOf(scene, c));
     if (!homed(scene, c) || c.role !== 'scout' || size <= 0) return null;
     const state = stateOf(scene, c), day = dayOf(now);
     if (state.directionsDay !== day || !Array.isArray(state.directionIds)) {
-      const given = state.directed && typeof state.directed === 'object' ? state.directed : {};
-      const ranked = [...candidates].sort((a, b) => (given[a.o.id] || '').localeCompare(given[b.o.id] || '')
-        || String(a.o.id).localeCompare(String(b.o.id)));
-      const picks = ranked.slice(0, size);
-      for (const p of picks) given[p.o.id] = day;
-      // Remember the newest few dozen; older sightings count as fresh again.
-      state.directed = Object.fromEntries(Object.entries(given).sort(([, a], [, b]) => b.localeCompare(a)).slice(0, 64));
+      const ordered = [...candidates].sort((a, b) => String(a.o.id).localeCompare(String(b.o.id)));
+      const n = ordered.length;
+      const offset = n ? ((Math.floor(now / DAY_MS) * size) % n + n) % n : 0;
+      const picks = [];
+      for (let i = 0; i < Math.min(size, n); i++) picks.push(ordered[(offset + i) % n]);
       state.directionsDay = day;
       state.directionIds = picks.map(p => p.o.id);
+      delete state.directed;
       persist(scene);
     }
     return state.directionIds.map(id => candidates.find(p => p.o.id === id)).filter(Boolean);
   }
-  // Chores belong to a loaded home, even when its resident walks beyond the
-  // player's ordinary creature bubble. Keep this exception specific to Tilly
-  // so distant enemies and ordinary neighbours retain their simulation cap.
+  // Loaded-home exception for Tilly so passive watering still runs when the
+  // player is gardening just beyond the ordinary 12-cell creature bubble.
   function shouldSimulate(scene, c) {
     if (c?.kind !== 'npc' || c.role !== 'wanderer') return false;
     const home = homeOf(scene, c);
-    if (!home?.houseId || (!c._npcBenefitReturning && !scene.save.npcBenefits?.[c.id]?.wateringUntil
-      && luxuryOf(scene, c) <= 0)) return false;
+    if (!home?.houseId || (!scene.save.npcBenefits?.[c.id]?.wateringUntil && luxuryOf(scene, c) <= 0)) return false;
     const centre = centreOf(home, c);
     return Number.isFinite(centre.x) && Number.isFinite(centre.y)
       && !!scene.cellAt(centre.x, centre.y).loaded;
@@ -81,41 +70,14 @@ const NPCBenefits = (() => {
     const centre = centreOf(home, c), radius = RANGE_CELLS * scene.cellM, crops = [];
     Crops.forEachInBox(scene.save, 0, centre.x - radius, centre.y - radius,
       centre.x + radius, centre.y + radius, p => {
-        if (!p.watered_t && !Crops.isMature(p)
+        if (!p.watered_t && !Crops.isMature(p) && !PlacedFloor.placedDepth(p)
           && Math.hypot(p.x - centre.x, p.y - centre.y) <= radius) crops.push(p);
       });
     return crops;
   }
-  // Work may leave the ordinary four-cell stroll, but never the NPC spawn
-  // gate, roads, fire, traps or the shared character movement sweep.
-  function allows(scene, c, home, x, y) {
-    return NPC.canStandAt(scene, c, x, y, {
-      anchor: centreOf(home, c),
-      maxDistM: (RANGE_CELLS + NPC.WANDER_CELLS + 2) * scene.cellM,
-      checkStep: true, requireEntry: true, depth: 0,
-    });
-  }
-  // One bounded breadth-first search finds the nearest reachable watering
-  // seat. Goals sit on the crop or its cardinal neighbours, never across a
-  // wall just because the crop is close in metres. Coordinate helpers retain
-  // correct neighbours across tiles with different grid resolutions.
-  function route(scene, c, home, crops, returning = false) {
-    const goals = new Map(), key = p => cellKeyFromAbsCell(p.cellIX, p.cellIY);
-    if (returning) {
-      goals.set(key(worldMetersToAbsCell(scene, home.x, home.y)), null);
-    } else for (const crop of crops) {
-      const cell = worldMetersToAbsCell(scene, crop.x, crop.y);
-      for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        goals.set(key(absCellOffset(scene, cell.cellIX, cell.cellIY, dx, dy)), crop);
-      }
-    }
-    const res = NPC.findGridRoute(scene, c,
-      (_pt, node) => { const k = key(node); return goals.has(k) ? goals.get(k) : undefined; },
-      (x, y) => allows(scene, c, home, x, y),
-      { absCell: true, includeStart: true, maxNodes: 1600 });
-    return res ? { path: res.path, crop: res.goal, returning } : null;
-  }
   function persist(scene) { Save.persist(scene.save); }
+  // Tilly waters nearby dry crops passively on her cadence while keeping her
+  // ordinary neighbourhood stroll (always returns false so NPC.tick walks her).
   function tick(scene, c, now, dt, epoch = Date.now()) {
     const home = homeOf(scene, c);
     if (c.role !== 'wanderer' || !home?.houseId) return false;
@@ -123,8 +85,6 @@ const NPCBenefits = (() => {
     if (state.wateringUntil && (state.wateringUntil <= epoch || luxury <= 0)) {
       state.nextWateringAt = state.wateringUntil + HOUR_MS;
       state.wateringUntil = 0;
-      c._npcBenefitRoute = null;
-      c._npcBenefitReturning = true;
       persist(scene);
     }
     let crops;
@@ -132,55 +92,27 @@ const NPCBenefits = (() => {
       crops = dryCrops(scene, home, c);
       if (crops.length) {
         state.wateringUntil = epoch + luxury * MINUTE_MS;
-        c._npcBenefitReturning = false;
-        c._npcBenefitRoute = null;
         persist(scene);
       }
     }
-    const working = state.wateringUntil > epoch;
-    if (!working && !c._npcBenefitReturning) return false;
-    // A paused tab expires a run but never waters, moves or earns missed
-    // progress. Even an active run advances at most one ordinary frame.
-    dt = Math.min(0.1, Math.max(0, dt || 0));
-    c._moving = false;
-    if (!(dt > 0)) return true;
-    if (!working && Math.hypot(c.x - home.x, c.y - home.y) <= scene.cellM) {
-      c._npcBenefitReturning = false;
-      c._npcBenefitRoute = null;
-      c._npcSteps = 0;
-      return false;
+    if (!(state.wateringUntil > epoch) || !(dt > 0)) return false;
+    if (now < (c._npcBenefitWaterAt || 0)) return false;
+    const targets = crops || dryCrops(scene, home, c);
+    if (!targets.length) return false;
+    const centre = centreOf(home, c);
+    let nearest = targets[0], best = Math.hypot(nearest.x - centre.x, nearest.y - centre.y);
+    for (let i = 1; i < targets.length; i++) {
+      const d = Math.hypot(targets[i].x - centre.x, targets[i].y - centre.y);
+      if (d < best) { best = d; nearest = targets[i]; }
     }
-    let trip = c._npcBenefitRoute;
-    if (!trip || trip.crop?.watered_t || (trip.crop && Crops.isMature(trip.crop))) {
-      if (now < (c._npcBenefitRetryAt || 0)) return true;
-      c._npcBenefitRetryAt = now + 1000;
-      const targets = working ? crops || dryCrops(scene, home, c) : [];
-      if (working && !targets.length) { c._npcBenefitRoute = null; return true; }
-      trip = c._npcBenefitRoute = route(scene, c, home, targets, !working);
-      if (!trip) return true;
+    if ((scene.save.planted || []).includes(nearest) && Crops.waterOne(scene.save, nearest, null, epoch)) {
+      state.wateredDay = dayOf(epoch);
+      state.wateredAt = epoch;
+      scene._burstAtWorld?.('water', nearest.x, nearest.y);
+      persist(scene);
     }
-    if (trip.path.length) {
-      const moved = NPC.stepRoute(c, trip.path, NPC.WALK_MPS, dt, {
-        scene, now, allow: (x, y) => allows(scene, c, home, x, y),
-      });
-      if (trip.path.length) {
-        if (!moved) c._npcBenefitRoute = null;
-        return true;
-      }
-    }
-    if (working && trip.crop && now >= (c._npcBenefitWaterAt || 0)) {
-      const crop = trip.crop;
-      if ((scene.save.planted || []).includes(crop) && !PlacedFloor.placedDepth(crop)
-        && Crops.waterOne(scene.save, crop, null, epoch)) {
-        state.wateredDay = dayOf(epoch);
-        state.wateredAt = epoch;
-        scene._burstAtWorld?.('water', crop.x, crop.y);
-        persist(scene);
-      }
-      c._npcBenefitWaterAt = now + WATER_INTERVAL_MS;
-      c._npcBenefitRoute = null;
-    }
-    return true;
+    c._npcBenefitWaterAt = now + WATER_INTERVAL_MS;
+    return false;
   }
   function summary(scene, c) {
     const luxury = luxuryOf(scene, c), size = rewardSize(luxury);
@@ -203,9 +135,6 @@ const NPCBenefits = (() => {
     if (c.role === 'wanderer' || c.role === 'scout') return { message: dialogue(scene, c, now) };
     const gift = GIFTS[c.role] || GIFTS.resident, state = stateOf(scene, c), day = dayOf(now);
     const collected = state.giftDay === day ? Math.max(0, state.giftCollected || 0) : 0;
-    // Once today's entitlement is fixed, adding or removing furniture cannot
-    // re-roll it. A full bag keeps the uncollected portion available today, so
-    // the first visit that evaluates the day pins its quantity, accepted or not.
     const quantity = state.giftDay === day && Number.isFinite(state.giftQuantity)
       ? state.giftQuantity : rewardSize(luxury);
     if (state.giftDay !== day || !Number.isFinite(state.giftQuantity)) {

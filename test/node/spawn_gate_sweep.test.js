@@ -88,7 +88,6 @@
       /function placeStarterTrail\([\s\S]{0,10000}WorldGen\.isSpawnCell\(entry\.grid, N, N, cx, cy, spawnOpts, 'minor'\)/,
       /function scatterStarterStash\([\s\S]{0,3500}WorldGen\.isSpawnCell\(entry\.grid, N, N, cx, cy, spawnOpts, 'minor'\)/,
       /function carveStarterPlot\([\s\S]{0,4000}WorldGen\.isSpawnCell\(grid, N, N, cx, cy, spawnOpts, 'minor'\)/,
-      /function carveStarterPond\([\s\S]{0,9000}spawnOkAt\(cx, cy, 'minor'\)/,
     ];
     for (const re of wants) assert.truthy(re.test(src), `starter.js: expected a gated placer matching ${re}`);
     // ...and each asks it through the entry's FULL options (WorldGen.spawnOptsOf
@@ -100,7 +99,7 @@
     assert.gte((src.match(/WorldGen\.spawnOptsOf\(/g) || []).length, 8, 'the placers read the entry\'s options');
     const provision = src.slice(src.indexOf('  function provisionStarterHome('),
       src.indexOf('  function placeHomeGreeter('));
-    assert.truthy(/spawnOkAt\(cx, cy, 'minor'\)/.test(provision),
+    assert.truthy(/WorldGen\.isSpawnCell\(grid, N, N, cx, cy, spawnOpts, 'minor'\)/.test(provision),
       'provisionStarterHome uses its gated spawn class');
   });
 

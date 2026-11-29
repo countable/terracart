@@ -166,21 +166,21 @@
     assert.falsy(armed.call(s, 0, 0, [enemy], () => 2));
   });
 
-  test('mushroom food: raw mushroom confuses for three seconds and preserves longer confusion', () => {
+  test('mushroom food: raw mushroom blinds for three seconds and preserves longer blindness', () => {
     const s = scene();
     const result = s._consumeFoodEffects('mushroom');
     assert.truthy(result.gained > 0);
-    assert.falsy(result.extra.includes('Confused'), 'food receipt leaves confusion to the shared status announcement');
-    assert.eq(s.save.conditions.confused.remainingMs, 3000);
+    assert.falsy(result.extra.includes('Blinded'), 'food receipt leaves blindness to the shared status announcement');
+    assert.eq(s.save.conditions.blinded.remainingMs, 3000);
     Conditions.tick(s.save, 2999);
-    assert.truthy(Conditions.active(s.save, 'confused'));
+    assert.truthy(Conditions.active(s.save, 'blinded'));
     Conditions.tick(s.save, 1);
-    assert.falsy(Conditions.active(s.save, 'confused'));
-    Conditions.apply(s.save, 'confused', Date.now(), { durationMs: 10000 });
+    assert.falsy(Conditions.active(s.save, 'blinded'));
+    Conditions.apply(s.save, 'blinded', Date.now(), { durationMs: 10000 });
     s._consumeFoodEffects('mushroom');
-    assert.eq(s.save.conditions.confused.remainingMs, 10000);
+    assert.eq(s.save.conditions.blinded.remainingMs, 10000);
     const cooked = scene();
     cooked._consumeFoodEffects('grilled_mushroom');
-    assert.falsy(Conditions.active(cooked.save, 'confused'));
+    assert.falsy(Conditions.active(cooked.save, 'blinded'));
   });
 })();

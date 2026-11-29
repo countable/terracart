@@ -8,7 +8,8 @@ test('road chip: reads the ladder through Trail.rewardProgress, Runner rungs inc
     'the chip reads Trail.rewardProgress with the player\'s class');
   assert.truthy(/this\._buildMemoriesChip\(\);\s*this\._buildRoadChip\(\);/.test(app), 'built beside the memories chip');
   assert.truthy(/this\.updateMemoriesDOM\(\);\s*this\.updateRoadChipDOM\(\);/.test(app), 'repainted with the HUD');
-  assert.truthy(/body\.modal-open #roadchip \{ opacity: 0\.25; pointer-events: none; \}/.test(app), 'dims under a dialog like its neighbours');
+  assert.truthy(/updateRoadChipDOM\(\) \{\s*if \(typeof CompassHUD !== 'undefined'\) CompassHUD\.updateRoad\(this\);\s*\}/.test(app),
+    'delegates road odometer DOM writes cleanly to CompassHUD');
   // The numbers it would show, straight off the ladder.
   const p = Trail.rewardProgress(120, 1);
   assert.eq(p.target, 400, 'the second prize wants 400 m');
@@ -37,19 +38,21 @@ test('road chip: the tap hint adds every metre restored (Trail.totalMetres)', ()
   assert.lte(line.length, MAP_MSG_MAX, line);
 });
 
-test('energy chip: shows current / maximum from its first paint', () => {
-  const expression = SCENE_SRC.match(/label\.textContent = (`\$\{cur\} \/ \$\{max\}`);/)[1];
-  const readout = new Function('cur', 'max', 'return ' + expression);
-  assert.eq(readout.call({ _compassHUD: true }, 20, 120), '20 / 120', 'dial shows current and maximum');
-  assert.eq(readout.call({ _compassHUD: true }, 0, 150), '0 / 150', 'zero energy and capacity changes update both numerals');
-  assert.eq(readout.call({ _compassHUD: false }, 20, 120), '20 / 120', 'first paint uses the same readout before compass installation');
+test('energy chip: CompassHUD owns the current / maximum readout without legacy app.js duplication', () => {
+  const expression = COMPASS_HUD_SRC.match(/label\.textContent = (`\$\{value\} \/ \$\{max\}`);/)[1];
+  const readout = new Function('value', 'max', 'return ' + expression);
+  assert.eq(readout(20, 120), '20 / 120', 'dial shows current and maximum');
+  assert.eq(readout(0, 150), '0 / 150', 'zero energy and capacity changes update both numerals');
+  assert.truthy(/updateEnergyDOM\(\) \{\s*this\._stopDownedActions\?\.\(\);\s*this\._queueLowHealthStory\(\);\s*if \(typeof CompassHUD !== 'undefined'\) CompassHUD\.updateEnergy\(this\);\s*\}/.test(SCENE_SRC),
+    'updateEnergyDOM delegates DOM updates to CompassHUD');
 });
 
-test('road chip: an SVG road strip is the bar, the number small beneath, no icon', () => {
+test('road chip: renders the distance slot owned by CompassHUD odometer wheels', () => {
   const app = SCENE_SRC;
-  assert.truthy(/el\.innerHTML = ROAD_CHIP_SVG \+ '<span class="road-num">0km<\/span>';/.test(app), 'strip then number');
-  assert.truthy(/num\.textContent = total;/.test(app), 'the number is the total restored');
-  assert.truthy(/clip\.setAttribute\('width', \(ROAD_CHIP_W \* frac\)/.test(app), 'the repave clip tracks the fraction');
+  assert.truthy(/el\.innerHTML = '<span class="road-num">0km<\/span>';/.test(app), 'minimal odometer container');
+  assert.falsy(/ROAD_CHIP_SVG|ROAD_CHIP_CSS|MEMORIES_CHIP_CSS|BOOK_CHIP_CSS|_installMovePadCss/.test(app),
+    'dead pre-CompassHUD legacy CSS/SVG removed from app.js');
+  assert.truthy(/Trail\.distanceLabel\(Trail\.restoredMetres\(/.test(COMPASS_HUD_SRC), 'CompassHUD formats restored distance directly');
   assert.truthy(!/🛣/.test(app.slice(app.indexOf('_buildRoadChip() {'), app.indexOf('_showRoadChipHelp() {'))), 'no emoji icon');
 });
 
@@ -64,7 +67,6 @@ test('books chip: counts the pages read off the bookmark, built after the road c
   const app = SCENE_SRC;
   assert.truthy(/this\._buildRoadChip\(\);\s*this\._buildBookChip\(\);/.test(app), 'built after the road chip');
   assert.truthy(/this\.updateRoadChipDOM\(\);\s*this\.updateBookChipDOM\(\);/.test(app), 'repainted with the HUD');
-  assert.truthy(/body\.modal-open #bookchip \{ opacity: 0\.25; pointer-events: none; \}/.test(app), 'dims under a dialog like its neighbours');
   assert.truthy(/const n = bookPagesRead\(this\.save\)\.length;/.test(app), 'the count is the shelf\'s');
   // A row reopens its page on the parchment page with no title line, and the
   // list comes back when that page is tapped away; rereading moves no bookmark.

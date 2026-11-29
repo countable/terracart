@@ -40,7 +40,6 @@
         const save={relics:{pickaxe:{tier:pick}}},o=rock(id);
         assert.eq(isPlainRock(o),false,`${id} is never ordinary cave rubble`);
         assert.eq(!!INTERACTABLES.mineralrock.gate(o,save),pick<requiredTier,`${id}, pick ${pick}`);
-        assert.eq(INTERACTABLES.mineralrock.tierShort(o,save),requiredTier-pick);
         assert.eq(INTERACTABLES.mineralrock.energy(save,o),Math.max(effectivePickCost(save.relics),9*(tier-pick)));
       }
     } finally {Math.random=random;}

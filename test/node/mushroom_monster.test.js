@@ -25,28 +25,28 @@
     entry.zone.anchors[0].variant='meadow';
     assert.falsy(runZone(entry).some(c=>c.kind===row.id));
   });
-  test('mushroom monster: visible puff carries confusion and weak melee does not renew it', () => {
+  test('mushroom monster: visible puff carries blindness and weak melee does not renew it', () => {
     const s=scene(), row=EnemyRoster.get('mushroom_monster'), c={kind:row.id,id:'test_mushroom',x:0,y:0};
     rosterEnemyAttack(s,c,row,10000,14,0,false,.1);
     assert.eq(s._shots.length,0,'puff winds up first');
     rosterEnemyAttack(s,c,row,10700,14,0,false,.1);
     assert.eq(s._shots.length,1);
     assert.eq(s._shots[0].projectile,'confusion_puff');
-    assert.eq(s._shots[0].condition,'confused');
+    assert.eq(s._shots[0].condition,'blinded');
     assert.eq(s._shots[0].speedMps,row.projectileSpeedMetersPerSecond);
     assert.truthy(s._shots[0].hostile);
-    s.save.conditions={confused:{remainingMs:9000}};
+    s.save.conditions={blinded:{remainingMs:9000}};
     rosterEnemyAttack(s,c,row,10800,2,0,false,.1);
     rosterEnemyAttack(s,c,row,10950,2,0,false,.1);
     assert.eq(s.save.energy,98,'weak melee deals its declared two damage');
-    assert.eq(s._shots.length,1,'no puff while already confused');
-    assert.eq(s.save.conditions.confused.remainingMs,9000,'melee does not refresh confusion');
-    delete s.save.conditions.confused;
+    assert.eq(s._shots.length,1,'no puff while already blinded');
+    assert.eq(s.save.conditions.blinded.remainingMs,9000,'melee does not refresh blindness');
+    delete s.save.conditions.blinded;
     rosterEnemyAttack(s,c,row,11000,14,0,false,.1);
     assert.eq(s._shots.length,1,'original puff cooldown survives attack-mode switching');
     rosterEnemyAttack(s,c,row,16000,14,0,false,.1);
     rosterEnemyAttack(s,c,row,16700,14,0,false,.1);
-    assert.eq(s._shots.length,2,'puff resumes after confusion ends');
+    assert.eq(s._shots.length,2,'puff resumes after blindness ends');
   });
   test('mushroom monster: puffs require at least one cell of target separation', () => {
     const s=scene(), row=EnemyRoster.get('mushroom_monster'), c={kind:row.id,id:'range_mushroom',x:0,y:0};
@@ -72,17 +72,17 @@
     rosterEnemyAttack(s,c,row,16700,s.cellM*2,0,false,.1);
     assert.eq(s._shots.length,1);
   });
-  test('mushroom monster: closes for weak melee only while player is confused and respects suppression', () => {
+  test('mushroom monster: closes for weak melee only while player is blinded and respects suppression', () => {
     const s=scene(), row=EnemyRoster.get('mushroom_monster'), c={kind:row.id,id:'test_mushroom',x:0,y:0,_attackTargetKey:'player'};
     rosterEnemyMove(s,c,row,10000,7,0,false,false,null,.1);
     assert.lt(c.x,0,'holds puff distance normally');
-    c.x=0;s.save.conditions={confused:{remainingMs:10000}};
+    c.x=0;s.save.conditions={blinded:{remainingMs:10000}};
     rosterEnemyMove(s,c,row,10100,7,0,false,false,null,.1);
-    assert.gt(c.x,0,'closes for a confused target');
+    assert.gt(c.x,0,'closes for a blinded target');
     rosterEnemyAttack(s,c,row,10200,2,0,true,.1);
     rosterEnemyAttack(s,c,row,10400,2,0,true,.1);
     assert.eq(s.save.energy,100,'warded/hidden target is safe from the melee switch');
-    delete s.save.conditions.confused;
+    delete s.save.conditions.blinded;
     s._cellBlocked=()=>true;
     rosterEnemyAttack(s,c,row,17000,14,0,false,.1);
     rosterEnemyAttack(s,c,row,18000,14,0,false,.1);

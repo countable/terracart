@@ -8,7 +8,8 @@ body.compass-hud { --compass-silver: #8e9da0; --compass-ink:#202e33; --compass-g
 .compass-header {top:0;height:var(--compass-map-top);background-image:url('../assets/ui/compass/header.webp');}
 .compass-footer {top:calc(var(--compass-map-top) + var(--compass-map-size));bottom:0;background-color:transparent;background-position:center bottom;background-image:url('../assets/ui/compass/footer.webp');}
 body.compass-hud #hud-row {position:fixed;top:12px;left:calc(var(--phone-left,0px) + 64px);right:calc(var(--phone-right,0px) + 12px);height:100px;display:grid;grid-template-columns:1fr 1fr 70px;grid-template-rows:44px 44px;gap:6px;align-items:center;z-index:7;}
-body.compass-hud #memories,body.compass-hud #bookchip,body.compass-hud #roadchip {position:relative;inset:auto;height:42px;padding:4px 8px;border:2px ridge #d4d9ca;border-radius:7px;background:linear-gradient(#b5c0bd,#73858b 50%,#b8c1b8);color:#182c32;box-shadow:inset 0 1px 4px #344b52;justify-content:center;min-width:0;font:bold 16px var(--font-ui);}
+body.compass-hud #memories,body.compass-hud #bookchip,body.compass-hud #roadchip {position:relative;inset:auto;box-sizing:border-box;height:42px;padding:4px 8px;border:2px ridge #d4d9ca;border-radius:7px;background:linear-gradient(#b5c0bd,#73858b 50%,#b8c1b8);color:#182c32;box-shadow:inset 0 1px 4px #344b52;justify-content:center;min-width:0;font:bold 16px var(--font-ui);pointer-events:auto;cursor:pointer;user-select:none;}
+body.compass-hud #memories .mem-ico,body.compass-hud #memories .mem-unspent,body.compass-hud #bookchip .book-ico,body.compass-hud #roadchip .road-num {pointer-events:none;}
 body.compass-hud #memories {grid-area:1/1;}
 body.compass-hud #bookchip {grid-area:1/2;}
 body.compass-hud #roadchip {grid-area:2/1/3/3;display:flex;}
@@ -34,23 +35,21 @@ body.compass-hud #inv-tabs .hud-tab.sel > span {color:#f6db8d!important;}
 body.compass-hud #inv .hud-slot,body.compass-hud #inv .hud-btn {background:linear-gradient(#d1d3bb,#8e9f9e);border:2px ridge #d8d6b7;box-shadow:inset 0 1px 3px #4d646a;color:#413d28;}
 body.compass-hud #inv .hud-btn {background:linear-gradient(#ead99f,#b4a16b);width:28px!important;min-width:28px;}
 body.compass-hud #inv .hud-slot.sel {border-color:#f6dc8a;box-shadow:0 0 4px #e6cc82;}
-body.compass-hud #move-pad {width:124px;height:124px;right:calc(var(--phone-right,0px) + 10px);bottom:max(172px,calc(100dvh - var(--compass-map-top) - var(--compass-map-size) - 96px));background:#879b9e url('../assets/ui/compass/joystick.webp') center/cover;border:4px ridge #b5c2c0;border-radius:50%;box-shadow:0 3px 7px #253c47;}
-body.compass-hud #move-pad .nub {width:48px;height:48px;left:34px;top:34px;background:radial-gradient(circle at 40% 30%,#f4e4b2,#c1a668 70%);border:2px ridge #e3cf93;}
+body.compass-hud #move-pad {position:fixed;z-index:6;touch-action:none;user-select:none;-webkit-user-select:none;width:124px;height:124px;right:calc(var(--phone-right,0px) + 10px);bottom:max(172px,calc(100dvh - var(--compass-map-top) - var(--compass-map-size) - 96px));background:#879b9e url('../assets/ui/compass/joystick.webp') center/cover;border:4px ridge #b5c2c0;border-radius:50%;box-shadow:0 3px 7px #253c47;}
+body.compass-hud #move-pad::before {content:'';position:absolute;pointer-events:none;}
+body.compass-hud #move-pad .nub {position:absolute;border-radius:50%;box-sizing:border-box;pointer-events:none;width:48px;height:48px;left:34px;top:34px;background:radial-gradient(circle at 40% 30%,#f4e4b2,#c1a668 70%);border:2px ridge #e3cf93;transition:transform 170ms cubic-bezier(.22,1,.36,1),box-shadow 140ms ease,border-color 140ms ease;}
+body.compass-hud #move-pad.held .nub {transition:box-shadow 140ms ease,border-color 140ms ease;}
+body.compass-hud #move-pad .countdown {position:absolute;inset:0;align-items:center;justify-content:center;pointer-events:none;font:700 18px/1 var(--font-ui);color:#ffe066;text-shadow:0 0 2px rgba(12,9,4,0.95),0 0 5px rgba(12,9,4,0.8);display:none;}
+body.compass-hud #move-pad .countdown.on {display:flex;}
+body.compass-hud #move-pad.held .countdown {display:none;}
+@media (prefers-reduced-motion:reduce) {body.compass-hud #move-pad,body.compass-hud #move-pad::before,body.compass-hud #move-pad .nub {transition:none;}}
 body.compass-hud .mem-unspent {font-size:10px;color:#213940;background:#e8d496;border:0;}
 body.compass-hud .mem-unspent::before {content:'(';}
 body.compass-hud .mem-unspent::after {content:')';}
-body.compass-hud .compass-closed {background:#9daba7 url('../assets/ui/compass/shutter.webp') center/cover!important;}
-body.compass-hud .compass-closed > * {visibility:hidden;}
-body.compass-hud .compass-closed::after {content:attr(data-compass-label) ' ◇';color:#efd99a;font:600 10px var(--font-ui);position:absolute;inset:0;display:grid;place-items:center;text-shadow:0 1px #33474d;}
-#compass-inventory-shutter {display:none;position:fixed;bottom:66px;left:calc(var(--phone-left,0px) + 8px);right:calc(var(--phone-right,0px) + 8px);height:96px;z-index:7;background:#93a5a6 url('../assets/ui/compass/shutter.webp') center/cover;border:3px ridge #c0cbc5;color:#ead6a0;font:600 15px var(--font-ui);letter-spacing:3px;text-shadow:0 1px 2px #263c44;}
-body.compass-inventory-closed #compass-inventory-shutter {display:block;}
-body.compass-inventory-closed #inv,body.compass-inventory-closed #inv-tabs,body.compass-inventory-closed #inv-name {visibility:hidden;}
-body.modal-open #compass-inventory-shutter {pointer-events:none;}
 /* Modal shells live in the scaled game stacking context. Keep only the
    instrument header above them; the rising panel owns everything below. */
 body.modal-open #compass-body {clip-path:inset(0 0 calc(100% - var(--compass-map-top)) 0);}
 body.modal-open .compass-bearing {visibility:hidden;}
-body.modal-open #compass-inventory-shutter {display:none;}
 @media (max-height:650px) {
   body.compass-hud #hud-row {top:5px;height:64px;grid-template-columns:1fr 1fr 58px;grid-template-rows:29px 29px;gap:4px;}
   body.compass-hud #memories,body.compass-hud #bookchip,body.compass-hud #roadchip {height:28px;padding:2px 5px;font-size:13px;}
@@ -83,13 +82,13 @@ body.compass-hud .hud-page {background:linear-gradient(#e4d9ae,#9e936e);border:2
 body.compass-hud #inv-name {background:linear-gradient(#6a7c80,#43575e)!important;color:#edf0df;text-shadow:0 1px #263b45;}
 @media (max-height:650px) {body.compass-hud #money {grid-area:auto;}}
 /* Quiet glass for knowledge, solid silver for the odometer. */
-body.compass-hud #memories:not(.compass-closed),body.compass-hud #bookchip:not(.compass-closed) {background:linear-gradient(155deg,#34464b,#152328 55%,#233438);color:#f1edd8;border:1px solid #bac5bd;box-shadow:inset 0 2px 5px #071316,0 1px 1px #e0e1cc;}
-body.compass-hud #roadchip:not(.compass-closed) {justify-self:center;width:138px;max-width:100%;height:30px;background:linear-gradient(#b9c1b7,#6d7c7e 48%,#a9b6b1);border:2px ridge #b9c6bd;box-shadow:inset 0 1px 3px #40555a;gap:8px;}
-body.compass-hud #roadchip:not(.compass-closed) svg {width:30px;flex:0 0 30px;}
+body.compass-hud #memories,body.compass-hud #bookchip {background:linear-gradient(155deg,#34464b,#152328 55%,#233438);color:#f1edd8;border:1px solid #bac5bd;box-shadow:inset 0 2px 5px #071316,0 1px 1px #e0e1cc;}
+body.compass-hud #roadchip {justify-self:center;width:138px;max-width:100%;height:30px;background:linear-gradient(#b9c1b7,#6d7c7e 48%,#a9b6b1);border:2px ridge #b9c6bd;box-shadow:inset 0 1px 3px #40555a;gap:8px;}
+body.compass-hud #roadchip svg {width:30px;flex:0 0 30px;}
 body.compass-hud #roadchip .road-num {border-radius:2px;box-shadow:inset 0 1px 3px #5a6868;}
 .compass-footer {mask-image:linear-gradient(to bottom,transparent,#000 32px);}
 .compass-header {mask-image:linear-gradient(to bottom,#000 calc(100% - 14px),transparent);}
-@media (max-height:650px) {body.compass-hud #roadchip:not(.compass-closed) {height:26px;width:122px;}}
+@media (max-height:650px) {body.compass-hud #roadchip {height:26px;width:122px;}}
 body.compass-hud #roadchip {flex-direction:row;}
 
 /* Match the relic's quiet silver sockets and restrained gold touch surfaces. */
@@ -110,7 +109,7 @@ body.compass-hud #inv-name {border:1px solid #b1c0b7;border-radius:12px;backgrou
 body.compass-hud #move-pad {box-shadow:0 0 0 2px #26383f,0 0 0 3px #c8d0c4,0 4px 8px #10232b;}
 
 body.compass-hud #hud-row {grid-template-rows:44px 36px;gap:7px;}
-body.compass-hud #roadchip:not(.compass-closed) {border-radius:14px;background:linear-gradient(90deg,#69716e,#d9dbce 20%,#a5aba1 50%,#d9dbce 80%,#69716e);}
+body.compass-hud #roadchip {border-radius:14px;background:linear-gradient(90deg,#69716e,#d9dbce 20%,#a5aba1 50%,#d9dbce 80%,#69716e);}
 body.compass-hud #roadchip .road-num {background:repeating-linear-gradient(90deg,#d2d4c5 0 11px,#747b72 11px 12px);color:#30372e;}
 @media (min-height:720px) {
   body.compass-hud #inv-tabs {height:60px!important;bottom:138px!important;}
@@ -118,7 +117,6 @@ body.compass-hud #roadchip .road-num {background:repeating-linear-gradient(90deg
   body.compass-hud #inv {height:72px!important;}
   body.compass-hud #inv .hud-slot {height:58px!important;}
   body.compass-hud #move-pad {bottom:max(208px,calc(100dvh - var(--compass-map-top) - var(--compass-map-size) - 76px));}
-  #compass-inventory-shutter {height:132px;}
 }
 @media (max-height:650px) {body.compass-hud #hud-row {grid-template-rows:29px 29px;gap:4px;}body.compass-hud #inv-tabs {padding:2px 5px;gap:1px;}}
 
@@ -164,10 +162,6 @@ body.compass-hud #move-pad .nub {width:44%;height:44%;left:28%;top:28%;backgroun
 .compass-stick-directions {position:absolute;inset:14%;pointer-events:none;color:#f9d363;font:21px var(--font-ui);text-shadow:0 2px 2px #2c2b1a;}
 .compass-stick-directions i {position:absolute;font-style:normal;line-height:1;font-variant-emoji:text;}
 .compass-stick-directions i:nth-child(1) {top:0;left:calc(50% - 10px);}.compass-stick-directions i:nth-child(2) {right:0;top:calc(50% - 10px);}.compass-stick-directions i:nth-child(3) {bottom:0;left:calc(50% - 10px);}.compass-stick-directions i:nth-child(4) {left:0;top:calc(50% - 10px);}
-body.compass-hud #hud-row > .compass-closed {background:#8f938a url('../assets/ui/compass/shutter.webp') center/cover!important;}
-body.compass-hud .compass-closed::after {content:attr(data-compass-label);inset:18% 5%;border:2px ridge #d1d0c6;border-radius:14px;color:#20271e;background:linear-gradient(#c9ccc0,#f0eee2 43%,#a4a99d);text-shadow:0 1px #e7e6d7;font:bold calc(14 * var(--compass-unit)) var(--font-ui);letter-spacing:-0.5px;box-shadow:0 0 0 2px #454e42;}
-body.compass-hud #move-pad.compass-closed::after {inset:auto 0 -4px;min-height:24px;font-size:12px;content:'Spirit walking';}
-body.compass-hud #move-pad.compass-closed {background-image:url('../assets/ui/compass/shutter.webp')!important;}
 body.compass-hud #hud-row [role=button]:active,body.compass-hud #menu summary:active {filter:brightness(1.18);}
 body.compass-hud #hud-row [role=button]:focus-visible,body.compass-hud #move-pad:focus-visible {outline:2px solid #f7d365;outline-offset:4px;}
 
@@ -176,14 +170,11 @@ body.compass-hud #hud-row [role=button]:focus-visible,body.compass-hud #move-pad
 .compass-header {background-image:url('../assets/ui/compass/reference-header.webp');background-size:100% auto;}
 .compass-footer {background-image:url('../assets/ui/compass/reference-footer.webp');background-size:100% auto;}
 body.compass-hud #move-pad {background-image:url('../assets/ui/compass/reference-joystick.webp');}
-body.compass-hud #hud-row > .compass-closed,body.compass-hud #move-pad.compass-closed {background-image:url('../assets/ui/compass/reference-shutter.webp')!important;}
 body.compass-hud #memories .mem-ico {width:calc(30 * var(--compass-header-unit));height:calc(30 * var(--compass-header-unit));}
 body.compass-hud #memories .mem-unspent {right:auto;left:37%;min-width:0;height:auto;line-height:1;}
 body.compass-hud #energy-label {position:absolute;bottom:3px;left:0;right:0;text-align:center;font-size:8px!important;}
 body.compass-hud #money-num {font-size:calc(18 * var(--compass-header-unit));max-width:100%;}
 
-body.compass-hud #move-pad.compass-closed::before {display:none;}
-body.compass-hud #move-pad.compass-closed {background-image:url('../assets/ui/compass/reference-joystick.webp')!important;}
 /* The lower shoulder reaches the inventory deck at its native aspect ratio;
    its cutout is the map aperture, never a stretched background rectangle. */
 body.compass-hud {--compass-deck-top:calc(100dvh - var(--inventory-floor,24px) - var(--inventory-name-height,44px) - var(--inventory-slot-height,70px) - var(--inventory-tab-height,68px) - 8px);}
@@ -210,15 +201,6 @@ body.compass-hud.modal-open #money {opacity:1;pointer-events:none;}
 .compass-round .compass-aperture {outline:0;border:2px solid #92978e;box-sizing:border-box;box-shadow:inset 0 0 0 1px #e1ded0,inset 0 0 0 4px #32372e,0 0 0 1px #22271f,0 0 0 3px #b6b8aa,0 0 0 5px #52584c;}
 body.compass-hud #move-pad {border:2px ridge #b8b9ae;box-shadow:0 0 0 2px #363636,0 0 0 4px #93928e,0 1px 3px #191919; border-color:var(--compass-metal-edge);}
 body.compass-hud #move-pad::before {inset:12%;box-shadow:0 0 0 1px #c9c7c1,0 0 0 3px #4e4e4b;border-radius:50%;}
-.compass-stick-seal {display:none;position:absolute;inset:12%;border-radius:50%;background:radial-gradient(circle at 36% 22%,#b4b5aa,#7c8075 65%,#555c50);box-shadow:inset 0 0 0 2px #d0d0c3,inset 0 0 0 4px #4a5146;}
-body.compass-hud #move-pad.compass-closed .compass-stick-seal {display:block;visibility:visible;}
-.compass-stick-seal svg {width:100%;height:100%;fill:none;stroke:#4c5348;stroke-width:1;filter:drop-shadow(0 1px 0 #e2e0d0);}
-.compass-stick-seal .rose-shadow {fill:#656b5f;stroke:#454c41;}
-.compass-stick-seal .rose-light {fill:#d6d7c9;stroke:#a9ad9f;stroke-width:.6;}
-body.compass-hud #hud-row > .compass-closed::after,body.compass-hud #move-pad.compass-closed::after {background:linear-gradient(170deg,#82827f,#c6c4be 40%,#aaa9a3 55%,#72726f);
-  border-color:var(--compass-metal-edge);color:#292928;
-  box-shadow:inset 0 0 0 1px #50504e,inset 0 3px 4px #ffffff40,0 0 0 2px #393938,0 0 0 3px #969591;border-radius:6px;text-shadow:0 1px #f2f0e5;}
-body.compass-hud #hud-row > #roadchip.compass-closed::after {inset:18% 11%;border-radius:25%;}
 .compass-wheel {background:linear-gradient(#40443b 0%,#81867a 12%,#d4d5c8 30%,#f1efe1 49%,#d7d7c8 60%,#93998a 82%,#454c3e 100%);box-shadow:inset 3px 0 3px #34392d77,inset -2px 0 3px #34392d88;}
 .compass-wheel::before,.compass-wheel::after {font-size:7px;opacity:.6;}
 body.compass-hud #energy::before {inset:7px;border-right:5px solid #78c454;clip-path:polygon(50% 0,100% 0,100% 50%,50% 50%);}
@@ -255,20 +237,11 @@ body.compass-hud #hud-row > #money,body.compass-hud #money-num {font:600 calc(16
    Endcaps and shoulder reliefs sit over it without exposing blank metal. */
 .compass-round #compass-body::before {background-image:url('../assets/ui/compass/reference-carving-tile.webp');background-size:100% auto;background-position:center top;background-repeat:repeat-y;}
 .compass-round .compass-header {background-color:transparent;mask-image:radial-gradient(ellipse 40% 76% at 50% 100%,transparent 53%,#000 88%);}
-body.compass-hud #hud-row > .compass-closed::after,body.compass-hud #move-pad.compass-closed::after {content:attr(data-compass-label);font:14px/1.2 var(--font-ui);letter-spacing:1px;white-space:nowrap;}
-@media(max-height:650px) {body.compass-hud #hud-row > .compass-closed::after,body.compass-hud #move-pad.compass-closed::after {font-size:12px;}}
 /* A crisp faceted instrument star has no white pickup-sprite fringe. */
 body.compass-hud #memories .compass-memory-star {width:calc(29 * var(--compass-header-unit));height:calc(29 * var(--compass-header-unit));transform:none;margin:0 3px;object-fit:contain;image-rendering:auto;filter:drop-shadow(0 2px 1px #000b);}
 
 /* The coin pocket stays empty until its discovery story has been seen. */
 body.compass-hud #hud-row > #money[hidden] {display:none;}
-
-/* Locked plates retain quiet worn metal and shallow engraving. */
-body.compass-hud {--compass-dormant-metal:var(--compass-metal-face);}
-body.compass-hud #hud-row > .compass-closed,
-body.compass-hud #move-pad.compass-closed {background:var(--compass-dormant-metal)!important;}
-body.compass-hud #move-pad.compass-closed .compass-stick-seal {background:var(--compass-dormant-metal);}
-body.compass-hud #move-pad.compass-closed .compass-stick-seal svg {display:block;opacity:.5;}
 
 /* Memories and books share one glass window; each half retains its own tap.
    The unspent pip is anchored by its RIGHT edge at the star's right edge, so
@@ -283,9 +256,6 @@ body.compass-hud #compass-knowledge-display .compass-memory-star {width:calc(22 
 body.compass-hud #compass-knowledge-display .mem-unspent {top:3px;left:auto;right:calc(100% - 14px - 22 * var(--compass-header-unit));min-width:13px;height:13px;padding:0 3px;display:grid;place-items:center;border:1px solid #8c6a23;border-radius:7px;background:#e8c55d;color:#27291e;font:700 9px/1 var(--font-ui);text-shadow:none;box-shadow:0 1px 2px #000b;}
 body.compass-hud #compass-knowledge-display .mem-unspent::before,
 body.compass-hud #compass-knowledge-display .mem-unspent::after {content:none;}
-body.compass-hud #compass-knowledge-display > .compass-closed {background:var(--compass-dormant-metal)!important;}
-body.compass-hud #compass-knowledge-display > .compass-closed::after {content:attr(data-compass-label);font:14px/1.2 var(--font-ui);letter-spacing:1px;white-space:nowrap;}
-@media(max-height:650px) {body.compass-hud #compass-knowledge-display > .compass-closed::after {font-size:12px;}}
 
 /* Equal responsive gaps include the menu; the memory window takes spare width. */
 body.compass-hud {--compass-hud-top:8px;--compass-top-gap:clamp(8px,calc((var(--compass-map-size) - 320px) * .1 + 8px),18px);--compass-menu-top:21px;--compass-menu-height:46px;}
@@ -313,8 +283,6 @@ body.compass-hud #compass-knowledge-display > #bookchip {padding:0 4px;gap:3px;f
 body.compass-hud #compass-knowledge-display .mem-ico,
 body.compass-hud #compass-knowledge-display .book-ico {width:14px;height:14px;}
 body.compass-hud #compass-knowledge-display .mem-unspent {top:0;left:auto;right:calc(100% - 20px);font-size:8px;height:10px;min-width:10px;}
-body.compass-hud #compass-knowledge-display > .compass-closed::after {font-size:9px;letter-spacing:0;}
-body.compass-hud #hud-row > #roadchip.compass-closed::after {font-size:10px;letter-spacing:0;}
 body.compass-hud #roadchip .road-num {font-size:16px;}
 body.compass-hud .compass-wheel-unit {flex-basis:22px;font-size:10px;}
 body.compass-hud #energy-label {font-size:11px!important;}
@@ -335,8 +303,7 @@ body.compass-hud #move-pad,
 body.compass-hud #gps-pad,
 body.compass-hud #inv-tabs,
 body.compass-hud #inv,
-body.compass-hud #inv-name,
-body.compass-hud #compass-inventory-shutter {filter:brightness(.85);}
+body.compass-hud #inv-name {filter:brightness(.85);}
 
 /* Gold astrolabe inlay; artwork and letter seats share a 400-unit circle.
    Text counterrotates in CompassHUD.update, staying readable at any heading. */
@@ -457,11 +424,4 @@ body.compass-round .compass-bearing {
 }
 body.compass-round #game {
   translate: 0 -5px;
-}
-
-/* A steady five-second light also respects reduced-motion preferences. */
-body.compass-hud .compass-awakening {
-  box-shadow: inset 0 0 12px #55ffe0, 0 0 5px 3px #55ffe0, 0 0 20px 7px #00e6c3 !important;
-  outline: 2px solid #a0fff0;
-  outline-offset: 1px;
 }

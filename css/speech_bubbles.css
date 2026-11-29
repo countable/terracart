@@ -42,8 +42,7 @@ body.modal-open.speech-open #map-zoom,body.modal-open.speech-open #move-pad,
 body.modal-open.speech-open #gps-pad,body.modal-open.speech-open #inv-tabs,
 body.modal-open.speech-open #inv,body.modal-open.speech-open #inv-name,
 body.modal-open.speech-open #hud,body.modal-open.speech-open #objective,
-body.modal-open.speech-open #menu,body.modal-open.speech-open #mp-btn,
-body.modal-open.speech-open #compass-inventory-shutter {
+body.modal-open.speech-open #menu,body.modal-open.speech-open #mp-btn {
   display:var(--speech-display)!important;pointer-events:none!important;
 }
 body.compass-hud.modal-open.speech-open #compass-body {clip-path:none!important;}

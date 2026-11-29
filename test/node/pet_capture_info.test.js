@@ -42,10 +42,9 @@
   });
 
   test('pet capture info: queued first-pet story waits until the stats modal closes', () => {
-    const s = scene(), originalBody = document.body, originalArt = PetStoryArt.forKind;
+    const s = scene(), originalBody = document.body;
     let modalOpen = false, stories = 0;
     document.body = { classList: { contains: name => name === 'modal-open' && modalOpen } };
-    PetStoryArt.forKind = () => 'test-portrait';
     s.presentPetInfo = () => { modalOpen = true; };
     s._storySplashOnce = () => { stories++; return true; };
     try {
@@ -59,7 +58,6 @@
       assert.eq(s.save.petStoriesPending.length, 0);
     } finally {
       document.body = originalBody;
-      PetStoryArt.forKind = originalArt;
     }
   });
 })();

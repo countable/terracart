@@ -78,7 +78,7 @@
       addEventListener(name, fn) { this[name] = () => fn({ stopPropagation() {} }); }, remove() {} });
     const document = { createElement: element, getElementById: () => null };
     const s = { save, isStarterShop: () => false, worldMetersToScreen: () => ({ x: 8, y: 9 }),
-      presentFortSlots(x, y, h) { this.slots = h.id; }, flashAtPlayer() {}, iconSpanHTML: id => id, moneyHTML: x => x,
+      presentFortCrate(x, y, h) { this.crate = h.id; }, flashAtPlayer() {}, iconSpanHTML: id => id, moneyHTML: x => x,
       makeModalShell() {
         rows = []; buttons = [];
         return { box: element(), wrap: element(), mount() {}, mkBtn(html) {
@@ -90,7 +90,7 @@
     for (const name of ['shopInteract', 'knownDeliveryHouses', '_deliveryFortLocation', 'openDeliveryMenu', 'wantedProduce', 'isHouseSatisfied']) {
       s[name] = liftSceneMethod(name, { document, deliverySetPrice: () => 6, persistSave() {} });
     }
-    s.shopInteract(0, 0, other); assert.eq(s.slots, other.id, 'later fort runs the slots');
+    s.shopInteract(0, 0, other); assert.eq(s.crate, other.id, 'later fort opens the mystery crate');
     s.shopInteract(0, 0, first);
     assert.eq(save.deliveryFort.x, 30, 'visiting the legacy fort remembers its location');
     assert.eq(s.knownDeliveryHouses().map(h => h.id).join(','), 'waiting', 'out-of-tile order excludes Home, shops and paid households');

@@ -2,8 +2,9 @@
 // Streets — the arithmetic behind STREET RESTORATION.
 //
 // The road band itself is what the player restores. A street is dilapidated
-// by default; wherever a stretch of it has sat inside the lit reach
-// CONTINUOUSLY for the dwell, that stretch turns to clean cobble, forever.
+// by default; wherever a stretch of it is restored (by tapping or instantly
+// within reach with the Engineer's Ring), that stretch turns to clean cobble,
+// forever, and its lamps stay warmly lit permanently.
 // "A stretch" is exact: a pair of arclengths in METRES along one line of one
 // OSM way, never a cell, never a whole way.
 //
@@ -388,101 +389,6 @@
     return { spacingM: LAMP_SPACING_M, minLenM: 0 };
   }
 
-  // ── LIVING LAMPS: a lamp remembers being visited ─────────────────────────
-  // A lit lamp's brightness is a function of ONE stored number: when the
-  // player's feet last came into its range (save.lampVisits[id], ms). A visit
-  // flares it to LAMP_BRIGHT_PEAK of its row's base; it then fades linearly to
-  // LAMP_DIM_FLOOR over LAMP_FADE_MS, then goes out. No record = unlit —
-  // the default, which is why a record older than the fade is PRUNED
-  // (pruneLampVisits): it says nothing the absence doesn't. The save stays a
-  // DELTA (what the player did to a generated thing, keyed by the lamp's
-  // position-derived id) and is bounded (LAMP_VISITS_MAX, oldest dropped).
-  //
-  // Brightness is QUANTISED to LAMP_BRIGHT_STEPS over the dim..peak range, so
-  // the lightmap's frameKey moves once per step (~90 min of fade), never
-  // every frame.
-  //
-  // THE CREDIT (lampCredit): a visit pays restore-ladder metres = the lamp's
-  // own spacing (the gap it was laid with; a path lamp its street-equivalent,
-  // lampCreditM) x how DIM it had got,
-  // min(1, elapsed / LAMP_FADE_MS), x LAMP_CREDIT_SHARE. A lamp unseen for a
-  // day pays three quarters of its spacing (Sep 2026: a whole spacing made
-  // re-lighting pay as well as the first restore), and standing by one pays
-  // nothing, so no lamp pays more than that per fade.
-  const LAMP_CREDIT_SHARE = 0.75;
-  const LAMP_DIM_FLOOR = 0.5;
-  const LAMP_BRIGHT_PEAK = 1.5;
-  const LAMP_FADE_MS = 24 * 3600 * 1000;
-  const LAMP_BRIGHT_STEPS = 16;
-  const LAMP_VISITS_MAX = 2000;
-  // How often app.js's lamp list re-reads the fade (its memo bucket). A step
-  // of LAMP_BRIGHT_STEPS is LAMP_FADE_MS / 16 = 90 min, so a minute's lag on
-  // a step is invisible; the quantised value is what the lightmap keys on.
-  const LAMP_REFRESH_MS = 60 * 1000;
-
-  function lampFade(lastMs, now) {
-    if (!Number.isFinite(lastMs)) return 1;
-    return Math.max(0, Math.min(1, (now - lastMs) / LAMP_FADE_MS));
-  }
-  function quantBrightness(b) {
-    const span = LAMP_BRIGHT_PEAK - LAMP_DIM_FLOOR;
-    const t = Math.max(0, Math.min(1, (b - LAMP_DIM_FLOOR) / span));
-    return LAMP_DIM_FLOOR + Math.round(t * LAMP_BRIGHT_STEPS) / LAMP_BRIGHT_STEPS * span;
-  }
-  // The lamp's gain on its row's base light, quantised. `lastMs` undefined =
-  // never visited (or pruned) = unlit.
-  function lampIsLit(lastMs, now) {
-    return Number.isFinite(lastMs) && now - lastMs < LAMP_FADE_MS;
-  }
-  function lampBrightness(lastMs, now) {
-    if (!lampIsLit(lastMs, now)) return 0;
-    const f = lampFade(lastMs, now);
-    return quantBrightness(LAMP_BRIGHT_PEAK - (LAMP_BRIGHT_PEAK - LAMP_DIM_FLOOR) * f);
-  }
-  // The metres ONE lamp stands for on the ladder: the gap it was laid at —
-  // except on a WALKING PATH, where a lamp stands in for the street gap it
-  // halves (x LAMP_PATH_SPACING_DIV). Twice the lamps at the street's price
-  // each is what makes re-walking a path pay MORE per km (2 km a km after a
-  // full day, a street 1 km) rather than the same km cut finer.
-  function lampCreditM(gapM, isPath) {
-    if (!(gapM > 0)) return 0;
-    return isPath ? gapM * LAMP_PATH_SPACING_DIV : gapM;
-  }
-  function lampCredit(spacingM, lastMs, now) {
-    if (!(spacingM > 0)) return 0;
-    return spacingM * LAMP_CREDIT_SHARE * lampFade(lastMs, now);
-  }
-  function lampVisitAt(save, id) {
-    const v = save && save.lampVisits;
-    const t = v ? v[id] : undefined;
-    return Number.isFinite(t) ? t : undefined;
-  }
-  // Drop every record the fade has run out on, then the oldest past the cap.
-  function pruneLampVisits(save, now) {
-    const v = save && save.lampVisits;
-    if (!v || typeof v !== 'object') return;
-    for (const id of Object.keys(v)) {
-      const t = v[id];
-      if (!Number.isFinite(t) || now - t >= LAMP_FADE_MS) delete v[id];
-    }
-    const ids = Object.keys(v);
-    if (ids.length > LAMP_VISITS_MAX) {
-      ids.sort((a, b) => v[a] - v[b]);
-      for (let i = 0; i < ids.length - LAMP_VISITS_MAX; i++) delete v[ids[i]];
-    }
-  }
-  // Record a visit and return the metres it earned (0 when `credit` is false:
-  // a lamp lit by the restore itself, whose metres the sweep already paid).
-  function visitLamp(save, lamp, now, credit) {
-    if (!save || !lamp || !lamp.id) return 0;
-    const perLamp = lamp.creditM != null ? lamp.creditM : lamp.spacingM;
-    const earned = credit === false ? 0 : lampCredit(perLamp, lampVisitAt(save, lamp.id), now);
-    if (!save.lampVisits || typeof save.lampVisits !== 'object') save.lampVisits = {};
-    save.lampVisits[lamp.id] = now;
-    pruneLampVisits(save, now);
-    return earned;
-  }
-
   // ── ACROSS the way: THE VERGE ───────────────────────────────────────────
   // Posts stand a small distance beyond the drawn road edge.
   const LAMP_EDGE_CLEARANCE_M = 0.5;
@@ -597,74 +503,13 @@
     return mergeIntervals(out);
   }
 
-  // ── The dwell ───────────────────────────────────────────────────────────
-  // A stretch is RIPE when it has been in reach for EVERY INSTANT of the last
-  // dwellMs. Sight only changes when the player's reach cell or radius does,
-  // so the caller pushes a SNAPSHOT per line whenever that happens and asks
-  // what is ripe every frame — the thing being waited on is the clock, not
-  // the player.
-  //
-  // A snapshot's intervals hold from its own instant until the next snapshot
-  // replaces them. So the window [now-dwell, now] is covered by every
-  // snapshot inside it PLUS the one that was current when it opened (the
-  // newest at or before now-dwell), and what has been in sight throughout is
-  // the INTERSECTION of all of them. With no snapshot that old, the line has
-  // simply not been watched long enough — the answer is [], never a guess.
-  //
-  // A line that LEAVES reach starts over: an empty snapshot drops the key's
-  // whole history rather than recording a gap, because a history whose
-  // boundary entry is empty would intersect to nothing forever.
-  function createSight() {
-    const hist = new Map();   // key → [{ t, iv }, …] oldest first
-
-    function snapshot(now, key, intervals) {
-      const iv = mergeIntervals(intervals);
-      if (!iv.length) { hist.delete(key); return; }
-      const rows = hist.get(key);
-      if (rows) rows.push({ t: now, iv });
-      else hist.set(key, [{ t: now, iv }]);
-    }
-
-    function ripe(now, dwellMs, key) {
-      const rows = hist.get(key);
-      if (!rows || !rows.length) return [];
-      const cut = now - dwellMs;
-      let bi = -1;
-      for (let i = rows.length - 1; i >= 0; i--) { if (rows[i].t <= cut) { bi = i; break; } }
-      if (bi < 0) return [];                   // not in sight long enough
-      if (bi > 0) rows.splice(0, bi);          // prune, keeping the boundary entry
-      let acc = rows[0].iv;
-      for (let i = 1; i < rows.length; i++) {
-        acc = intersect(acc, rows[i].iv);
-        if (!acc.length) break;
-      }
-      return acc.map((iv) => [iv[0], iv[1]]);
-    }
-
-    function ripeAll(now, dwellMs) {
-      const out = [];
-      for (const key of [...hist.keys()]) {
-        const iv = ripe(now, dwellMs, key);
-        if (iv.length) out.push({ key, intervals: iv });
-      }
-      return out;
-    }
-
-    return {
-      snapshot, ripe, ripeAll,
-      drop: (key) => { hist.delete(key); },
-      clear: () => { hist.clear(); },
-      keys: () => [...hist.keys()],
-    };
-  }
-
   // ── What has been restored ──────────────────────────────────────────────
   // save.streets = { "<z/tx/ty>": { "<lineKey>": [s0,s1, s0,s1, …] } }
   // save.streetsEpoch = n   ← bumped by any restore that actually added metres
 
   // A WALKING PATH (isWalkingPath) is never dilapidated: it is drawn mended
   // from the start, owes no repair and earns no restore metres, and its lamps
-  // light when the player walks by (scene_streets.js _visitStreetLamps).
+  // shine warmly from the start.
   // `pre` (the caller's isWalkingPath answer for the line, or a lamp's
   // `path`) answers the whole line as restored — a finite span, because
   // mergeIntervals and subLineM drop or clamp an infinite one.
@@ -743,10 +588,7 @@
     runPtsWorld, pointAtWorld,
     LAMP_SPACING_M, LAMP_EDGE_CLEARANCE_M, lampSpacingM, lampsAlong, lampOffsetM, covers,
     LAMP_PATH_SPACING_DIV, LAMP_PATH_SPACING_M, LAMP_PATH_MIN_LEN_M, isWalkingPath, lampLayFor,
-    LAMP_DIM_FLOOR, LAMP_BRIGHT_PEAK, LAMP_FADE_MS, LAMP_BRIGHT_STEPS, LAMP_VISITS_MAX, LAMP_REFRESH_MS,
-    LAMP_CREDIT_SHARE, lampFade, quantBrightness, lampIsLit, lampBrightness, lampCreditM, lampCredit,
-    lampVisitAt, pruneLampVisits, visitLamp,
     mergeIntervals, intersect, subtract, union, totalM, flatten, unflatten,
-    createSight, restoredList, restore, epoch,
+    restoredList, restore, epoch,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

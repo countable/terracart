@@ -80,29 +80,24 @@ function placeFoundAnimal(scene, itemId, sourceId, x, y) {
 
 // ── What sits on the tapped cell ────────────────────────────────────────────
 // Resolved ONCE per tap at cell-resolve (ctx.at) for every handler after it:
-// the placed fire, scarecrow, magic trap and crop on this level in the WHOLE
-// cell (`half`), plus the snapped-centre matches a new placement asks
-// (PLACED_EPS_M: set down HERE, not a neighbour's edge). Indexes into the
-// save arrays; the one handler that consumes the tap may splice.
-const PLACED_EPS_M = 0.1;
+// the placed furniture, fire, scarecrow, magic trap and crop on this level in
+// the cell (`half`). Indexes into the save arrays; the one handler that
+// consumes the tap may splice.
 function occupantsOf(ctx) {
   return ctx.at || (ctx.at = cellOccupants(ctx.scene, ctx.save, ctx.cwmx, ctx.cwmy));
 }
 function cellOccupants(scene, save, cwmx, cwmy) {
   const half = scene.cellM / 2, depth = scene.depth ?? 0;
-  const at = (list, eps) => PlacedFloor.indexAt(list, cwmx, cwmy, depth, eps);
+  const at = (list) => PlacedFloor.indexAt(list, cwmx, cwmy, depth, half);
   return {
     half,
-    furnitureIdx: at(save.furniture, half),
-    fireIdx: at(save.fires, half),
-    scarecrowIdx: at(save.scarecrows, half),
-    magicTrapIdx: at(save.magicTraps, half),
+    furnitureIdx: at(save.furniture),
+    fireIdx: at(save.fires),
+    scarecrowIdx: at(save.scarecrows),
+    magicTrapIdx: at(save.magicTraps),
     // A surface crop and the cave cell below it share world coords (the GPS
     // mirror), so only this level's crop is here.
-    plantedIdx: at(save.planted, half),
-    fireHere: at(save.fires, PLACED_EPS_M) >= 0,
-    scarecrowHere: at(save.scarecrows, PLACED_EPS_M) >= 0,
-    plantedHere: at(save.planted, PLACED_EPS_M) >= 0,
+    plantedIdx: at(save.planted),
   };
 }
 
@@ -353,8 +348,8 @@ function tillBlockerLine(o) {
 function groundObjectBlocker(scene, save, cwmx, cwmy, cellHalfM, spent = spentSets(scene, save)) {
   const inCell = o => Math.abs(o.x - cwmx) < cellHalfM && Math.abs(o.y - cwmy) < cellHalfM;
   for (const e of WorldGen.tileCache.values()) {
-    const wp = (e.wildplants || []).map(wp => inCell(wp) && Render.wildplantView(wp, spent)).find(Boolean);
-    if (wp) return wp._pickedRemnant ? 'A bush stands here.' : `Pick ${cropName(wp.crop)} first.`;
+    const wp = (e.wildplants || []).find(wp => !isSpent(wp, spent) && inCell(wp));
+    if (wp) return `Pick ${cropName(wp.crop)} first.`;
     const oo = (e.objects || []).find(o =>
       !(isSpent(o, spent) && !(isBarrel(o) && chestLook(o).smashedKey)) && inCell(o));
     if (oo) return tillBlockerLine(oo);
@@ -362,36 +357,57 @@ function groundObjectBlocker(scene, save, cwmx, cwmy, cellHalfM, spent = spentSe
   return null;
 }
 
-// Unified occupancy and blocker check for placements and tilling.
-// Returns { free, blocker, at, entry, spent } according to opts.
+const PLACEMENT_LAYERS = ['objects', 'wildplants', 'extraTreasures', 'parkingTreasures'];
+
+// Unified walkable-ground rule for all 7 placeables (furniture, scarecrow,
+// campfire, magic trap, barricade, wand-sow, stone). Furniture may also sit
+// inside the player's own Home; surface-only placeables reject caves.
+function isPlaceableGround(ctx, entry, { allowHome = false, surfaceOnly = false } = {}) {
+  const { scene, cell, cwmx, cwmy } = ctx;
+  if (!cell || cell.underRoad) return false;
+  if (surfaceOnly && !PlacedFloor.isSurface(scene.depth)) return false;
+  if (allowHome && scene.homeInside?.(cwmx, cwmy)) return true;
+  const N = entry?.cellsPerEdge, i = N > 0 && cell.ix != null ? cell.iy * N + cell.ix : -1;
+  const t = cell.type ?? (i >= 0 ? entry.grid?.[i] : undefined);
+  if (t === TERRAIN.PIER || t === TERRAIN.CAVE_LAVA) return false;
+  if (entry?.grid && i >= 0) {
+    return WorldGen.isSpawnCell(entry.grid, N, N, cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'minor');
+  }
+  return WorldGen.isWalkable(t);
+}
+
+// Unified occupancy and blocker check for all placements and tilling.
+// Returns { free, blocker, at, entry, spent }.
 function cellPlacementState(scene, cellKey, cwmx, cwmy, opts = {}) {
   const save = opts.save || scene.save;
   const at = opts.at || cellOccupants(scene, save, cwmx, cwmy);
   const surface = PlacedFloor.isSurface(scene.depth);
-  const entry = opts.entry ?? (opts.cell ? WorldGen.tileCache.get(WorldGen.tileKey(opts.cell.tx, opts.cell.ty)) : null);
+  const entry = opts.entry ?? (opts.cell?.tx != null ? WorldGen.tileCache.get(WorldGen.tileKey(opts.cell.tx, opts.cell.ty)) : null);
   const spent = opts.spent || spentSets(scene, save);
   const piece = opts.piece || { x: cwmx, y: cwmy };
+  const overlaps = (a, b) => (scene.originPx && Number.isFinite(scene.mPerPx))
+    ? SpawnOwnership.overlaps(scene, a, b)
+    : (Math.abs(b.x - a.x) < at.half && Math.abs(b.y - a.y) < at.half);
   let blocker = at.furnitureIdx >= 0 ? 'Furniture stands here.' : null;
   if (at.fireIdx >= 0 || at.scarecrowIdx >= 0 || at.magicTrapIdx >= 0) blocker = 'Something stands here.';
-  if (opts.checkPlacedRock && (!opts.surfaceOnlyRock || surface) && scene.placedRockSet?.has(cellKey)) {
-    blocker = 'Your own stone fence.';
-  }
+  if (!blocker && surface && scene.placedRockSet?.has(cellKey)) blocker = 'Your own stone fence.';
   if (!blocker && at.plantedIdx >= 0) blocker = `${cropName(save.planted[at.plantedIdx].crop)} grows here.`;
-  if (!blocker && opts.checkGroundBlocker) blocker = groundObjectBlocker(scene, save, cwmx, cwmy, opts.half ?? at.half, spent);
+  if (!blocker && opts.forTill) blocker = groundObjectBlocker(scene, save, cwmx, cwmy, at.half, spent);
   let free = !blocker;
-  if (free && opts.checkTilled && (!opts.surfaceOnlyTilled || surface) && scene.tilledSet?.has(cellKey)) free = false;
-  if (free && opts.checkCanLay && !(entry && typeof Traps !== 'undefined' && Traps.canLay(entry, opts.cell.ix, opts.cell.iy))) free = false;
-  if (free && opts.checkTrap && typeof Traps !== 'undefined' && Traps.trapAt(entry, opts.cell.ix, opts.cell.iy)) free = false;
-  if (free && opts.checkHomeFirepit && surface && save.homeFirepit && SpawnOwnership.overlaps(scene, piece, save.homeFirepit)) free = false;
-  if (free && opts.checkBurnedGround && spent.burnedGround?.(piece)) free = false;
-  if (free && opts.overlapLayers) {
-    const host = opts.ignoreHomeHost && scene.homeInside?.(cwmx, cwmy) ? save.starterShopId : null;
-    const occupied = o => !(host && o.id === host && isBuilding(o.kind))
-      && !isSpent(o, spent) && SpawnOwnership.overlaps(scene, piece, o);
-    if (opts.overlapLayers.some(list => WorldGen.forEachItem(list, occupied))) free = false;
-    if (free && opts.checkTreasure && entry?.treasure && occupied(entry.treasure)) free = false;
-    if (free && opts.checkSavedLists && [save.fruittrees, save.barricades].some(list =>
-      PlacedFloor.forDepth(list, scene.depth).some(occupied))) free = false;
+  if (free && opts.checkTilled !== false && surface && scene.tilledSet?.has(cellKey)) free = false;
+  if (!opts.forTill) {
+    if (free && entry && opts.cell?.ix != null && typeof Traps !== 'undefined' && Traps.trapAt(entry, opts.cell.ix, opts.cell.iy)) free = false;
+    if (free && !opts.allowHomeFirepit && surface && save.homeFirepit && overlaps(piece, save.homeFirepit)) free = false;
+    if (free && spent.burnedGround?.(piece)) free = false;
+    if (free) {
+      const host = opts.allowHome && scene.homeInside?.(cwmx, cwmy) ? save.starterShopId : null;
+      const occupied = o => !(host && o.id === host && isBuilding(o.kind))
+        && !isSpent(o, spent) && overlaps(piece, o);
+      if (PLACEMENT_LAYERS.some(list => WorldGen.forEachItem(list, occupied))) free = false;
+      if (free && entry?.treasure && occupied(entry.treasure)) free = false;
+      if (free && [save.fruittrees, save.barricades].some(list =>
+        PlacedFloor.forDepth(list, scene.depth).some(occupied))) free = false;
+    }
   }
   return { free, blocker, at, entry, spent };
 }
@@ -404,17 +420,6 @@ function stopRegrowthUnder(save, cwmx, cwmy, cellHalfM) {
       if (Math.abs(wp.x - cwmx) < cellHalfM && Math.abs(wp.y - cwmy) < cellHalfM) SaveState.stopRegrowth(save, wp);
     }
   }
-}
-
-// Which ground takes a CAMPFIRE: any open ground — soil, a parking lot, a
-// plaza, a cave floor — except water and what floats on it (a pier), lava,
-// buildings, cave rock and road cells (WorldGen.isWalkable refuses the road
-// tiers; underRoad is the drawn band the terrain under-reports). Wider than
-// isTillableCell on purpose: a fire needs no soil.
-function isFireGroundCell(cell) {
-  const t = cell.type;
-  return WorldGen.isWalkable(t) && !cell.underRoad
-    && t !== TERRAIN.PIER && t !== TERRAIN.CAVE_LAVA;
 }
 
 // GRASSLAND-biome cell types// GRASSLAND-biome cell types (spec §WORLD GENERATION grouping). These till in
@@ -560,23 +565,27 @@ function grantTreasureRoll(scene, save, sx, sy, mark, contextKey = 'treasure:def
   }
 }
 
-// Shared "place a held item onto an empty cell" driver for furniture,
-// scarecrow, campfire, magic trap, barricade, wand-sow, and stone placements.
+// Shared "place a held item onto an empty walkable cell" driver for all 7
+// placeables: furniture, scarecrow, campfire, magic trap, barricade, wand-sow,
+// and stone placements.
 // Returns false when the item is not selected (or guard fails without failMsg),
 // true when consumed.
 function placeOnEmptyCell(ctx, {
-  itemId, energyKey, ground = isTillableCell, extraGuard, failMsg, spend, place, flashMsg,
+  itemId, energyKey, allowHome = false, surfaceOnly = false, allowHomeFirepit = false,
+  makePiece, failMsg, spend, place, flashMsg,
 }) {
-  const { scene, save, sx, sy, cell, cellKey } = ctx;
+  const { scene, save, sx, sy, cell, cellKey, cwmx, cwmy } = ctx;
   const sel = getSelectedSlot(save);
   const selItem = sel ? ITEM_BY_ID[sel.id] : null;
   if (!(selItem && selItem.id === itemId && (sel.count ?? 0) > 0)) return false;
-  const ok = ground(cell, ctx)
-    && occupantsOf(ctx).furnitureIdx < 0
-    && !(PlacedFloor.isSurface(scene.depth) && scene.tilledSet?.has(cellKey))
-    && !occupantsOf(ctx).plantedHere
-    && (!extraGuard || extraGuard(ctx));
-  if (!ok) {
+  const entry = cell?.tx != null ? WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty)) : null;
+  const piece = makePiece ? makePiece(ctx) : { x: cwmx, y: cwmy };
+  const state = isPlaceableGround(ctx, entry, { allowHome, surfaceOnly })
+    ? cellPlacementState(scene, cellKey, cwmx, cwmy, {
+        save, cell, at: occupantsOf(ctx), entry, piece, allowHome, allowHomeFirepit,
+      })
+    : { free: false, entry };
+  if (!state.free) {
     if (failMsg) {
       const msg = typeof failMsg === 'function' ? failMsg(ctx) : failMsg;
       scene.flash(msg, sx, sy);
@@ -585,7 +594,7 @@ function placeOnEmptyCell(ctx, {
     return false;
   }
   if (energyKey && !scene.spendEnergy(ENERGY_COST?.[energyKey] ?? 0, sx, sy)) return true;
-  place(ctx);
+  place(ctx, state, piece);
   if (spend) spend(ctx, sel); else consumeSelected(save);
   ctx.dirty = true;
   scene.buildInventoryDOM();
@@ -610,16 +619,8 @@ function commitPlacedWildplant(save, entry, piece) {
   entry.wildplants.push(WorldGen.makeWildplant(piece.crop, piece.x, piece.y, piece.id, piece));
 }
 
-// Ground a wand may sow: surface soil a hoe would take, outdoors, inside the
-// 'minor' spawn policy (so never a street surface, water or a building).
 function wandSowable(ctx, entry) {
-  const { scene, cell, cwmx, cwmy } = ctx;
-  if (!PlacedFloor.isSurface(scene.depth) || !isTillableCell(cell) || !entry?.grid) return false;
-  if (scene.homeInside?.(cwmx, cwmy)) return false;
-  const N = entry.cellsPerEdge, i = cell.iy * N + cell.ix;
-  if (WorldGen.isRoadTerrain(entry.grid[i]) || entry.roadMask?.[i]) return false;
-  if (WorldGen.variantOwnerAt?.(entry, i) === 'home') return false;
-  return WorldGen.isSpawnCell(entry.grid, N, N, cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'minor');
+  return isPlaceableGround(ctx, entry, { surfaceOnly: true });
 }
 
 // Only the open Home interior yields building taps to its furnishings. A
@@ -651,36 +652,6 @@ function npcHouseFurnitureTap(ctx, house) {
   return true;
 }
 
-function furnitureGround(ctx) {
-  const { scene, cell, cwmx, cwmy } = ctx;
-  if (cell.underRoad) return false;
-  if (scene.homeInside?.(cwmx, cwmy)) return true;
-  const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-  return !!entry?.grid && WorldGen.isSpawnCell(entry.grid, entry.cellsPerEdge,
-    entry.cellsPerEdge, cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'minor');
-}
-
-function furnitureCellFree(ctx, piece) {
-  return cellPlacementState(ctx.scene, ctx.cellKey, ctx.cwmx, ctx.cwmy, {
-    save: ctx.save, cell: ctx.cell, at: occupantsOf(ctx), piece,
-    checkPlacedRock: true, surfaceOnlyRock: true, checkHomeFirepit: true, checkTrap: true,
-    checkBurnedGround: !!piece,
-    overlapLayers: ['objects', 'wildplants', 'extraTreasures', 'parkingTreasures'],
-    ignoreHomeHost: true, checkTreasure: true, checkSavedLists: true,
-  }).free;
-}
-
-
-// Is this tapped cell one of the starter pond's four? save.starterPondAt is
-// the pond's top-left cell centre; the pond is 2x2 on its own tile's grid.
-function inStarterPond(scene, cell) {
-  const at = scene.save?.starterPondAt;
-  if (!at || (scene.depth || 0) !== 0) return false;
-  const tl = worldMetersToTileCell(scene, at.x, at.y);
-  if (tl.tx !== cell.tx || tl.ty !== cell.ty) return false;
-  const dx = cell.ix - tl.ix, dy = cell.iy - tl.iy;
-  return dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1;
-}
 
 // The road a tap actually lands on (StreetVariants.roadAtPoint), read at the
 // tap's own point inside its cell rather than for the whole cell: a cell a
@@ -834,75 +805,30 @@ const TAP_HANDLERS = [
     return runInteractable(ctx, o);
   }},
 
-  // Creature taps use drawn sprite bounds. Favourite food prepares a wild
-  // individual for catching; owned animals open their individual pet menu.
+  // Creature taps use one consistent hit circle centred on the upright drawn
+  // body (derived from SpriteLayout.creatureTapSpanPx + uniform touch pad).
+  // Favourite food prepares a wild individual for catching; owned animals open
+  // their individual pet menu.
   { name: 'creature', try: (ctx) => {
     const { scene, save, wm, sx, sy } = ctx;
-    // Every creature is drawn FEET-ANCHORED (setOrigin(0.5, 0.9) in render.js),
-    // so its visible BODY sits well ABOVE the logical ground point (c.x, c.y) —
-    // a cow's body tops out ~0.75 cell north of its feet, a chicken's ~0.6. A
-    // tap disk centred on the foot therefore misses the body the player is
-    // actually pointing at and the tap falls through to the cell handler, which
-    // tills the tile UNDER the animal — the reported "tapping an animal/slime
-    // hits the tile below it" bug.
-    //
-    // Fix: accept a tap anywhere inside the sprite's DRAWN box instead of a
-    // foot disk. Vertically the box is the kind's VISIBLE art —
-    // SpriteLayout.creatureTapSpanPx, read off CREATURE_ART (scale, foot,
-    // float, trimmed minY/maxY, the hop peak; a giant through creatureArt),
-    // the one row the renderer draws from — so the tappable area is the body
-    // on screen for tall sprites (cow/deer), floated ones (crow/butterfly) and
-    // hopping ones (slimes, goblins). It was a second hand table here that had
-    // drifted from the art; one table both sides read. Horizontally it's a
-    // per-kind half-width (HALF_W): tap FORGIVENESS, not art — the row carries
-    // no horizontal trim — scaled with a giant like the drawn body.
-    // Metres per screen pixel: one cell is scene.cellM metres and
-    // scene.cellPx (app.js CELL_PX) pixels.
     const px2m = scene.cellM / scene.cellPx;
-    const TAP_PAD_M = 4 * px2m;           // extra touch forgiveness around every creature
-    const UNDER_FEET_PAD_M = 0.3;          // a little grace below the art's bottom row
-    // Bodies sit off the cell grid, so their whole padded box is grown a
-    // touch about the drawn centre: a moving target is harder to hit.
-    const TAP_GROW = 1.1;
-    // Per-kind horizontal grab half-width (m).
-    const HALF_W = {
-      npc: 1.8, cow: 2.4, deer: 2.0, dog: 1.8, cat: 1.7, crow: 1.7,
-      chicken: 1.5, crab: 1.5, sea_turtle: 1.5, rabbit: 1.4, butterfly: 1.4, gull: 1.7, raven: 1.7, horse: 2.2, boar: 1.7,
-      slime: 2.0, cave_slime: 2.0, fire_slime: 2.0, goblin: 2.0, goblin_archer: 2.0, goblin_trapper: 2.0, purple_slime: 1.4,
-    };
-    // Closest tappable creature whose DRAWN box contains the tap. Rank by
-    // distance to the body CENTRE so the most on-target animal wins overlaps.
-    let target = null, bestD2 = Infinity;
-    // Heading-up turns the map but keeps every sprite upright on screen, so the
-    // body rises toward screen-up, not world north: measure the tap in that frame.
+    const TAP_PAD_M = 4 * px2m;
     const upright = (x, y) => typeof HeadingUp !== 'undefined' ? HeadingUp.toScreenVec(scene, x, y) : { x, y };
+    let target = null, bestD2 = Infinity;
     EnemySpawns.refreshHomeFauna(scene, false);
     WorldGen.forEachItem('creatures', (c) => {
       if (save.caught.includes(c.id) || Combat.isConcealed(c) || !EnemySpawns.surfaceActive(scene, c)) return;
-      // A SUMMONED ally (the spirit raven) is not a tap target: nothing to
-      // catch, tame, feed or pet — a tap goes through it to whatever is there.
       if (SpriteLayout.isSummoned(c.kind)) return;
-      // A variant monster is its base kind's art scaled by the same ratio the
-      // renderer draws it with (creatureArt: GIANT_ART_SCALE times the row's
-      // own artScale), so the tappable area stays the drawn body.
-      const bk = SpriteLayout.baseKind(c.kind);
-      // A softened lair guard is drawn smaller (creatureInstScale), so its
-      // tap box shrinks with it.
       const inst = SpriteLayout.creatureInstScale(c);
-      const gMul = SpriteLayout.creatureScale(c.kind) / SpriteLayout.creatureScale(bk) * inst;
       const span = SpriteLayout.creatureTapSpanPx(c.kind, inst)
         || SpriteLayout.creatureTapSpanPx('chicken', inst);
-      const bodyCY = (span.top + span.bottom) / 2 * px2m;   // drawn centre
-      const grow = y => bodyCY + (y - bodyCY) * TAP_GROW;
-      const halfW = (HALF_W[bk] ?? 2.0) * gMul + TAP_PAD_M;
-      const topY = grow(span.top * px2m - TAP_PAD_M);                         // crown (or hop peak)
-      const botY = grow(span.bottom * px2m + UNDER_FEET_PAD_M + TAP_PAD_M);   // under the feet
-      const tap = upright(wm.x - c.x, wm.y - c.y);           // from the foot, screen-aligned
-      if (Math.abs(tap.x) > halfW * TAP_GROW) return;
-      if (tap.y < topY || tap.y > botY) return;
-      if (typeof Visibility !== 'undefined' && Visibility.hidden(scene, c.x, c.y)) return;
+      const bodyCY = (span.top + span.bottom) / 2 * px2m;
+      const hitR = (span.bottom - span.top) / 2 * px2m + TAP_PAD_M;
+      const tap = upright(wm.x - c.x, wm.y - c.y);
       const ddx = tap.x, ddy = tap.y - bodyCY;
       const d2 = ddx * ddx + ddy * ddy;
+      if (d2 > hitR * hitR) return;
+      if (typeof Visibility !== 'undefined' && Visibility.hidden(scene, c.x, c.y)) return;
       if (d2 < bestD2) { bestD2 = d2; target = c; }
     });
     if (!target) return false;
@@ -1136,47 +1062,21 @@ const TAP_HANDLERS = [
   // rooted in picks them.
   { name: 'wildplant', try: (ctx) => {
     const { scene, save, wm, sx, sy } = ctx;
-    const pickedSet = new Set([...(save.picked || []), ...(save.burnedObjects || [])]);
     // A TIDE pickup (src/scenic.js) is the day's: it answers through the one
     // spent predicate (isSpent — on the waterline today, not taken today).
     const tideSets = spentSets(scene, save);
-    const bestWp = findItemInTapCell(scene, 'wildplants', wm,
-      (wp) => (!ctx.grassOnly || WorldGen.isGrassCover(wp))
-        && ((!isSpent(wp, tideSets) && (wp.tide || !pickedSet.has(wp.id)))
-          || !!wildplantRemnant(wp, tideSets)));
-    if (bestWp) {
-      const wp = wildplantRemnant(bestWp, tideSets) || bestWp;
+    const wp = findItemInTapCell(scene, 'wildplants', wm,
+      (p) => (!ctx.grassOnly || WorldGen.isGrassCover(p)) && !isSpent(p, tideSets));
+    if (wp) {
       if (tooFar(ctx, wp.x, wp.y)) return 'far';
       const rule = wildplantRule(wp.crop);
       if (rule?.unpickable) { scene.flash('Cannot pick this up.', sx, sy); return true; }
       const reqRelic = wildplantWorkRelic(wp.crop);
-      // What this wild plant DOES — what it drops, whether it hides a bonus,
-      // which relic times its wheel and what that wheel costs — is one table
-      // in items.js (WILDPLANT_RULES), read through the accessors below.
-      // Some wild crops require physical work to harvest, mirroring their
-      // hard-object cousins:
-      //   rubble    (stone debris) → pickaxe relic speeds up rock-breaking work
-      //   shrub     (woody bush)   → axe relic speeds up chop work
-      // Both use the relic's tool ladder; the plant rule can shorten bare-hand
-      // work (5s for shrubs, versus the usual 9s). Other wildplants
-      // (rainberry, pairy, nut, longgrass …) stay instant.
       const award = () => {
-        const current = spentSets(scene, save);
-        if (wp._pickedRemnant ? !wildplantRemnant(bestWp, current) : isSpent(wp, current)) return false;
-        // Re-check picked at callback time. The work wheel runs async — if a
-        // save reload or some other path already marked this wp.id as picked
-        // between handler start and callback fire, awarding again would dupe.
-        // A TIDE pickup is written to the DAY LEDGER (Macros.markToday), never
-        // save.picked: it is back on the waterline another day.
-        // A shaking bush has a stable occupant; only one fifth hide a baby. Before
-        // the pick is written: with no room in the bag for it the bush stays
-        // standing, unpicked, to be chopped again once there is.
-        const nest = !wp._pickedRemnant && isNestBush(wp.crop, wp.id) ? nestBushContents(wp.id) : null;
+        if (isSpent(wp, spentSets(scene, save))) return false;
+        const nest = isNestBush(wp.crop, wp.id) ? nestBushContents(wp.id) : null;
         const babyId = nest?.type === 'baby' ? nest.item : null;
-        if (wp._pickedRemnant) {
-          save.chopped = [...(save.chopped || []), wp.id];
-          if (save.grassRegrowth) delete save.grassRegrowth[wp.id];
-        } else if (wp.tide) {
+        if (wp.tide) {
           Macros.markToday(save, wp.id);
         } else {
           if (save.picked.includes(wp.id) || (save.burnedObjects || []).includes(wp.id)) return false;
@@ -1190,7 +1090,7 @@ const TAP_HANDLERS = [
         const hiddenItem = WorldGen.isGrassCover(wp) ? wildplantHiddenItem(wp.crop, wp.id) : null;
         if (hiddenItem) scene.addToInv(hiddenItem, 1);
         let bonus = hiddenItem ? ` ✨${itemName(hiddenItem)}` : '';
-        const treasure = !wp._pickedRemnant && wildplantTreasure(wp.crop);
+        const treasure = wildplantTreasure(wp.crop);
         if (treasure && Math.random() < treasure.chance) {
           if (treasure.coins) {
             addMoney(save, treasure.coins);
@@ -1202,16 +1102,11 @@ const TAP_HANDLERS = [
         }
         persistSave(save);
         if (outId === 'goldenberry' && typeof RareEncounters !== 'undefined') RareEncounters.berryPicked(scene, wp);
-        // Display NAMES, never raw ids (QC_RULES §4).
         const outName = itemName(outId);
         if (bonus) scene.flashLoot(`${outName}${bonus}`, '#ff8aff', 1, outId);
         else scene.flashLoot(wildplantHarvestLine(wp.crop), undefined, rewards[0].qty, outId);
-        // A stinging plant (WILDPLANT_RULES `sting`: the nettle) hurts the hand that picks it.
         if (rule?.sting) scene._sting?.(rule.sting, wp.x, wp.y);
-        // Rare shiny flora — 10× money + a memory, on top of the
-        // normal pickup, with fanfare.
-        if (!wp._pickedRemnant && isShiny(wp.id, SHINY_RATE.flora)) scene.awardShinyBonus(outId, sx, sy);
-        // The nest bush's baby, and the card that shows it.
+        if (isShiny(wp.id, SHINY_RATE.flora)) scene.awardShinyBonus(outId, sx, sy);
         if (babyId) {
           placeFoundAnimal(scene, babyId, wp.id, wp.x, wp.y);
           persistSave(save);
@@ -1221,21 +1116,15 @@ const TAP_HANDLERS = [
         }
         return true;
       };
-      // The relic's work on the shared pipeline (interactables.js
-      // startToolJob): the energy pre-spent, the wheel on the relic's tool
-      // ladder, the cost refunded on cancel. Only the axe work tells the
-      // felling story — rubble debris gathers free, by hand.
       const work = (durationMs, cost) => startToolJob(ctx, {
         x: wp.x, y: wp.y, tool: reqRelic, durationMs, cost,
         action: reqRelic === 'axe' ? 'chop' : null, onDone: award,
         after: (startingTier) => scene._barehandWorkStory?.(reqRelic, startingTier),
       });
-      // A WALK HAZARD (a bramble) asks a minimum tier of its relic, like a
-      // tree or a rock: refused the same way, the slow grind offered when it
-      // is exactly one tier out of reach (interactables.js refuseToolGate).
-      if (rule?.hazardMinTier && isWalkHazard(wp)) {
-        const short = rule.hazardMinTier - (save.relics?.[rule.workRelic]?.tier || 0);
-        if (short > 0) return refuseToolGate(ctx, needToolLine(rule.hazardMinTier, rule.workRelic), short, work);
+      // A walk hazard (bramble) requires a minimum tool tier strictly.
+      if (rule?.hazardMinTier && isWalkHazard(wp)
+          && (save.relics?.[rule.workRelic]?.tier || 0) < rule.hazardMinTier) {
+        return refuseToolGate(ctx, needToolLine(rule.hazardMinTier, rule.workRelic));
       }
       const selected = getSelectedSlot(save);
       if (rule?.disarmWithKit && selected?.id === 'trap_disarm_kit' && selected.count > 0) {
@@ -1536,27 +1425,25 @@ const TAP_HANDLERS = [
     const spec = held?.count > 0 && furnitureSpec(held.id);
     if (!spec) return false;
     return placeOnEmptyCell(ctx, {
-      itemId: held.id, ground: () => furnitureGround(ctx), extraGuard: furnitureCellFree,
+      itemId: held.id, allowHome: true,
       failMsg: "Can't place furniture here.",
-      place: ({ cell, cwmx: x, cwmy: y }) => {
+      place: ({ cell, cwmx: x, cwmy: y }, state) => {
         const id = WorldGen.cellId(`placed_furniture_d${scene.depth || 0}`, cell.tx, cell.ty, cell.ix, cell.iy);
         const record = PlacedFloor.stampDepth({ id, itemId: held.id, x, y,
           flip: !!(spec.flip && scene._furnitureFlip),
           houseKey: null }, scene.depth);
         PlacedFloor.furnitureIndoors(scene, record);
         save.furniture.push(record);
-        const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-        PlacedFloor.restoreFurniture(scene, entry, cell.tx, cell.ty);
+        PlacedFloor.restoreFurniture(scene, state.entry, cell.tx, cell.ty);
         scene.mapDirty = true;
       },
       flashMsg: `${itemName(held.id)} placed.`,
     });
   }},
 
-  // 2-place-scarecrow) With scarecrow selected, drop one on an empty tillable cell.
+  // 2-place-scarecrow) With scarecrow selected, drop one on an empty walkable cell.
   { name: 'place-scarecrow', try: (ctx) => placeOnEmptyCell(ctx, {
     itemId: 'scarecrow',
-    extraGuard: (ctx) => !occupantsOf(ctx).scarecrowHere,
     place: ({ scene, save, cwmx, cwmy }) => {
       save.scarecrows.push(PlacedFloor.stampDepth({ x: cwmx, y: cwmy }, scene.depth));
     },
@@ -1588,13 +1475,9 @@ const TAP_HANDLERS = [
     return true;
   }},
 
-  // 2-light-fire) With flint selected, strike a campfire on any clear ground.
+  // 2-light-fire) With flint selected, strike a campfire on any empty walkable cell.
   { name: 'light-fire', try: (ctx) => placeOnEmptyCell(ctx, {
-    itemId: 'flint_shard',
-    ground: isFireGroundCell,
-    extraGuard: (ctx) => cellPlacementState(ctx.scene, ctx.cellKey, ctx.cwmx, ctx.cwmy, {
-      save: ctx.save, at: occupantsOf(ctx), checkPlacedRock: true, surfaceOnlyRock: true, checkGroundBlocker: true,
-    }).free,
+    itemId: 'flint_shard', allowHomeFirepit: true,
     place: ({ scene, save, cwmx, cwmy }) => {
       const pit = save.homeFirepit;
       const spot = pit && PlacedFloor.isSurface(scene.depth) && sameAbsCell(scene, pit.x, pit.y, cwmx, cwmy)
@@ -1609,13 +1492,9 @@ const TAP_HANDLERS = [
     flashMsg: '🔥 The fire crackles.',
   })},
 
-  // 2-place-magic-trap) With a Magic Trap selected, set it on an empty cell in reach.
+  // 2-place-magic-trap) With a Magic Trap selected, set it on an empty walkable cell.
   { name: 'place-magic-trap', try: (ctx) => typeof Traps !== 'undefined' && placeOnEmptyCell(ctx, {
     itemId: 'magic_trap',
-    ground: () => true,
-    extraGuard: (ctx) => cellPlacementState(ctx.scene, ctx.cellKey, ctx.cwmx, ctx.cwmy, {
-      save: ctx.save, cell: ctx.cell, at: occupantsOf(ctx), checkCanLay: true,
-    }).free,
     failMsg: "can't set a trap here",
     place: ({ scene, save, cell, cwmx, cwmy }) => {
       save.magicTraps.push(PlacedFloor.stampDepth({
@@ -1626,32 +1505,20 @@ const TAP_HANDLERS = [
     flashMsg: '✨ The trap is set.',
   })},
 
-  // A crafted barricade occupies safe ground on its own level with no other placement.
-  { name: 'place-barricade', try: (ctx) => {
-    let state, piece;
-    return placeOnEmptyCell(ctx, {
-      itemId: 'barricade',
-      ground: () => true,
-      extraGuard: ({ scene, save, cell, cellKey, cwmx, cwmy }) => {
-        const id = WorldGen.cellId(`placed_barricade_d${scene.depth || 0}`, cell.tx, cell.ty, cell.ix, cell.iy);
-        piece = WorldGen.makeWildplant('barricade', cwmx, cwmy, id,
-          { playerOwned: true, placed: true, depth: scene.depth || 0 });
-        state = cellPlacementState(scene, cellKey, cwmx, cwmy, {
-          save, cell, at: occupantsOf(ctx), piece, checkCanLay: true,
-          checkPlacedRock: true, surfaceOnlyRock: true, checkBurnedGround: true,
-          overlapLayers: ['objects', 'wildplants'],
-        });
-        return state.free;
-      },
-      failMsg: "Can't place a barricade here.",
-      place: ({ save }) => commitPlacedWildplant(save, state.entry, piece),
-      flashMsg: 'Barricade placed.',
-    });
-  }},
+  // A crafted barricade occupies empty walkable ground on its own level.
+  { name: 'place-barricade', try: (ctx) => placeOnEmptyCell(ctx, {
+    itemId: 'barricade',
+    makePiece: ({ scene, cell, cwmx, cwmy }) => WorldGen.makeWildplant('barricade', cwmx, cwmy,
+      WorldGen.cellId(`placed_barricade_d${scene.depth || 0}`, cell.tx, cell.ty, cell.ix, cell.iy),
+      { playerOwned: true, placed: true, depth: scene.depth || 0 }),
+    failMsg: "Can't place a barricade here.",
+    place: ({ save }, state, piece) => commitPlacedWildplant(save, state.entry, piece),
+    flashMsg: 'Barricade placed.',
+  })},
 
   // 2-wand-sow) With a sowing wand selected (WAND_SPEC `sows`), grow its crop for one charge.
   { name: 'wand-sow', try: (ctx) => {
-    const { scene, save, sx, sy, cell, cwmx, cwmy } = ctx;
+    const { scene, save, sx, sy } = ctx;
     const sel = getSelectedSlot(save);
     const spec = sel && typeof WAND_SPEC !== 'undefined' ? WAND_SPEC[sel.id] : null;
     if (!(spec?.sows && sel.count > 0)) return false;
@@ -1661,25 +1528,21 @@ const TAP_HANDLERS = [
       scene.flash(Macros.waitLine('The wand rests', wandReadyIn(save, sel.id)), sx, sy);
       return true;
     }
-    const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-    const id = WorldGen.cellId(`sown_${spec.sows}`, cell.tx, cell.ty, cell.ix, cell.iy);
-    const piece = WorldGen.makeWildplant(spec.sows, cwmx, cwmy, id,
-      { playerOwned: true, placed: true, depth: 0 });
     return placeOnEmptyCell(ctx, {
-      itemId: sel.id,
-      ground: () => wandSowable(ctx, entry),
-      extraGuard: (ctx) => furnitureCellFree(ctx, piece),
+      itemId: sel.id, surfaceOnly: true,
+      makePiece: ({ cell, cwmx, cwmy }) => WorldGen.makeWildplant(spec.sows, cwmx, cwmy,
+        WorldGen.cellId(`sown_${spec.sows}`, cell.tx, cell.ty, cell.ix, cell.iy),
+        { playerOwned: true, placed: true, depth: 0 }),
       failMsg: `${name} won't grow here.`,
       spend: () => spendWandCharge(save, sel.id),
-      place: () => commitPlacedWildplant(save, entry, piece),
+      place: (_, state, piece) => commitPlacedWildplant(save, state.entry, piece),
       flashMsg: () => `${name} grows · ${wandChargesLeft(save, sel.id)} left`,
     });
   }},
 
-  // 2-place-rock) With rockfruit selected, drop a stone on an empty tillable cell.
+  // 2-place-rock) With stone selected, drop one on an empty walkable surface cell.
   { name: 'place-rock', try: (ctx) => placeOnEmptyCell(ctx, {
-    itemId: 'rubble',
-    energyKey: 'rockPlace',
+    itemId: 'rubble', surfaceOnly: true, energyKey: 'rockPlace',
     place: ({ scene, cellKey }) => {
       scene.placedRockSet.add(cellKey);
     },
@@ -1839,7 +1702,7 @@ const TAP_HANDLERS = [
     // dressing's authored stock (the tidepools).
     const spotId = fishSpotId(cell.tx, cell.ty, cell.ix, cell.iy, depth);
     const stock = pool ? { pool } : entry?.zoneDress?.fishStock?.[cellIdx];
-    const stocked = inStarterPond(scene, cell) || fishSpotStocked(spotId, stock);
+    const stocked = fishSpotStocked(spotId, stock);
     // The shared job (startToolJob) with a FIXED cancel refund of 5, whatever
     // the rod's cast cost.
     return startToolJob(ctx, { x: ctx.cwmx, y: ctx.cwmy, tool: 'fishing_rod', durationMs: castMs, cost: fishCost, refund: 5, onDone: () => {
@@ -2074,7 +1937,7 @@ const TAP_HANDLERS = [
     }
 
     const { blocker } = cellPlacementState(scene, cellKey, cwmx, cwmy, {
-      save, at, checkPlacedRock: true, checkGroundBlocker: true,
+      save, at, forTill: true, checkTilled: false,
     });
     if (blocker) { scene.flash(blocker, sx, sy); return true; }
     let tillMs = toolDurationMs(save.relics, 'hoe');
@@ -2086,7 +1949,7 @@ const TAP_HANDLERS = [
       // Work can outlive the selected stack or a tile repaint. Recheck before changing soil.
       const liveCell = scene.cellAt(cwmx, cwmy);
       const state = cellPlacementState(scene, cellKey, cwmx, cwmy, {
-        save, checkTilled: true, checkPlacedRock: true, checkGroundBlocker: true,
+        save, forTill: true,
       });
       const free = (scene.depth ?? 0) === depth && liveCell.loaded && isTillableCell(liveCell) && state.free;
       if (!free || Inventory.count(save, seedId) < 1 || toxic && !CreepingVines.plantSeat(scene, cwmx, cwmy)) {

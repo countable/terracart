@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-f119bdfd';
+    window.__shellVersion = 'shell-59ea4ad0';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=6bab72f1" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=bde33861" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -1394,10 +1394,10 @@
     #howto-mode-current span { font-weight: 400; color: #bbb; }
     #howto button#howto-close[hidden] { display: none; }
   </style>
-  <link rel="stylesheet" href="css/compass_hud.css?v=2765f17a">
-  <link rel="stylesheet" href="css/compass_inventory.css?v=d0bde0dc">
+  <link rel="stylesheet" href="css/compass_hud.css?v=80167885">
+  <link rel="stylesheet" href="css/compass_inventory.css?v=58600cb5">
   <link rel="stylesheet" href="css/compass_panels.css?v=2d89a58a">
-  <link rel="stylesheet" href="css/speech_bubbles.css?v=04301845">
+  <link rel="stylesheet" href="css/speech_bubbles.css?v=172e5786">
   <link rel="stylesheet" href="css/book_reader.css?v=9c1378ea">
 </head>
 <!-- Keep the HUD hidden until live values and the compass skin are ready. -->
@@ -3266,7 +3266,7 @@
   <script src="vendor/phaser.js?v=3fa1b12c"></script>
   <script src="src/phaser_canvas_texture.js?v=1d49fb75"></script>
   <script src="src/mvt.js?v=095a5150"></script>
-  <script src="src/enemy_roster.js?v=aba88784"></script>
+  <script src="src/enemy_roster.js?v=83b69e44"></script>
 
   <script src="src/enemy_spawns.js?v=92e91837"></script>
   <script src="src/spawn_pipeline.js?v=6585a6cb"></script>
@@ -3277,9 +3277,8 @@
   <script src="src/polygon_geometry.js?v=ae0da84b"></script>
   <script src="src/particles.js?v=139210f6"></script>
   <script src="src/trail.js?v=744d9048"></script>
-  <script src="src/streets.js?v=8e23214b"></script>
-  <script src="src/street_variants.js?v=cd937786"></script>
-  <script src="src/street_signs.js?v=2d49c39d"></script>
+  <script src="src/streets.js?v=7e1a2d83"></script>
+  <script src="src/street_variants.js?v=3e558b62"></script>
   <script src="src/scenic.js?v=76288367"></script>
   <script src="src/zones.js?v=c5c36e39"></script>
   <script src="src/zone_variant_data.js?v=315567e4"></script>
@@ -3294,7 +3293,7 @@
   <script src="src/sprite_layout.js?v=ecedecd6"></script>
   <script src="src/placed_floor.js?v=1230ad57"></script>
   <script src="src/campfires.js?v=de1dbe54"></script>
-  <script src="src/home.js?v=9171d9a7"></script>
+  <script src="src/home.js?v=3274a4cf"></script>
   <script src="src/home_variant.js?v=2f3ca9e5"></script>
   <script src="src/coords.js?v=85d2df4c"></script>
   <script src="src/biome_profiles.js?v=21a66947"></script>
@@ -3312,8 +3311,8 @@
   <script src="src/explosive_barrels.js?v=dd8e04de"></script>
   <script src="src/gas.js?v=c1623ebe"></script>
   <script src="src/creeping_vines.js?v=f7278ecc"></script>
-  <script src="src/mushroom_gas.js?v=a576013c"></script>
-  <script src="src/lairs.js?v=99cf3764"></script>
+  <script src="src/mushroom_gas.js?v=bfd17faf"></script>
+  <script src="src/lairs.js?v=d70005cb"></script>
   <script src="src/dungeon_progression.js?v=0e60c9a5"></script>
   <script src="src/elevators.js?v=49c8bb5c"></script>
   <script src="src/arena.js?v=e1e49ed1"></script>
@@ -3326,15 +3325,15 @@
   <script src="src/worldgen.js?v=613e4ec3"></script>
   <script src="src/castle_styles.js?v=dcd5a2ce"></script>
   <script src="src/ground_materials.js?v=dc83f28d"></script>
-  <script src="src/textures.js?v=8e45ebce"></script>
+  <script src="src/textures.js?v=728b118a"></script>
   <script src="src/floor_wall_materials.js?v=c4719ec2"></script>
   <script src="src/save.js?v=de1480c9"></script>
   <script src="src/dialog_item_art.js?v=5a81f135"></script>
   <script src="src/selected_item_art.js?v=d6dbe956"></script>
-  <script src="src/items.js?v=988d3140"></script>
+  <script src="src/items.js?v=593b7acc"></script>
   <script src="src/inventory.js?v=f8d057a5"></script>
   <script src="src/energy.js?v=5863d6c4"></script>
-  <script src="src/conditions.js?v=93ad9344"></script>
+  <script src="src/conditions.js?v=d3e7bb99"></script>
   <script src="src/player_time.js?v=3987c38a"></script>
   <script src="src/potion_effects.js?v=b545b08a"></script>
   <script src="src/crops.js?v=286067fc"></script>
@@ -3343,31 +3342,30 @@
   <script src="src/save_state.js?v=a06f366b"></script>
   <script src="src/gear.js?v=f809bd00"></script>
   <script src="src/rewards.js?v=3ff8a6ee"></script>
-  <script src="src/shops_math.js?v=dd28d4b3"></script>
+  <script src="src/shops_math.js?v=bee5174f"></script>
   <script src="src/shops.js?v=67259eb5"></script>
-  <script src="src/egg_hatch.js?v=c8e90711"></script>
   <script src="src/chest_themes.js?v=57d58d42"></script>
   <script src="src/loot_contexts.js?v=7fb81a7f"></script>
-  <script src="src/rarity.js?v=98c35e86"></script>
+  <script src="src/rarity.js?v=95375d04"></script>
   <script src="src/loot.js?v=506c1fda"></script>
-  <script src="src/macros.js?v=1bc9670d"></script>
+  <script src="src/macros.js?v=7300330c"></script>
   <script src="src/quests.js?v=94e3c00b"></script>
   <script src="src/hidden_objects.js?v=2c08c503"></script>
   <script src="src/push_blocks.js?v=e0527454"></script>
-  <script src="src/temple_puzzles.js?v=d8a77c57"></script>
+  <script src="src/temple_puzzles.js?v=3e6ac9ea"></script>
   <script src="src/temple_layout.js?v=fea86f9d"></script>
-  <script src="src/temple_scene.js?v=784df88d"></script>
+  <script src="src/temple_scene.js?v=a5d3ca96"></script>
   <script src="src/temples.js?v=30551103"></script>
-  <script src="src/interactables.js?v=7e23c51d"></script>
+  <script src="src/interactables.js?v=43f32624"></script>
   <script src="src/boss_encounters.js?v=b50f6336"></script>
-  <script src="src/houses.js?v=32182525"></script>
+  <script src="src/houses.js?v=708be0a7"></script>
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
   <script src="src/visibility.js?v=1575cf86"></script>
   <script src="src/spawn_ownership.js?v=cb498972"></script>
-  <script src="src/starter.js?v=2dd4a5b2"></script>
+  <script src="src/starter.js?v=3a8a93e3"></script>
   <script src="src/ground_fire.js?v=ed5509fb"></script>
   <script src="src/combat.js?v=4ef0df98"></script>
-  <script src="src/pirates.js?v=56a76568"></script>
+  <script src="src/pirates.js?v=e77b09dd"></script>
   <script src="src/pets.js?v=ce51b478"></script>
   <script src="src/character_portraits.js?v=e7b062b6"></script>
   <script src="src/companions.js?v=c7b70d58"></script>
@@ -3376,22 +3374,19 @@
   <script src="src/wizard.js?v=649e72fb"></script>
   <script src="src/dragon_story.js?v=fdbbf931"></script>
   <script src="src/memory_story.js?v=888c607a"></script>
-  <script src="src/pet_story_art.js?v=2a963a9e"></script>
-  <script src="src/pet_stories.js?v=23119479"></script>
-  <script src="src/story_encounters.js?v=31e63a4f"></script>
-  <script src="src/lost_miner.js?v=786e16a9"></script>
-  <script src="src/interact.js?v=c8d6ae2c"></script>
+  <script src="src/pet_stories.js?v=be3d42cf"></script>
+  <script src="src/interact.js?v=1ec02d12"></script>
   <script src="src/play_tips.js?v=9d704c1c"></script>
   <script src="src/lighting.js?v=2bc80d4c"></script>
   <script src="src/safety.js?v=7972cffc"></script>
-  <script src="src/render.js?v=8d847b91"></script>
+  <script src="src/render.js?v=f08d3070"></script>
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
   <script src="src/multiplayer.js?v=29bfb15b"></script>
   <script src="src/weather.js?v=63c8b3d5"></script>
   <script src="src/road_surfaces.js?v=e3f11fd8"></script>
   <script src="src/street_lights.js?v=1cf431ee"></script>
-  <script src="src/road_overlay.js?v=e1b43caf"></script>
+  <script src="src/road_overlay.js?v=d5b54f5d"></script>
   <script src="src/temple_art.js?v=8e47066c"></script>
   <script src="src/wall_materials.js?v=87e05609"></script>
   <script src="src/wall_surface_renderer.js?v=2d543a74"></script>
@@ -3422,25 +3417,24 @@
   <script src="src/rogue_objects.js?v=bb5a3ec9"></script>
   <script src="src/geo.js?v=dfe73244"></script>
   <script src="src/art_thumbs.js?v=916d9823"></script>
-  <script src="src/modal_shell.js?v=ebdd160a"></script>
-  <script src="src/scene_geo.js?v=ca3199d1"></script>
-  <script src="src/npc.js?v=b81598da"></script>
-  <script src="src/npc_benefits.js?v=a49f5ca0"></script>
-  <script src="src/scene_creatures.js?v=d4685579"></script>
+  <script src="src/modal_shell.js?v=9e3abbf5"></script>
+  <script src="src/scene_geo.js?v=6bf15966"></script>
+  <script src="src/npc.js?v=6bcfa0e3"></script>
+  <script src="src/npc_benefits.js?v=54b55ca6"></script>
+  <script src="src/scene_creatures.js?v=7b5a8c4e"></script>
   <script src="src/scene_fire.js?v=4015a94c"></script>
-  <script src="src/scene_shops.js?v=42bc1f8d"></script>
+  <script src="src/scene_shops.js?v=b0d5c0ab"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
-  <script src="src/compass_modules.js?v=e8e1834b"></script>
-  <script src="src/compass_hud.js?v=18b98b54"></script>
-  <script src="src/scene_create.js?v=bf527054"></script>
-  <script src="src/scene_elevators.js?v=9eee84a7"></script>
+  <script src="src/compass_hud.js?v=218e4dcb"></script>
+  <script src="src/scene_create.js?v=92c0d179"></script>
+  <script src="src/scene_elevators.js?v=8b49762d"></script>
   <script src="src/scene_arena.js?v=5b2f0676"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>
-  <script src="src/scene_consumables.js?v=edb1ab78"></script>
+  <script src="src/scene_consumables.js?v=788866d7"></script>
   <script src="src/scene_pets.js?v=1889eb42"></script>
-  <script src="src/scene_venues.js?v=f4b7c9af"></script>
-  <script src="src/scene_furniture.js?v=6d5ae799"></script>
-  <script src="src/scene_streets.js?v=5b5a8ab4"></script>
+  <script src="src/scene_venues.js?v=99c87515"></script>
+  <script src="src/scene_furniture.js?v=bf458cfa"></script>
+  <script src="src/scene_streets.js?v=40262cee"></script>
   <script src="src/scene_boss.js?v=6bf1d37f"></script>
   <script>window.__boot?.mark('scripts parsed');</script>
   <script>
@@ -3511,7 +3505,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=6bab72f1';
+      const APP_SRC = 'src/app.js?v=bde33861';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
         'src/sandbox_destinations.js?v=5806a223',

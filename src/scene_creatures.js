@@ -926,18 +926,6 @@ class SceneCreatures {
         anchors, occupiedIdx, WorldGen.floorProfile(depth).trapDensityMul ?? Traps.DUNGEON_DENSITY_MUL, entry))
         .filter(t => !heldByPlayer.has(t._iy * N + t._ix));
     }
-    // The lost miner's one seat on the level under the trailer (LostMiner.seat).
-    // He belongs to one save and only until found, so he is seated last, on a
-    // private copy of the occupancy: his cell never shifts the shared monster,
-    // coin, trap or legacy-defeat layout every player sees on this tile.
-    if (typeof LostMiner !== 'undefined') {
-      const minerTaken = new Set(occupiedIdx);
-      const cellOf = (x, y) => { const idx = caveCellIdx(x, y); if (idx >= 0) minerTaken.add(idx); };
-      for (const c of creatures) cellOf(c.x, c.y);
-      for (const c of coinDrops) cellOf(c.x, c.y);
-      for (const t of traps) cellOf(t.x, t.y);
-      yield* LostMiner.seatSteps(this, entry, tx, ty, depth, creatures, minerTaken);
-    }
     yield 'cave population ready';
     entry.cavePopulation = cavePopulation;
     entry.coinDrops = coinDrops;
@@ -1220,7 +1208,6 @@ class SceneCreatures {
         continue;
       }
       activeCreatures.push(c);
-      Pirates.sync(this, c);
       if (Combat.isCharmed(c)) this._charmedOpponents.push(c);
       if (!c._surfaceInactive) this._characterBodies.push(c);
       if (Combat.isEnemy(c) && EnemyRoster.get(c.kind)) this._foeBodies.push(c);

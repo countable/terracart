@@ -220,75 +220,49 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     }
     return [...out.values()];
   }
+  // UNIFIED SHINY / BLESSED WRECK OFFER RULE:
+  // 15% of tier-9 house wrecks are Shiny Sites. Restoring a shining wreck
+  // (or spending a Magic Hammer on any eligible restore) stamps save.shinyHouses,
+  // granting one consistent gleaming-building bonus: 20% off shop prices,
+  // +50% luxury on plain houses / adopted Home, or double turret damage.
   const WRECK_OFFER_CHANCE = 0.15;
   const BLESSED_BONUS_MUL = 1.5;
-  // `blurb` is the restore screens' promise; `done` is what the Restored!
-  // card says the shining site delivered.
-  const WRECK_OFFERS = Object.freeze([
-    Object.freeze({ key: 'discount', name: 'Discount Build', blurb: 'Discount Build: half the building materials, rounded down.',
-      done: 'The shining site took only half the materials.' }),
-    Object.freeze({ key: 'blessed', name: 'Blessed Site', blurb: 'Blessed Site: 33% cheaper rerolls, +50% luxury for a house, or +50% turret damage. The finished building glows.',
-      done: 'The site is blessed: it keeps its glow, with cheaper rerolls and +50% luxury or turret damage.' }),
-    Object.freeze({ key: 'contract', name: 'Private Contract', reward: 50, blurb: 'Private Contract: earn 50 coins for restoring this site as any building.',
-      done: 'The private contract paid 50 coins.' }),
-  ]);
+  const HAMMER_ID = 'magic_hammer';
+  const HAMMER_PRICE_MUL = 0.8;
+  const WRECK_OFFER = Object.freeze({
+    key: 'shiny',
+    name: 'Shiny Site',
+    blurb: 'Shiny Site: restores as a gleaming building with 20% off shop prices, +50% house luxury, or double turret damage.',
+    done: 'The shining site gleams: better prices, richer luxury, and fiercer turrets.',
+  });
+  const WRECK_OFFERS = Object.freeze([WRECK_OFFER]);
   const wreckSiteKey = house => house?.id;
   function generatedWreckOffer(house) {
     const key = wreckSiteKey(house);
     if (!key || house.kind !== 'house' || house.tier !== 9 || house.castle) return null;
-    const roll = hash01('wreck-offer:' + key);
-    return roll < WRECK_OFFER_CHANCE
-      ? WRECK_OFFERS[Math.min(WRECK_OFFERS.length - 1, Math.floor(roll / WRECK_OFFER_CHANCE * WRECK_OFFERS.length))] : null;
+    return hash01('wreck-offer:' + key) < WRECK_OFFER_CHANCE ? WRECK_OFFER : null;
   }
   function wreckOffer(save, house) {
-    if (!isBuildingWreck(save, house) || save.wreckOffers?.[wreckSiteKey(house)]) return null;
+    if (!isBuildingWreck(save, house) || isShinyHouse(save, house)) return null;
     return generatedWreckOffer(house);
-  }
-  function constructionCost(save, house, quantity) {
-    return wreckOffer(save, house)?.key === 'discount' ? Math.floor(quantity / 2) : quantity;
   }
   function completeWreckOffer(save, house) {
     const key = wreckSiteKey(house);
-    if (!key || save.wreckOffers?.[key] || isBuildingWreck(save, house)) return null;
+    if (!key || isShinyHouse(save, house) || isBuildingWreck(save, house)) return null;
     const offer = generatedWreckOffer(house);
     if (!offer) return null;
-    (save.wreckOffers ||= {})[key] = offer.key;
-    if (offer.reward) addMoney(save, offer.reward);
+    (save.shinyHouses ||= {})[key] = 1;
     return offer;
   }
-  function isBlessedSite(save, house) {
-    return save?.wreckOffers?.[wreckSiteKey(house)] === 'blessed';
-  }
-  function rerollPriceMul(save, house) { return isBlessedSite(save, house) ? 0.67 : 1; }
-
-  // THE MAGIC HAMMER (owner, Oct 2026): a T4 magic item (items.js) spent on a
-  // restore. The wreck raised under it is SHINY — it glints and glows like a
-  // shiny tree (render.js, Lighting.KINDS.shiny) — and everything its keepers
-  // sell is HAMMER_PRICE_MUL of the quoted price, for good (save.shinyHouses,
-  // an id set like the rest of the player's marks). It is the one standing
-  // discount a BUILDING carries: the relic-tier price bends are gone (items.js
-  // buyMarkupRange). The flower charm's hour and a carried guild badge
-  // (items.js guildDiscounted) still stack on top.
-  // A SHINY TURRET (owner, Oct 2026) fights harder instead: its arrows deal
-  // double (Combat.turretShot reads the shine through the same powerMul a
-  // shiny creature does) and fly as light (Combat.SHINY_ARROW_COLOR, the
-  // bolt lane in lighting.js collectBolts). A plain HOUSE takes no hammer at
-  // all (hammerTakes): it sells nothing and shoots nothing, so there would
-  // be nothing for the shine to do — the dialog's Hammer button sits
-  // disabled on that card, and restoreAs will not stamp it.
-  const HAMMER_ID = 'magic_hammer';
-  const HAMMER_PRICE_MUL = 0.8;
-  // Can this card be raised under the hammer? Every role that trades or
-  // fights; never the plain House.
   function hammerTakes(row) {
     return !!row && row.role != null && row.role !== 'plain';
   }
   function isShinyHouse(save, house) {
-    return !!(house && house.id != null && save && save.shinyHouses && save.shinyHouses[house.id]);
+    const id = wreckSiteKey(house);
+    return !!(id != null && (save?.shinyHouses?.[id] || save?.wreckOffers?.[id] === 'blessed'));
   }
-  // Every price a building quotes multiplies by this: the hammer's standing
-  // cut times the flower charm's hour — buildShopOffer, presentRelicOffer and
-  // the trader's asking target all read it.
+  // Kept as false-returning shim for unowned app.js/render.js callers (merged into isShinyHouse).
+  function isBlessedSite() { return false; }
   function priceMul(save, house, now = Date.now()) {
     return shopCharmMul(save, house, now) * (isShinyHouse(save, house) ? HAMMER_PRICE_MUL : 1);
   }
@@ -372,7 +346,6 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     if (!canMoveIn(save, house)) return false;
     save.firstHomeId = house.id;
     save.starterShopId = house.id;
-    save.homeFirepitPending = true;
     return true;
   }
 
@@ -467,17 +440,9 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   // restored, capped at 20 (wreckRestoreQty in items.js). A whole price, so
   // the dialog's quote is the accept's charge. Themed shops and plain
   // residential alike rebuild from the same masonry.
-  function wreckRestoreCost(save, house) {
-    return { id: 'rubble', qty: constructionCost(save, house, wreckRestoreQty(restoredCount(save))), material: 'stone' };
+  function wreckRestoreCost(save) {
+    return { id: 'rubble', qty: wreckRestoreQty(restoredCount(save)), material: 'stone' };
   }
-  // WHAT EACH CARD COSTS (owner, Oct 2026). A House — and the wizard's tower,
-  // a story building — keeps the ladder above. A shop is priced by the rank
-  // its card wears (the row's `tier`, the same badge the pick shows): this
-  // many units PER TIER, one row per role; the Book Shop is a shop at
-  // tier 1. A turret is a flat TURRET_ROCKS. `row` is a buildOptions card.
-  // WHAT IT IS PAID IN (owner, Oct 2026): stone, except a smithy pays the
-  // ore of its tier (items.js barForTier: wood T1, copper T2 … frost T7) and
-  // a Magic Shop the gem of its tier (gemForTier: quartz T1 … diamond T7).
   const BUILD_ROCKS_PER_TIER = Object.freeze({ trader: 2, shop: 3, blacksmith: 4 });
   const TURRET_ROCKS = 5;
   function buildMaterial(row, tier) {
@@ -485,14 +450,14 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     if (row.role === 'shop' && row.theme === 'potion') return gemForTier(tier);
     return 'rubble';
   }
-  function buildCost(save, house, row, order = restoredCount(save)) {
+  function buildCost(save, house, row) {
     if (!row || row.role === 'plain' || row.role === 'wizard') return wreckRestoreCost(save, house);
-    if (row.role === 'turret') return { id: 'rubble', qty: constructionCost(save, house, TURRET_ROCKS), material: 'stone' };
+    if (row.role === 'turret') return { id: 'rubble', qty: TURRET_ROCKS, material: 'stone' };
     const per = BUILD_ROCKS_PER_TIER[row.role];
     if (!per) return wreckRestoreCost(save, house);
     const tier = Math.max(1, (row.tier || 1) | 0);
     const id = buildMaterial(row, tier);
-    const qty = constructionCost(save, house, per * tier);
+    const qty = per * tier;
     return id === 'rubble' ? { id, qty, material: 'stone' } : { id, qty };
   }
 
@@ -711,7 +676,7 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   }
 
   root.Houses = {
-    WRECK_OFFER_CHANCE, WRECK_OFFERS, BLESSED_BONUS_MUL, wreckOffer, constructionCost, completeWreckOffer, isBlessedSite, rerollPriceMul,
+    WRECK_OFFER_CHANCE, WRECK_OFFER, WRECK_OFFERS, BLESSED_BONUS_MUL, wreckOffer, completeWreckOffer, isBlessedSite,
     STORY_RESTORES, BUILD_OPTIONS, buildOption, buildOptions, restoredCount, restoreAs, hasResident, canMoveIn, moveIn,
     BUILD_ROCKS_PER_TIER, TURRET_ROCKS, buildCost,
     isNewPick, typeKey, buildTypes, ranks, PERMIT_ID, renovateTo, renovate,

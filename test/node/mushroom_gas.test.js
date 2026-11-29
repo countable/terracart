@@ -48,7 +48,7 @@
     advance(s, 200);
     assert.falsy(HiddenObjects.isHidden(s.save, p));
     assert.eq(mass(s), MushroomGas.CONFIG.burstMass);
-    assert.eq(s.save.conditions.confused.remainingMs, 5000);
+    assert.eq(s.save.conditions.blinded.remainingMs, 5000);
     assert.falsy(s.save.conditions.paralysis);
     s.save.picked = [p.id];
     assert.falsy(MushroomGas.sourcePresent(s, p));
@@ -59,7 +59,7 @@
   test('mushroom gas: one outdoor puff reaches five cells and naturally dissipates within ten seconds', () => fixture(s => {
     MushroomGas.emit(s, 8, 8);
     const footprint = new Set(['8,8', '7,8', '9,8', '8,7', '8,9']);
-    const sizes = [], confused = [];
+    const sizes = [], blinded = [];
     for (let second = 0; second < 13; second++) {
       for (let frame = 0; frame < 10; frame++) {
         Conditions.tick(s.save, 100);
@@ -69,13 +69,13 @@
         }
       }
       sizes.push(MushroomGas.cells(s).length);
-      confused.push(Conditions.active(s.save, 'confused') ? 1 : 0);
+      blinded.push(Conditions.active(s.save, 'blinded') ? 1 : 0);
     }
     assert.eq(sizes.slice(0, 10).join(), '1,5,5,5,5,5,5,1,1,0');
     assert.eq(mass(s), 0);
     // The last thin breath (second 9) still grants the three-second floor, so
-    // confusion outlives the cloud by at most that floor.
-    assert.eq(confused.join(), '1,1,1,1,1,1,1,1,1,1,1,1,0', 'single-puff confusion ends within the floor after the gas clears');
+    // blindness outlives the cloud by at most that floor.
+    assert.eq(blinded.join(), '1,1,1,1,1,1,1,1,1,1,1,1,0', 'single-puff blindness ends within the floor after the gas clears');
   }));
 
   test('gas kinds: every kind fully clears below the same threshold in a sealed room', () => fixture((s, e) => {
@@ -98,33 +98,33 @@
       MushroomGas.contact(s, st);
     }
     assert.eq(doses.map(d => d.durationMs).join(), '5000,3000,3000,10000,20000,60000');
-    assert.truthy(doses.every(d => d.kind === 'confused'));
+    assert.truthy(doses.every(d => d.kind === 'blinded'));
   }));
 
-  test('confusion gas: concentrated clouds can reach full steering takeover through the condition lifecycle', () => fixture(s => {
+  test('confusion gas: concentrated clouds cap at the blinded duration limit through the condition lifecycle', () => fixture(s => {
     MushroomGas.emit(s, 8, 8, 1.5);
     MushroomGas.contact(s, MushroomGas.state(s));
-    assert.eq(s.save.conditions.confused.remainingMs, 25000);
+    assert.eq(s.save.conditions.blinded.remainingMs, Conditions.DEFINITIONS.blinded.durationMs);
     Conditions.normalize(s.save);
-    assert.eq(s.save.conditions.confused.remainingMs, 25000, 'reload preserves high-density confusion');
+    assert.eq(s.save.conditions.blinded.remainingMs, Conditions.DEFINITIONS.blinded.durationMs, 'reload preserves high-density blindness');
   }));
 
-  test('mushroom gas: contact refreshes five seconds without shortening stronger confusion', () => fixture(s => {
+  test('mushroom gas: contact refreshes five seconds without shortening stronger blindness', () => fixture(s => {
     MushroomGas.emit(s, 8, 8);
     const st = MushroomGas.state(s);
     MushroomGas.contact(s, st);
-    assert.eq(s.save.conditions.confused.remainingMs, 5000);
+    assert.eq(s.save.conditions.blinded.remainingMs, 5000);
     Conditions.tick(s.save, 1000);
     st.elapsedMs += 1000; MushroomGas.contact(s, st);
-    assert.eq(s.save.conditions.confused.remainingMs, 5000);
+    assert.eq(s.save.conditions.blinded.remainingMs, 5000);
     // A stronger dose a second of play later (one dose a second: Conditions.APPLY_DEBOUNCE_MS).
     Conditions.tick(s.save, 1000);
-    Conditions.apply(s.save, 'confused');
+    Conditions.apply(s.save, 'blinded');
     st.elapsedMs += 1000; MushroomGas.contact(s, st);
-    assert.eq(s.save.conditions.confused.remainingMs, 10000);
+    assert.eq(s.save.conditions.blinded.remainingMs, Conditions.DEFINITIONS.blinded.durationMs);
     s.playerM = { x: 10.5, y: 10.5 };
-    Conditions.tick(s.save, 10000); MushroomGas.contact(s, st);
-    assert.falsy(Conditions.active(s.save, 'confused'), 'expires after leaving the cloud');
+    Conditions.tick(s.save, Conditions.DEFINITIONS.blinded.durationMs); MushroomGas.contact(s, st);
+    assert.falsy(Conditions.active(s.save, 'blinded'), 'expires after leaving the cloud');
   }));
 
   test('gas kinds: each vent gas applies its own condition; paralysis re-arms so the player can walk out', () => fixture(s => {
@@ -132,7 +132,7 @@
     const cell = worldMetersToAbsCell(s, playerWorldM(s).x, playerWorldM(s).y + (s.feetOffsetM || 0));
     for (const kind of ['poison', 'paralysis']) MushroomGas.emit(s, cell.cellIX, cell.cellIY, undefined, kind);
     MushroomGas.contact(s, st);
-    assert.falsy(Conditions.active(s.save, 'confused'), 'kinds never mix: no confusion from other gases');
+    assert.falsy(Conditions.active(s.save, 'blinded'), 'kinds never mix: no blindness from other gases');
     assert.eq(s.save.conditions.poison.remainingMs, MushroomGas.KINDS.poison.durationMs);
     assert.eq(s.save.conditions.paralysis.remainingMs, MushroomGas.KINDS.paralysis.durationMs);
     // Still standing in the cloud: poison banks each second (to twice the
@@ -187,7 +187,7 @@
     e.wildplants = [p]; e._gasPreparedPlants = e.wildplants; e._gasPreparedCount = 1;
     s.save.energy = 98;
     advance(s, 100); assert.eq(s.save.energy, 99);
-    assert.falsy(s.save.conditions?.confused, 'healing emitter does not emit confusion');
+    assert.falsy(s.save.conditions?.blinded, 'healing emitter does not emit blindness');
     advance(s, 1000); assert.eq(s.save.energy, 100);
     advance(s, 1000); assert.eq(s.save.energy, 100, 'healing respects maximum energy');
     s.save.picked = [p.id]; advance(s, 30000);

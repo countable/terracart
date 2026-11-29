@@ -48,13 +48,12 @@ test('magic hammer: a plain House takes no hammer — the predicate, the ledger 
   assert.eq(Houses.priceMul(save, h('p')), 1);
   const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
   const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  // ONE helper (hammerSecondary) shapes the button on both screens; its
-  // `takes` asks Houses.hammerTakes about the row the card resolves to.
-  assert.truthy(/takes: \(key\) => Houses\.hammerTakes\(rowFor\(key\)\), onClick \}/.test(src), 'the button greys on a card that refuses it');
-  assert.truthy(/hammerSecondary\(\(key\) => options\.find\(\(r\) => r\.key === key\), /.test(src), 'a rank card resolves to its own row');
-  assert.truthy(/hammerSecondary\(\(key\) => typeByKey\(key\)\?\.ranks\[0\],/.test(src), 'a type card to its first rank');
+  // Flattened 1-screen build modal: a Magic Hammer toggle on the screen,
+  // per-card acceptLabel gated by Houses.hammerTakes, and restore() refuses
+  // to spend the hammer on a plain House.
+  assert.truthy(/useHammer && Houses\.hammerTakes\(row\)/.test(src), 'hammer restore label only arms on cards that take it');
   assert.truthy(/if \(hammer && \(Inventory\.count\(this\.save, Houses\.HAMMER_ID\) < 1 \|\| !Houses\.hammerTakes\(picked\)\)\) hammer = false;/.test(src), 'and is never spent on one');
-  assert.truthy(/sec\._setEnabled\(armed && !secondary\.disabled && \(!secondary\.takes \|\| !!secondary\.takes\(selected\.key\)\)\);/.test(MODAL_SHELL_SRC), 'the shell asks the card');
+  assert.falsy(/withChoice|secondary\.takes|\bconst priced\b/.test(MODAL_SHELL_SRC), 'single-caller withChoice/takes/priced branches pruned from modal_shell.js');
 });
 
 test('magic hammer: a shiny turret shoots double, in arrows of light', () => {
@@ -79,7 +78,7 @@ test('magic hammer: a shiny turret shoots double, in arrows of light', () => {
   const fired = Combat.turretTick([t], clocks, clocks.t + 1, [foe], CELL);
   assert.eq(first.length + fired.length, 1);
   assert.truthy((first[0] || fired[0]).shiny, 'the scan row\'s shine reaches the arrow');
-  assert.truthy(/list\.push\(\{ id: o\.id, x: o\.x, y: o\.y, castle: o\.id, shiny: Houses\.isShinyHouse\(this\.save, o\),\s*blessed: Houses\.isBlessedSite\(this\.save, o\) \}\);/.test(SCENE_SRC), 'the scan reads the ledger');
+  assert.truthy(/list\.push\(\{ id: o\.id, x: o\.x, y: o\.y, castle: o\.id, shiny: Houses\.isShinyHouse\(this\.save, o\) \}\);/.test(SCENE_SRC), 'the scan reads the ledger');
   // The arrow is a light on the bolt lane, at the shiny row's reach and peak.
   const sc = { cellM: CELL, _shots: [shiny, plain], _lights: [] };
   assert.eq(Lighting.collectBolts(sc, 0, 0, 100), 1, 'the shiny arrow lights, the plain one does not');
@@ -91,18 +90,14 @@ test('magic hammer: a shiny turret shoots double, in arrows of light', () => {
   assert.truthy(/if \(s\.shiny\) \{\s*const key = this\._boltGlowKey\(s\.color != null \? s\.color : spec\.color\);/.test(SCENE_SRC), 'the draw halos it');
 });
 
-test('magic hammer: the restore dialog offers it beside Restore, spends it only on that button, and the house glints', () => {
+test('magic hammer: the single-screen restore dialog offers a Hammer toggle, spends it only when toggled on, and the house glints', () => {
   const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
   const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  // In the SAME window (owner, Oct 2026): a "With Hammer" button beside
-  // Restore when one is held, armed with the pick like Restore; no second prompt.
   assert.truthy(/const hasHammer = Inventory\.count\(this\.save, Houses\.HAMMER_ID\) > 0;/.test(src), 'offered only when held');
-  assert.truthy(/const hammerSecondary = \(rowFor, onClick\) => hasHammer\n\s+\? \{ label: `\$\{this\.iconSpanHTML\(Houses\.HAMMER_ID\)\} Hammer`, withChoice: true,\n\s+takes: \(key\) => Houses\.hammerTakes\(rowFor\(key\)\), onClick \}\n\s+: undefined;/.test(src), 'the hammer is a second accept, with the picked key');
-  assert.truthy(/secondary: hammerSecondary\(\(key\) => options\.find\(\(r\) => r\.key === key\), \(key\) => restore\(key, true\)\),/.test(src), 'on the rank screen it restores shiny');
-  assert.truthy(/onAccept: \(key\) => restore\(key, false\),/.test(src), 'Restore alone is the plain restore');
+  assert.truthy(/Hammer: \$\{useHammer \? 'On' : 'Off'\}/.test(src), 'hammer is a toggle on the single restore screen');
+  assert.truthy(/onClick: \(\) => showBuild\(!useHammer\)/.test(src), 'toggling re-renders the single screen');
+  assert.truthy(/onAccept: \(key\) => restore\(key, useHammer\),/.test(src), 'accept passes toggle state to restore');
   assert.falsy(/Use your \$\{hammer/.test(src) && /Without it/.test(src), 'the second prompt is gone');
-  assert.truthy(/if \(sec && secondary\.withChoice\) \{\s*sec\._setEnabled\(armed && !secondary\.disabled/.test(MODAL_SHELL_SRC), 'the shell arms it with accept');
-  assert.truthy(/secondary\.onClick\(hasChoices \? selected\.key : undefined\);/.test(MODAL_SHELL_SRC), 'and hands it the selected key');
   assert.truthy(/const row = Houses\.restoreAs\(this\.save, house, key, \{ hammer \}\);/.test(src), 'the shine is stamped with the pick');
   assert.truthy(/if \(hammer\) Inventory\.remove\(this\.save, Houses\.HAMMER_ID, 1\);/.test(src), 'and the hammer is spent after the pick is accepted');
   assert.truthy(src.indexOf('Houses.restoreAs(') < src.indexOf('Inventory.remove(this.save, Houses.HAMMER_ID'), 'never before');

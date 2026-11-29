@@ -92,10 +92,6 @@ class SceneCreate {
     );
     // Normalize before building runtime membership views, so history caps stick.
     const needsStatePersist = SaveState.normalize(this.save);
-    if (typeof CompassModules !== 'undefined') {
-      CompassModules.initialize(this.save);
-      persistSave(this.save);
-    }
     // Pin the game mode for the pure modules (prices, enemy HP, offline rest
     // read Difficulty.get(), not the save). Unset — a fresh save the how-to
     // card hasn't asked yet — reads as easy until chooseMode() runs.
@@ -784,7 +780,6 @@ class SceneCreate {
       this._ensureCanvasTex(key, 128, (ctx, S) => paintAuraDisc(ctx, S, color));
     }
     makeCastleSkullFlagTexture(this);
-    makeRoadSignTextures(this);
     // The banner a CLAIMED castle flies — a cream pennant on a short pole with
     // a green heart on it. Green because that is already this game's word for
     // energy (UI_GREEN, "success / ready / energy gain"), and the heart is
@@ -1318,7 +1313,6 @@ class SceneCreate {
     this._buildRoadChip();
     this._buildBookChip();
     this._buildStatusRow();
-    this._buildStoryBadge();
     this.banner = document.getElementById('banner');
     this._settleInvCatOnBoot();
     this.buildInventoryDOM();

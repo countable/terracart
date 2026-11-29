@@ -1367,7 +1367,7 @@ function fireBurnOutcome(id) {
 const _CONSUMABLE_MINUTE_MS = 60 * 1000;
 const TOME_MUL = 0.5;
 const CONSUMABLE_SPEC = {
-  mushroom: { condition: 'confused', durationMs: 3000 },
+  mushroom: { condition: 'blinded', durationMs: 3000 },
   // `feedsFoe`: offered to an enemy or a pet (interact.js), that creature
   // takes the condition instead (Combat.poison — the Poison Flask's minute).
   poisonberry: { condition: 'poison', feedsFoe: true },

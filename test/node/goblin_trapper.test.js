@@ -394,8 +394,8 @@ test('magic trap: placed on an empty cell, the id from the cell, never a clock',
   const src = INTERACT_SRC.slice(INTERACT_SRC.indexOf("{ name: 'place-magic-trap'"),
     INTERACT_SRC.indexOf("{ name: 'place-rock'"));
   assert.truthy(/itemId: 'magic_trap'/.test(src), 'armed by the item via placeOnEmptyCell');
-  assert.truthy(/checkCanLay: true/.test(src) && /Traps\.canLay\(entry, opts\.cell\.ix, opts\.cell\.iy\)/.test(INTERACT_SRC),
-    'the one "can a trap sit here" test');
+  assert.truthy(/isPlaceableGround\(/.test(INTERACT_SRC) && /Traps\.trapAt\(entry, opts\.cell\.ix, opts\.cell\.iy\)/.test(INTERACT_SRC),
+    'uses the unified walkable-empty-ground placement check');
   assert.truthy(/id: Traps\.magicTrapId\(scene\.depth, cell\.tx, cell\.ty, cell\.ix, cell\.iy\)/.test(src),
     'the id is the level + tile + local cell');
   assert.truthy(/PlacedFloor\.stampDepth\(/.test(src), 'stamped with its level');

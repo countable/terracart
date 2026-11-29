@@ -743,26 +743,6 @@ function makeCastleSkullFlagTexture(scene) {
   }
 }
 
-// ROADSIDE FINGERPOST, THE SPRITE FALLBACK (RENDER_SPEC.roadsign). The signs
-// are retained solids (StreetSigns.mesh, render.js Render.drawRoadSignMeshes);
-// this post alone stands in where that path is unavailable, baked at 1 px per
-// mesh px from the same StreetSigns.ART rows: a square-section pole straight
-// into the ground with no footing, in the sheet's flat wood, a step darker
-// for each lower band like the mesh.
-function makeRoadSignTextures(scene) {
-  const { post, bands, wood, ink } = StreetSigns.ART;
-  const shade = (c, f) => '#' + [16, 8, 0].map(sh => Math.round(((c >>> sh) & 255) * f).toString(16).padStart(2, '0')).join('');
-  const w = post.side + 2, h = post.height;
-  bakeCanvas(scene, 'roadsign_post', w, h, (ctx) => {
-    ctx.fillStyle = shade(ink, 1); ctx.fillRect(0, 0, w, h);
-    bands.forEach((f, i) => {
-      const y0 = 1 + Math.round((h - 1) * i / bands.length), y1 = 1 + Math.round((h - 1) * (i + 1) / bands.length);
-      ctx.fillStyle = shade(wood.side, f); ctx.fillRect(1, y0, post.side, y1 - y0);
-      ctx.fillStyle = shade(wood.side, f * .8); ctx.fillRect(post.side, y0, 1, y1 - y0);
-    });
-  });
-}
-
 // ASSETS.potofgold owns this texture; no-op kept while scene_create.js still calls it.
 
 // === Traps ===============================================================

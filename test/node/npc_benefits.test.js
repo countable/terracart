@@ -1,4 +1,5 @@
-// Luxury help uses real crop watering, path gates, persistent clocks and bag caps.
+// Luxury help uses real crop watering (passive around Tilly's home), daily
+// scout direction rotation (no LRU cache), persistent clocks and bag caps.
 (() => {
   const N = 48, CELL = 2, EDGE = N * CELL;
   const EPOCH = Date.UTC(2026, 9, 22, 12);
@@ -87,19 +88,21 @@
     assert.eq(NPCBenefits.visit(f.scene, f.c, EPOCH + 1).qty, 2,
       'the day pins the quantity at the luxury the first visit evaluated');
   });
-  test('NPC benefits: a housed scout gives new directions every day, as many as the ladder earns', () => {
+  test('NPC benefits: a housed scout rotates daily directions without a 64-entry LRU cache', () => {
     const f = fixture('scout', 4), sighting = id => ({ o: { id, x: 0, y: 0 }, label: 'chest', d: 1 });
     const candidates = ['b', 'a', 'c'].map(sighting), ids = picks => picks.map(p => p.o.id).join();
     const DAY = 86400000;
-    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH)), 'a,b', 'two at four luxury, fresh ones first by id');
-    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + 1000)), 'a,b', 'pinned for the day');
+    const day0 = ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH));
+    assert.eq(day0.split(',').length, 2, 'two at four luxury');
+    assert.eq(f.save.npcBenefits.helper.directed, undefined, 'no LRU directed map persisted');
+    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + 1000)), day0, 'pinned for the day');
     f.save.houseLuxury.roof.score = 40;
-    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + 2000)), 'a,b', 'furniture added today does not re-roll today');
+    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + 2000)), day0, 'furniture added today does not re-roll today');
     f.save.houseLuxury.roof.score = 4;
-    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + DAY)), 'c,a', 'tomorrow: the one never given, then the longest ago');
+    const day1 = ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + DAY));
+    assert.truthy(day1 !== day0, 'tomorrow rotates to fresh directions');
     f.scene.save = f.save = JSON.parse(JSON.stringify(f.save));
-    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + DAY + 1)), 'c,a', 'the day survives reload');
-    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + 2 * DAY)), 'b,a');
+    assert.eq(ids(NPCBenefits.directions(f.scene, f.c, candidates, EPOCH + DAY + 1)), day1, 'the day survives reload');
     assert.eq(ids(NPCBenefits.directions(f.scene, f.c, [sighting('z')], EPOCH + 3 * DAY)), 'z', 'never more than there is to see');
     assert.eq(NPCBenefits.summary(f.scene, f.c), '2 new directions each day. Talk to hear them.');
     assert.eq(NPCBenefits.visit(f.scene, f.c, EPOCH).message, NPCBenefits.summary(f.scene, f.c), 'a visit hears the summary, not a berry');
@@ -113,7 +116,7 @@
     const f = fixture('scout', 12);
     f.scene.houseShopRole = () => null;
     f.scene.showMessageModal = p => { f.scene.shown = p; };
-    for (let i = 0; i < 9; i++) (f.save.discovered ||= {})[`m${i}`] = 1;   // act 1, the rumour due
+    for (let i = 0; i < 9; i++) (f.save.discovered ||= {})[`m${i}`] = 1;
     f.save.restoredHouses = {};
     const realWalk = WorldGen.forEachItemInBox, realAll = WorldGen.forEachItem;
     const cache = Array.from(WorldGen.tileCache.entries());
@@ -122,13 +125,12 @@
     WorldGen.forEachItem = (kind, fn) => { for (const id of ['foe2', 'foe1', 'foe3', 'foe4']) fn({ kind: 'slime', id, x: 5, y: 10 }); };
     try {
       const talk = NPC.dialogue(f.scene, f.c, EPOCH);
-      assert.eq(talk.targets.map(t => t.targetId).join(), 'foe1,foe2,foe3', 'three at twelve luxury');
-      assert.eq(talk.target.targetId, 'foe1');
+      assert.eq(talk.targets.length, 3, 'three at twelve luxury');
+      assert.eq(talk.target.targetId, talk.targets[0].targetId);
       assert.eq((talk.pages[0].match(/roams/g) || []).length, 3, 'one sighting line each');
       assert.eq(talk.pages.length, 3, 'directions, the rumour, the help summary');
       assert.truthy(/Old Tim/.test(talk.pages[1]), 'the story is a page after the directions, not instead');
       assert.eq(talk.pages[2], NPCBenefits.summary(f.scene, f.c));
-      // The talk itself speaks for today: its marks are today's three.
       NPC.interact(f.scene, f.c, 0, 0);
       const today = NPC.dialogue(f.scene, f.c).targets.map(t => t.targetId);
       assert.eq(today.length, 3);
@@ -141,12 +143,13 @@
       WorldGen.tileCache.clear(); for (const [key, value] of cache) WorldGen.tileCache.set(key, value);
     }
   });
-  test('Tilly: watering uses crop rules without borrowing the player’s watering can', () => inWorld(fixture(), f => {
-    const p = crop(f);
+  test('Tilly: passive watering uses crop rules without borrowing the player’s watering can or BFS walker', () => inWorld(fixture(), f => {
+    const p = crop(f, 6);
     f.save.relics = { watering_can: { tier: 7 } };
     assert.falsy(/Hey, I watered/.test(NPCBenefits.dialogue(f.scene, f.c, EPOCH)), 'no claim before actual work');
-    assert.truthy(step(f));
+    assert.falsy(step(f), 'passive watering returns false so Tilly keeps her normal stroll');
     assert.eq(p.watered_t, EPOCH);
+    assert.eq(f.c.x, f.c.homeX, 'no BFS walker moving Tilly off her stroll');
     assert.eq(p.stage, 0, 'no Frost can jump');
     assert.eq(p.hold_ms, Crops.stageHoldMs(p.crop));
     assert.eq(f.scene.lastBurst.kind, 'water'); assert.eq(f.scene.lastBurst.x, p.x);
@@ -159,58 +162,38 @@
     const ripe = crop(f, 0, 0, { stage: Crops.maxStage() });
     const cave = crop(f, 0, 0, { depth: 1 });
     const far = crop(f, 16);
-    assert.falsy(step(f));
+    step(f);
     assert.eq(f.save.npcBenefits.helper.wateringUntil, undefined);
     assert.eq(wet.watered_t, EPOCH - 1); assert.eq(ripe.watered_t, 0);
     assert.eq(cave.watered_t, 0); assert.eq(far.watered_t, 0);
     const near = crop(f, 15);
     step(f, 1000, 0);
     assert.gt(f.save.npcBenefits.helper.wateringUntil, EPOCH, 'closed 15-cell boundary is included');
-    assert.eq(near.watered_t, 0, 'does not remotely water the boundary crop');
+    assert.eq(near.watered_t, 0, 'paused frame (dt=0) does not water');
+    step(f, 1100, 0.1);
+    assert.eq(near.watered_t, EPOCH + 1100, 'active frame passively waters the boundary crop');
   }));
-  test('Tilly: physically walks to crops beyond her normal stroll and returns home when work ends', () => inWorld(fixture('wanderer', 1), f => {
-    const p = crop(f, 6);
-    let furthest = f.c.x;
-    for (let elapsed = 0; elapsed < 30000 && !p.watered_t; elapsed += 100) {
-      step(f, elapsed); furthest = Math.max(furthest, f.c.x);
-    }
-    assert.gt(furthest, f.c.homeX + NPC.WANDER_CELLS * CELL, 'work leaves normal four-cell stroll');
-    assert.gt(p.watered_t, 0, 'waters only after reaching the crop');
+  test('Tilly: waters multiple dry crops on her interval cadence and rests an hour after her round', () => inWorld(fixture('wanderer', 1), f => {
+    const p1 = crop(f, 2), p2 = crop(f, 8);
+    step(f, 0, 0.1);
+    assert.gt(p1.watered_t, 0, 'nearest crop watered first');
+    assert.eq(p2.watered_t, 0, 'respects WATER_INTERVAL_MS cadence');
+    step(f, NPCBenefits.WATER_INTERVAL_MS - 1, 0.1);
+    assert.eq(p2.watered_t, 0);
+    step(f, NPCBenefits.WATER_INTERVAL_MS, 0.1);
+    assert.gt(p2.watered_t, 0, 'second crop watered on next cadence tick');
     const until = f.save.npcBenefits.helper.wateringUntil;
-    for (let elapsed = until - EPOCH; elapsed < until - EPOCH + 30000; elapsed += 100) step(f, elapsed);
-    assert.lte(Math.hypot(f.c.x - f.c.homeX, f.c.y - f.c.homeY), CELL, 'comes home without teleporting');
+    step(f, until - EPOCH, 0.1);
+    assert.eq(f.save.npcBenefits.helper.wateringUntil, 0);
     assert.eq(f.save.npcBenefits.helper.nextWateringAt, until + NPCBenefits.HOUR_MS);
   }));
-  test('Tilly: an exclusion barrier blocks work without watering through it', () => inWorld(fixture(), f => {
-    const p = crop(f, 4);
-    for (let iy = 0; iy < N; iy++) f.entry.spawnWhy[iy * N + 22] = WorldGen.SPAWN_WHY.TERRAIN;
-    for (let elapsed = 0; elapsed < 5000; elapsed += 100) step(f, elapsed);
-    assert.eq(p.watered_t, 0);
-    assert.eq(f.c.x, f.c.homeX, 'no illegal movement through excluded cells');
-    assert.falsy(/Hey, I watered/.test(NPCBenefits.dialogue(f.scene, f.c, EPOCH + 5000)));
-  }));
   test('Tilly: loaded home chores continue past the player’s 12-cell creature bubble', () => inWorld(fixture('wanderer', 1), f => {
-    const p = crop(f, 15), player = { x: f.c.x, y: f.c.y };
-    assert.truthy(NPCBenefits.shouldSimulate(f.scene, f.c), 'idle furnished resident is scheduled before work begins');
-    let beyondBubble = false;
-    for (let elapsed = 0; elapsed < 110000; elapsed += 100) {
-      const near = Math.hypot(f.c.x - player.x, f.c.y - player.y) <= 12 * CELL;
-      if (!near) beyondBubble = true;
-      assert.truthy(near || NPCBenefits.shouldSimulate(f.scene, f.c), 'both outbound work and returning remain eligible');
-      step(f, elapsed);
-    }
-    assert.truthy(beyondBubble, 'resident actually passes the ordinary simulation boundary');
-    assert.gt(p.watered_t, 0, 'reaches the 15-cell crop while the player stays home');
-    assert.lte(Math.hypot(f.c.x - player.x, f.c.y - player.y), CELL, 'returns after the run expires');
+    assert.truthy(NPCBenefits.shouldSimulate(f.scene, f.c), 'furnished Tilly home stays simulated');
     for (const c of [{ ...f.c, kind: 'slime' }, { ...f.c, role: 'warden' }, { ...f.c, id: 'unhoused' }]) {
       assert.falsy(NPCBenefits.shouldSimulate(f.scene, c), 'other far creatures keep their normal cull');
     }
     f.scene.cellAt = () => ({ loaded: false });
     assert.falsy(NPCBenefits.shouldSimulate(f.scene, f.c), 'unloaded homes never extend simulation');
-    const source = ALL_SRC['scene_creatures.js'];
-    assert.truthy(source.includes('ddx * ddx + ddy * ddy <= RANGE_SQ || homeChoreActive(c)'), 'refresh admits working residents');
-    assert.eq((source.match(/ddx \* ddx \+ ddy \* ddy > RANGE_SQ && !homeChoreActive\(c\)/g) || []).length, 2,
-      'both cached membership and per-creature execution keep the exception');
   }));
   test('Tilly: expired saved work never backfills watering and the hour’s rest survives reload', () => inWorld(fixture('wanderer', 1), f => {
     const p = crop(f);

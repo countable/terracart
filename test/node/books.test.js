@@ -230,9 +230,9 @@ test('mechanics: bare hands and tools use the duration ladder', () => {
   assert.eq(bare / TOOL_DURATION_MS[7], 30, 'a Frost one is 30×');
 });
 
-test('mechanics: slow grinding has an energy and time cost', () => {
-  assert.eq(SLOW_GRIND_ENERGY, 15, 'the grind costs 15⚡');
-  assert.eq(SLOW_GRIND_MS, 30000, 'and half a minute');
+test('mechanics: tool gates refuse cleanly when below required tier', () => {
+  assert.eq(needToolLine(1, 'axe'), 'Requires Wood axe.');
+  assert.eq(needToolLine(3, 'pick'), 'Requires Iron pick.');
 });
 
 test('mechanics: depth trims reach and empty energy removes it', () => {
@@ -368,18 +368,16 @@ test('mechanics: only claimed castles fire at enemies', () => {
   assert.eq(Combat.TURRET_RATE_DIV, 5, 'a turret fires at a fifth of the player rate');
 });
 
-test('mechanics: no shop rations its deals; only the re-roll ladder eases with the hour', () => {
+test('mechanics: no shop rations its deals and re-rolls cost a flat fee', () => {
   assert.eq(typeof ShopsMath.dealCap, 'undefined', 'no shop waits an hour between deals');
-  assert.eq(ShopsMath.easedRerolls({ bucket: 0, rerolls: 3 }, 1), 2, 'a re-roll rung comes off an hour');
+  assert.eq(ShopsMath.REROLL_COST, 5, 'flat $5 re-rolls across shops');
+  assert.eq(ShopsMath.rerollCost(0), 5);
+  assert.eq(ShopsMath.rerollCost(3), 5);
 });
 
-test('mechanics: fort slots retain their prizes and bonuses', () => {
-  assert.eq(ShopsMath.SLOT_PRIZES, 3, 'three prizes');
-  assert.eq(ShopsMath.SLOT_REELS, 3, 'three of a kind');
-  const S = ShopsMath;
-  assert.eq(S.SLOT_NATURAL_MUL, 2, 'a natural three pays double');
-  assert.eq(S.SLOT_STAR_BADGES, 1, 'three stars pay one memory');
-  assert.eq(S.SLOT_DELUXE_MUL, 2, 'deluxe doubles');
+test('mechanics: fort quartermaster crate has a flat fee and retired slots', () => {
+  assert.eq(ShopsMath.FORT_CRATE_COST, 25, 'quartermaster mystery crate costs $25');
+  assert.eq(typeof ShopsMath.slotMachine, 'undefined', '3-reel slot machine retired');
 });
 
 test('mechanics: shiny animals retain their value premium', () => {

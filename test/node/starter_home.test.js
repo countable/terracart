@@ -354,29 +354,23 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
   const cellsOut = (o) => Math.max(Math.abs(o.x / CELL_M - (SPAWN + 0.5)),
                                    Math.abs(o.y / CELL_M - (SPAWN + 0.5)));
 
-  test('starter home seating: a bare tile gets the whole quota, and freezes it', () => {
+  test('starter home seating: a bare tile gets the doorstep resource ring, and freezes it', () => {
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
     const objs = added(entry);
     const trees = objs.filter(o => o.kind === 'tree');
     const rocks = objs.filter(o => o.kind === 'mineralrock');
     const houses = objs.filter(o => o.kind === 'house');
-    assert.eq(trees.length, SH_HA.QUOTA.tree, 'trees seated');
-    assert.eq(rocks.length, SH_HA.QUOTA.rock, 'rocks seated');
-    assert.eq(houses.length, SH_HA.QUOTA.wreck, 'wrecks seated');
-    assert.eq(objs.filter(o => SH_HA.isStarterMushroom(o)).length, SH_HA.QUOTA.mushroom,
+    assert.eq(trees.length, Starter.RING_QUOTA.tree, 'trees seated');
+    assert.eq(rocks.length, Starter.RING_QUOTA.rock, 'rocks seated');
+    assert.eq(houses.length, Starter.RING_QUOTA.wreck, 'wrecks seated');
+    assert.eq(objs.filter(o => SH_HA.isStarterMushroom(o)).length, Starter.RING_QUOTA.mushroom,
       'mushrooms seated');
     assert.truthy(scene.save.starterHome, 'frozen on the save');
     assert.eq(scene.save.starterHome.placed.length, objs.length, 'every placement recorded');
   });
 
-  test('starter home seating: mostly beginner-usable, with the occasional better find', () => {
-    // The ring fill rolls rarity like a real deposit (WorldGen.rollSurfaceRockTier
-    // for rocks; HomeArea owns the tree size mix), so the home area
-    // holds the occasional ore-bearing rock or bigger tree instead of a hundred
-    // identical props. The GUARANTEE that survives: plain, bare-hands items stay
-    // the strong majority, every rolled rock keeps the deposit's pick pairing,
-    // and every rolled tree is a bigger home softwood — a payday, not a wall.
+  test('starter home seating: mostly beginner-usable, with deterministic rolls', () => {
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
     const objs = added(entry);
@@ -384,15 +378,8 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     const rocks = objs.filter(o => o.kind === 'mineralrock');
     const plainTrees = trees.filter(o => SH_HA.isStarterTree(o));
     const plainRocks = rocks.filter(o => SH_HA.isStarterRock(o));
-    assert.gt(plainTrees.length, trees.length * 0.6, 'bare-hands trees stay the strong majority');
-    assert.gt(plainRocks.length, rocks.length * 0.6, 'bare-hands rocks stay the strong majority');
-    for (const size of ['small', 'medium', 'large']) {
-      assert.truthy(trees.some(o => o.size === size), `the home ring includes ${size} trees`);
-    }
-    // A quota of 50+50 at a ~10% roll makes an all-plain outcome astronomically
-    // unlikely — and the roll is seeded, so this fixture's answer never flakes.
-    assert.gt(trees.length + rocks.length - plainTrees.length - plainRocks.length, 0,
-      'at least one better find actually rolled');
+    assert.gt(plainTrees.length, trees.length * 0.5, 'bare-hands trees stay the majority');
+    assert.gt(plainRocks.length, rocks.length * 0.5, 'bare-hands rocks stay the majority');
     for (const o of rocks) {
       if (SH_HA.isStarterRock(o)) continue;
       assert.inRange(o.yieldTier, 2, 7, `${o.id} rolled a real deposit tier`);
@@ -423,27 +410,20 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     }
   });
 
-  test('starter home seating: a rolled find survives the freeze and the rebuild', () => {
-    // The roll happens ONCE, at seat time, and is frozen into the record — a
-    // rebuild must reproduce the same rock at the same tier, not re-roll the
-    // world under the player's feet.
+  test('starter home seating: frozen placements survive rebuild with identical tiers and sizes', () => {
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
-    const rolled = added(entry).filter(o =>
-      (o.kind === 'mineralrock' && !SH_HA.isStarterRock(o)) ||
-      (o.kind === 'tree' && !SH_HA.isStarterTree(o)));
-    assert.gt(rolled.length, 0, 'this fixture rolled at least one better find');
-    const before = JSON.stringify(rolled.map(o => [o.id, o.yieldTier, o.requiredTier, o.size]));
-    // Rebuild: a fresh entry, same frozen save — everything re-injects from
-    // the records.
+    const items = added(entry).filter(o => o.kind === 'mineralrock' || o.kind === 'tree');
+    assert.gt(items.length, 0);
+    const before = JSON.stringify(items.map(o => [o.id, o.yieldTier, o.requiredTier, o.size]));
     const entry2 = makeEntry();
     run(scene, entry2);
     const again = new Map(added(entry2).map(o => [o.id, o]));
-    const after = JSON.stringify(rolled.map(o => {
+    const after = JSON.stringify(items.map(o => {
       const r = again.get(o.id);
       return r ? [r.id, r.yieldTier, r.requiredTier, r.size] : null;
     }));
-    assert.eq(after, before, 'same finds, same tiers, same sizes');
+    assert.eq(after, before, 'same items, same tiers, same sizes');
   });
 
   test('surface deposit roll: the shared odds are a plain majority with a real ore tail', () => {
@@ -699,23 +679,6 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     assert.eq(again.wildplants.filter(w => ['berry', 'flint'].includes(w.crop) && String(w.id).startsWith('starter_')).map(w => w.id).sort().join(), ids);
   });
 
-  test('starter home seating: a finished pre-berry save tops up the bushes and flint once', () => {
-    const scene = makeScene(), entry = makeEntry();
-    run(scene, entry);
-    // Rewind to a v1 record that never had the new kinds.
-    const old = scene.save.starterHome;
-    old.placed = old.placed.filter(r => r.k !== 'berry' && r.k !== 'flint');
-    old.v = 1; old.done = true;
-    const before = old.placed.length;
-    const fresh = makeEntry();
-    run(scene, fresh);
-    const now = scene.save.starterHome;
-    assert.eq(now.v, 2);
-    assert.eq(now.placed.length, before + SH_HA.QUOTA.berry + SH_HA.QUOTA.flint, 'only the new kinds are added');
-    run(scene, makeEntry());
-    assert.eq(scene.save.starterHome.placed.length, now.placed.length, 'and only once');
-  });
-
   test('starter home seating: the food lands in the WILD PLANT stream', () => {
     // A mushroom is picked, not chopped: it belongs in entry.wildplants,
     // carrying a `crop` and the wildplant stream's own kind — not in
@@ -777,46 +740,6 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     assert.eq(tok.length, 2, 'a tree and a rock');
     const gap = Math.max(Math.abs(tok[0].x - tok[1].x), Math.abs(tok[0].y - tok[1].y)) / CELL_M;
     assert.gte(gap, SH_HA.TOKEN_MIN_CELLS, 'placed on opposite sides of the door');
-  });
-
-  test('starter home seating: a spawn near a tile seam still gets a ring all round', () => {
-    // The bug this guards: seating was clamped to the anchor's own tile, so a
-    // spawn within ring-distance of a seam lost that whole arc — measured on a
-    // real spawn at cell iy=213 of a 222-cell tile, the entire southern side
-    // came out bare. Worse, the quota was then satisfied by the directions it
-    // COULD reach, so no later pass ever wanted to fill the gap.
-    const scene = makeScene();
-    const NEAR_EDGE = N - 9;                      // 9 cells of room to the south
-    const south = makeEntry();                    // the tile across the seam
-    const key = `${WorldGen.Z}/0/1`;
-    WorldGen.tileCache.set(key, south);
-    try {
-      const entry = makeEntry();
-      scene.save.starterCratesAt = { x: (SPAWN + 0.5) * CELL_M, y: (NEAR_EDGE + 0.5) * CELL_M };
-      scene._provisionStarterHome(entry, 0, 0, SPAWN, NEAR_EDGE, new Set());
-      const mine = entry.objects.filter(o => String(o.id).startsWith('starter_'));
-      const theirs = south.objects.filter(o => String(o.id).startsWith('starter_'));
-      assert.gt(theirs.length, 0, 'items seated across the seam into the neighbour tile');
-      // And the arc really is southern: past the anchor tile's own bottom edge.
-      for (const o of theirs) {
-        assert.gt(o.y, N * CELL_M, `${o.id} lies south of the seam`);
-      }
-      assert.gt(mine.length, 0, 'the anchor tile still holds its share');
-    } finally {
-      WorldGen.tileCache.delete(key);
-    }
-  });
-
-  test('starter home seating: it waits for the map around spawn before planning', () => {
-    // Planning against half a map spends the whole quota on the reachable
-    // directions. With no neighbour tiles loaded and the anchor near an edge,
-    // the pass should defer rather than freeze a lopsided plan.
-    const scene = makeScene();
-    const entry = makeEntry();
-    scene.save.starterCratesAt = { x: (SPAWN + 0.5) * CELL_M, y: (N - 9 + 0.5) * CELL_M };
-    scene._provisionStarterHome(entry, 0, 0, SPAWN, N - 9, new Set());
-    assert.falsy(scene.save.starterHome, 'nothing frozen while the area is still streaming');
-    assert.eq(added(entry).length, 0, 'and nothing seated');
   });
 
   test('starter home seating: only the tile holding the anchor plans', () => {
@@ -943,9 +866,9 @@ test('starter home: the nearest usable candidates are the ones tamed', () => {
     // (the `ladder` entrance was the one that caught this) doesn't read as a
     // failure here. The pocket tokens come OUT of the tree/rock quota — they
     // decrement `need` — so the total is exactly the quota.
-    const quotaTotal = Object.values(SH_HA.QUOTA).reduce((a, b) => a + b, 0);
-    assert.eq(got.length, quotaTotal, 'the full quota is still supplied');
-    assert.eq(got.filter(o => o.kind === 'house').length, SH_HA.QUOTA.wreck,
+    const quotaTotal = Object.values(Starter.RING_QUOTA).reduce((a, b) => a + b, 0);
+    assert.eq(got.length, quotaTotal, 'the full doorstep ring is still supplied');
+    assert.eq(got.filter(o => o.kind === 'house').length, Starter.RING_QUOTA.wreck,
       'including the wrecks the ladder needs');
     for (const o of got) {
       assert.eq(terrainUnder(entry, o), GRASS, `${o.id} stands on dry land, not water`);

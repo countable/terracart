@@ -258,24 +258,6 @@ class SceneGeo {
   }
 
   // === GPS ===
-  // Credit physical fixes only, independently of the stick or animated body.
-  // The anchor stays session-local so reopening the game cannot bank a jump.
-  _trackEggHatch(pos) {
-    if (this._sandboxMode || this._gpsManualOverride || _teleportOverride || document.hidden) {
-      this._eggHatchTracker = null;
-      return;
-    }
-    const result = EggHatch.trackAll(this.save, this._eggHatchTracker, {
-      lat: pos.coords.latitude, lon: pos.coords.longitude,
-      accuracy: pos.coords.accuracy, timestamp: pos.timestamp,
-    });
-    this._eggHatchTracker = result.tracker;
-    if (result.changed) {
-      persistSave(this.save);
-      if (EggHatch.isEgg(this.save.inv?.[this.save.selSlot]?.id)) this.syncConsumableButton();
-    }
-  }
-
   // THE PASSENGER GATE (util.js speedGateStep): every physical fix steps it;
   // tripping it shows the "are you a passenger?" card once per ride. Off in
   // the sandbox, under a teleport or once the player took manual control —
@@ -503,7 +485,6 @@ class SceneGeo {
         pos => {
           if (this._gpsSimulated) return;
           const { latitude, longitude } = pos.coords;
-          this._trackEggHatch(pos);
           this._trackSpeedGate(pos);
           // First GPS fix on a brand-new save: freeze THIS location as the save's home
           // origin and reload so the projection re-anchors here. Only reload after
@@ -663,10 +644,6 @@ class SceneGeo {
       const facing = { x: this._facingSmooth.x / m, y: this._facingSmooth.y / m };
       const heading = (Math.atan2(facing.x, -facing.y) * 180 / Math.PI + 360) % 360;
       this._deviceCompass = { facing, deg: heading };
-      this._onFirstCompass?.();
-      // Confusion owns the visible compass and walking direction. Continue
-      // sampling the real device so expiry restores its current orientation.
-      if (Conditions.active(this.save, 'confused') || this._confusedLoop) return;
       this.facing = facing;
       this.compassDeg = heading;
     };

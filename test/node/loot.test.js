@@ -98,16 +98,15 @@ test('treasure X: surface equipment follows context weights, from all three kind
   for (const k of ['relic', 'armor', 'unique']) assert.truthy(kinds.has(k), `${k} turns up`);
 });
 
-test('reconcileRelicOffer: armor kind reconciles against save.armor, never downgrades', () => {
-  // Fixed-payload armor chests (interactables.js fixedChestReward) must not
-  // hand back a lower tier than what's already equipped.
+test('reconcileRelicOffer: armor kind reconciles against save.armor, equip if upgrade else 50% gold', () => {
   const save = { relics: {}, armor: { helmet: { tier: 4 } } };
   const upgrade = reconcileRelicOffer({ kind: 'armor', slot: 'helmet', tier: 6, jackpot: 0 }, save, () => 0.99);
   assert.eq(upgrade.kind, 'armor', 'a real upgrade is handed over as armor');
   assert.eq(upgrade.tier, 6, 'upgrade keeps the rolled tier');
   const dupe = reconcileRelicOffer({ kind: 'armor', slot: 'helmet', tier: 2, jackpot: 0 }, save, () => 0.99);
-  assert.truthy(dupe.kind === 'armor' || dupe.kind === 'gold', 'never a bare relic kind for an armor offer');
-  assert.truthy(dupe.tier >= 4, 'never resolves below the tier already equipped');
+  assert.eq(dupe.kind, 'gold', 'duplicate or downgrade pays 50% gold');
+  assert.eq(dupe.gearKind, 'armor');
+  assert.eq(dupe.amount, Math.max(1, Math.floor(gearPrice('armor', 'helmet', 2) / 2)));
 });
 
 test('pickReward: Keen Eye nudges loot rarer on average (statistical, large N)', () => {

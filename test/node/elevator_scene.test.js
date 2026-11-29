@@ -98,49 +98,24 @@
     assert.eq(p.trips[1].position.x, 0.5);
     assert.eq(p.trips[1].position.y, 1.5);
   });
-  test('elevator: surface seat survives rebuilds, respects owned cells and follows Home', () => {
-    const cell = (scene, x, y) => ({ cellIX: Math.floor(x), cellIY: Math.floor(y) });
-    const toTile = (scene, x, y) => ({ tx: 0, ty: 0, ix: x, iy: y });
-    const point = (scene, x, y) => ({ x: x + 0.5, y: y + 0.5 });
-    const offset = (scene, x, y, dx, dy) => ({ cellIX: x + dx, cellIY: y + dy });
-    const fresh = () => ({ _spawned: true, grid: new Array(400).fill(0), cellsPerEdge: 20, objects: [] });
-    let entry = fresh();
-    const cache = new Map([['home', entry]]);
-    const world = { tileCache: cache, tileKey: () => 'home', isSpawnCell: () => true };
-    const ownership = {
-      savedIds: () => new Set(), isProtected: object => !!object.playerOwned,
-      footprintCells: (scene, object) => [cell(scene, object.x, object.y)],
-      reconcileEntry(scene, e, claims) {
-        e.objects = e.objects.filter(o => o.playerOwned || !claims.some(c => Math.floor(c.x) === Math.floor(o.x) && Math.floor(c.y) === Math.floor(o.y)));
-      },
+  test('elevator: Home menu exposes Elevator tab and surface never spawns a synthetic elevator object', () => {
+    const _homeTabs = liftSceneMethod('_homeTabs');
+    let opened = 0;
+    const s = {
+      depth: 0,
+      save: { starterShopId: 'home', homeStoreys: 1, homeElevator: { id: 'old', x: 1, y: 2 } },
+      presentHomeSell() {}, presentHomeUpgrade() {}, openElevator() { opened++; },
     };
-    const makePlacement = new Function('Elevators', 'WorldGen', 'SpawnOwnership', 'PlacedFloor',
-      'worldMetersToTile', 'worldMetersToAbsCell', 'absCellToTile', 'absCellCenterMeters', 'absCellOffset', 'persistSave',
-      `return { ${lift('ensureHomeElevatorObject() {')} };`);
-    const unlocked = [];
-    const scene = Object.assign({ depth: 0, save: { starterShopId: 'home', planted: [] },
-      home: { x: 10.5, y: 10.5 }, _elevatorHomePosition() { return this.home; },
-    }, makePlacement({ homeKey: Elevators.homeKey, unlockedFloors: () => unlocked }, world, ownership,
-      { onDepth: () => true }, toTile, cell, toTile, point, offset, () => {}));
-    scene.ensureHomeElevatorObject();
-    assert.eq(entry.objects.length, 0, 'no surface elevator until a floor unlocks');
-    unlocked.push(1);
-    scene.save.planted.push({ x: 8.5, y: 8.5 });
-    scene.ensureHomeElevatorObject();
-    const first = scene.save.homeElevator;
-    assert.eq(first.x, 9.5, 'the first ring cell belongs to a crop');
-    assert.eq(first.y, 8.5);
-    assert.eq(entry.objects[0].kind, 'staircase');
-    assert.truthy(entry.objects[0].elevator);
-    entry = fresh();
-    entry.objects.push({ id: 'generated', x: first.x, y: first.y });
-    cache.set('home', entry);
-    scene.ensureHomeElevatorObject();
-    assert.eq(scene.save.homeElevator.x, first.x, 'a tile rebuild retains the saved seat');
-    assert.eq(entry.objects.length, 1, 'saved elevator replaces regenerated fill');
-    scene.home = { x: 15.5, y: 15.5 };
-    scene.ensureHomeElevatorObject();
-    assert.eq(scene.save.homeElevator.x, 13.5);
-    assert.eq(entry.objects.length, 1, 'moving Home removes the old elevator');
+    assert.eq(_homeTabs.call(s, 0, 0, 'sell').map(t => t.label).join(','), 'Sell,Upgrade', 'hidden until parts or unlocked floor');
+    s.save.elevators = { repaired: true, floors: [1, 2] };
+    const tabs = _homeTabs.call(s, 0, 0, 'sell');
+    assert.eq(tabs.map(t => t.label).join(','), 'Sell,Upgrade,Elevator', 'Elevator tab appears in Home menu');
+    tabs[2].onSelect();
+    assert.eq(opened, 1, 'Elevator tab opens the elevator modal');
+    s.save.homeStoreys = 2;
+    assert.eq(_homeTabs.call(s, 0, 0, 'sell').map(t => t.label).join(','), 'Sell,Elevator', 'remains accessible after 2-storey upgrade');
+    const ensure = liftSceneMethod('ensureHomeElevatorObject');
+    ensure.call(s);
+    assert.eq(s.save.homeElevator, undefined, 'clears any legacy surface elevator record');
   });
 })();

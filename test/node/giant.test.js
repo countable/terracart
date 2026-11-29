@@ -104,6 +104,8 @@
       assert.eq(s.top, anchor - (a.foot * a.fh - a.minY) * a.scale - hop, kind + ' tap top = art crown (+ hop)');
       assert.eq(s.bottom, anchor + (a.maxY - a.foot * a.fh) * a.scale, kind + ' tap bottom = art bottom row');
     }
-    assert.truthy(/const halfW = \(HALF_W\[bk\] \?\? 2\.0\) \* gMul \+ TAP_PAD_M;/.test(interact), 'and so is its half-width');
+    assert.truthy(/const hitR = \(span\.bottom - span\.top\) \/ 2 \* px2m \+ TAP_PAD_M;/.test(interact),
+      'unified hit circle scales with the giant span');
+    assert.falsy(/const HALF_W = \{/.test(interact), 'no per-species horizontal tap table');
   });
 })();

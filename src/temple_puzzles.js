@@ -143,8 +143,8 @@
     return sweepSegmentSteps(a.x, a.y, b.x, b.y, .25,
       (x, y) => !occupied(s.walls, { x: Math.round(x), y: Math.round(y) }), { includeEnd: false });
   }
-  const gazeRow = () => root.EnemyRoster?.get(TRIAL_FOE.maze)?.gaze || { condition: 'petrified', cells: 5, halfAngleDeg: 35 };
-  const petrifySeconds = () => (root.Conditions?.DEFINITIONS?.petrified?.durationMs ?? 5000) / 1000;
+  const gazeRow = () => root.EnemyRoster?.get(TRIAL_FOE.maze)?.gaze || { condition: 'paralysis', cells: 5, halfAngleDeg: 35 };
+  const petrifySeconds = () => (root.Conditions?.DEFINITIONS?.paralysis?.durationMs ?? 5000) / 1000;
   const debounceSeconds = () => (root.Conditions?.APPLY_DEBOUNCE_MS ?? 1000) / 1000;
   // Does the player's facing meet Medusa's gaze this instant?
   function gazeMeets(s, facing) {

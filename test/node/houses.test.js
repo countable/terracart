@@ -224,8 +224,7 @@ test('buildOptions: a card is NEW when the player has no such building, or none 
   for (let i = 11; i < 15; i++) Houses.restoreAs(save, h('h' + i), 'plain');
   assert.truthy(isNew(save, 'petshop') && isNew(save, 'bookshop'), 'the one-offs are new while none stands');
   assert.falsy(Houses.isNewPick(save, null));
-  assert.truthy(/const isNew = t\.ranks\.some\(\(r\) => Houses\.isNewPick\(this\.save, r\)\);/.test(SCENE_SRC), 'a type card wears the pill while any of its ranks is new');
-  assert.truthy(/Houses\.isNewPick\(this\.save, row\) \? newBadgeHTML\(8\)/.test(SCENE_SRC), 'a rank card wears its own');
+  assert.truthy(/Houses\.isNewPick\(this\.save, row\) \? newBadgeHTML\(8\)/.test(SCENE_SRC), 'each build card wears the NEW pill when new');
   assert.truthy(/NEW<\/span>/.test(newBadgeHTML()), 'the pill says NEW');
 });
 
@@ -256,10 +255,10 @@ test('buildTypes: the catalogue grouped by type in table order — a row per ope
   const so = types(story);
   assert.eq(so[0], 'plain'); assert.eq(so[1], 'wizard', 'canon leads the type screen');
   assert.eq(Houses.offerCards, undefined, 'the slotted offer window is gone');
-  // The modal reads the types, never the raw catalogue.
+  // The flattened single-screen modal reads buildOptions directly.
   const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
   const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  assert.truthy(/const types = Houses\.buildTypes\(this\.save, house\);/.test(src), 'the type screen is the catalogue by type');
+  assert.truthy(/const options = Houses\.buildOptions\(this\.save, house\);/.test(src), 'the flattened modal lists all unlocked buildOptions');
 });
 
 test('buildOptions: the T1 Blacksmith card is suggested until the lane has a smithy', () => {

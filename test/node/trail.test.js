@@ -711,25 +711,21 @@ test('streets: No leaves repair disabled; Yes opens the story immediately and en
     assert.truthy(Trail.repairEnabled(JSON.parse(JSON.stringify(s.save))), 'consent survives reload');
     assert.eq(s.intros.length, 1, 'Yes opens the story before any dwell or metres');
     assert.eq(s.intros[0].title, TRAIL_INTRO_TITLE); assert.eq(s.intros[0].art, 'road_repair');
-    assert.eq(restoredM(s), 0, 'repair still uses the normal dwell');
-    clock.at(10000 + PATH_STONE_DWELL_MS); s._sweepStreets();
-    assert.gt(restoredM(s), 0, 'the normal automatic sweep repairs after consent');
+    assert.gt(restoredM(s), 0, 'the automatic sweep repairs immediately after consent');
     decisions[1].onAccept();
     assert.falsy(s._offerRoadRepair()); assert.eq(s.intros.length, 1, 'no duplicate introduction');
   });
 });
 
-test("streets: without the Engineer's Ring the sweep mends nothing, however long the dwell", () => {
+test("streets: without the Engineer's Ring the sweep mends nothing", () => {
   withStreet(clock => {
     const s = sweepScene();
     s.save.inv = [];
     for (const t of [0, PATH_STONE_DWELL_MS, 10 * PATH_STONE_DWELL_MS]) { clock.at(t); s._sweepStreets(); }
     assert.eq(restoredM(s), 0, 'no automatic repair');
-    assert.falsy(s._streetSight && s._streetSight.keys().length, 'no dwell accumulates');
     s.save.inv = [{ id: 'engineer_ring', count: 1 }];
     clock.at(20 * PATH_STONE_DWELL_MS); s._sweepStreets();
-    clock.at(21 * PATH_STONE_DWELL_MS); s._sweepStreets();
-    assert.gt(restoredM(s), 0, 'carried, the sweep repairs again');
+    assert.gt(restoredM(s), 0, 'carried, the sweep repairs immediately');
   });
 });
 
@@ -763,21 +759,10 @@ test('streets: legacy progress retains automatic repair without a new save flag'
   assert.falsy(Trail.repairEnabled({ trail: { greeted: false, metres: 0, prizes: 0 }, streetsEpoch: 0 }));
 });
 
-test('streets: a stretch seen for less than two seconds is not rebuilt', () => {
+test('streets: carrying the Engineer\'s Ring restores the stretch in reach immediately', () => {
   withStreet((clock) => {
     const s = sweepScene();
-    clock.at(0);                       s._sweepStreets();
-    clock.at(PATH_STONE_DWELL_MS - 1); s._sweepStreets();
-    assert.eq(restoredM(s), 0, 'still derelict a millisecond short');
-    assert.eq(s.toasts.length, 0, 'and nothing banked');
-  });
-});
-
-test('streets: two seconds in the bubble and the stretch in reach comes back', () => {
-  withStreet((clock, ) => {
-    const s = sweepScene();
-    clock.at(0);                   s._sweepStreets();
-    clock.at(PATH_STONE_DWELL_MS); s._sweepStreets();
+    clock.at(0); s._sweepStreets();
     const got = restoredM(s);
     assert.gt(got, 0, 'the reach really does cover some street');
     // EXACTLY the cells the lit reach area covers, no more: the reach is
@@ -925,47 +910,17 @@ test('streets: a peek drag does not widen the sweep', () => {
   assert.eq(peeked, plain, 'and a three-cell peek restores exactly the same metres');
   assert.truthy(/const p = playerReachCell\(this\);/.test(SCENE_SRC),
     'the sweep measures from the reach cell');
-  const scan = SCENE_SRC.slice(SCENE_SRC.indexOf('  _rescanStreets(p, reachM, now, sight) {'));
+  const scan = SCENE_SRC.slice(SCENE_SRC.indexOf('  _rescanStreets(p, reachM, now) {'));
   assert.falsy(/peekM|viewAnchor/.test(scan.slice(0, scan.indexOf('\n  }\n'))),
     'and the scan never reads the camera anchor');
-});
-
-test('streets: leaving the bubble restarts the clock from zero', () => {
-  withStreet((clock) => {
-    const s = sweepScene();
-    clock.at(0);    s._sweepStreets();
-    // Walk well clear along the way, then come back: the stretch by the start
-    // is new again.
-    clock.at(1500); s.playerM.x += 12 * CELL_M; s._sweepStreets();
-    clock.at(1600); s.playerM.x -= 12 * CELL_M; s._sweepStreets();
-    clock.at(PATH_STONE_DWELL_MS); s._sweepStreets();
-    assert.eq(restoredM(s), 0, 'the first look bought nothing');
-    clock.at(1600 + PATH_STONE_DWELL_MS); s._sweepStreets();
-    assert.gt(restoredM(s), 0, 'the dwell from the RETURN, not from the first glimpse');
-  });
 });
 
 test('streets: the auto-walk home earns none of it', () => {
   withStreet((clock) => {
     const s = sweepScene({ _driftingHome: true });
-    clock.at(0);                       s._sweepStreets();
-    clock.at(PATH_STONE_DWELL_MS * 3); s._sweepStreets();
+    clock.at(0); s._sweepStreets();
     assert.eq(restoredM(s), 0, 'a character walking itself home rebuilds nothing');
     assert.eq(s.toasts.length, 0, 'and banks nothing');
-  });
-});
-
-test('streets: a drift home mid-watch drops the clock it was holding', () => {
-  withStreet((clock) => {
-    const s = sweepScene();
-    clock.at(0);    s._sweepStreets();
-    // One frame of the walk home, then the player takes over again.
-    clock.at(1900); s._driftingHome = true;  s._sweepStreets();
-    clock.at(1901); s._driftingHome = false; s._sweepStreets();
-    clock.at(PATH_STONE_DWELL_MS); s._sweepStreets();
-    assert.eq(restoredM(s), 0, 'the interrupted watch bought nothing');
-    clock.at(1901 + PATH_STONE_DWELL_MS); s._sweepStreets();
-    assert.gt(restoredM(s), 0, 'the clock restarted when the player did');
   });
 });
 
@@ -973,11 +928,9 @@ test('streets: no light, no watch — a cave and a flat battery rebuild nothing'
   withStreet((clock) => {
     for (const over of [{ depth: 2 }, { save: { energy: 0, reachUpgrades: 0 } }]) {
       const s = sweepScene(over);
-      clock.at(0);                       s._sweepStreets();
-      clock.at(PATH_STONE_DWELL_MS * 2); s._sweepStreets();
+      clock.at(0); s._sweepStreets();
       assert.eq(restoredM(s), 0, 'nothing rebuilt');
-      assert.eq(s._streetSweepKey, null, 'and no watch list left behind');
-      assert.eq(s._streetLines, null);
+      assert.eq(s._streetSweepKey, null, 'and no memo key left behind');
     }
   });
 });
@@ -1021,22 +974,14 @@ test('streets: only the tile SQUARE is ever paid for', () => {
 
 test('streets: the prize fires at two hundred metres, wherever they were restored', () => {
   withStreet((clock) => {
-    // 180 m already banked: one sweep of the 35 m in reach carries it past the
-    // first goal, which is what the ceremony queue is for.
     const s = sweepScene({ save: { energy: 10, reachUpgrades: 0, trail: { metres: 180, prizes: 0 } } });
-    clock.at(0);                   s._sweepStreets();
-    clock.at(PATH_STONE_DWELL_MS); s._sweepStreets();
+    clock.at(0); s._sweepStreets();
     assert.eq(s.save.trail.prizes, 1, 'the first prize is won');
     assert.eq(s._ceremonies.filter((c) => c.kind === 'prize').length, 1, 'one ceremony queued');
-    // This save has never been greeted, so a greeting is owed and the ceremony
-    // waits behind it — through the greeting's own beat (TRAIL_INTRO_DELAY_MS)
-    // and out the far side on the dialog's dismiss.
     assert.eq(s.drained, 0, 'nothing drains while the greeting is still owed');
-    clock.at(PATH_STONE_DWELL_MS + TRAIL_INTRO_DELAY_MS); s._sweepStreets();
+    clock.at(TRAIL_INTRO_DELAY_MS); s._sweepStreets();
     assert.eq(s.drained, 1, 'the queue is drained once, behind the dialog');
     assert.eq(s.prizes[0], 1, 'and it is the FIRST prize\'s ordinal');
-    // The counter on a paying sweep reads the goal it completed, full, so the
-    // street and the ceremony beside it print the same rung.
     assert.eq(s.toasts[0].text, Trail.label(Trail.GOAL_STEP_M, Trail.GOAL_STEP_M),
       'the counter reads the completed goal');
     assert.inRange(s.save.trail.metres, 14.99, 15.01, 'with the remainder carried');
@@ -1129,13 +1074,7 @@ test('streets: a restore\'s blast and counter play a beat after it, the ladder m
   assert.eq(s.toasts.length, 1, 'it draws a beat later');
 });
 
-test('streets: the sweep is memoised on the quarter-cell player point, and the ripen runs every frame', () => {
-  // The SCAN is the expensive half — a grid traversal per line of every way in
-  // the 3×3 tiles — and standing still can't bring fresh street into the
-  // bubble. The RIPEN half is waiting on the clock, not the player, so it runs
-  // regardless. The key follows movement INSIDE a cell (reach is continuous)
-  // but not the body's per-frame easing toward a fix: that ran the scan sixty
-  // times a second while walking.
+test('streets: the sweep is memoised on the quarter-cell player point and restores immediately', () => {
   const src = SCENE_SRC.slice(SCENE_SRC.indexOf('  _sweepStreets() {'));
   const body = src.slice(0, src.indexOf('\n  }\n'));
   assert.truthy(/const sweepKey = `\$\{this\._streetSweepPoint\(\)\},\$\{reachM\}`;/.test(body),
@@ -1147,13 +1086,10 @@ test('streets: the sweep is memoised on the quarter-cell player point, and the r
   const at = (x, y) => point.call({ cellM: 4, player: { x, y } });
   assert.eq(at(10, 10), at(10.3, 10.4), 'a third of a metre of easing is the same look');
   assert.truthy(at(10, 10) !== at(11, 10), 'a metre on (a quarter of a 4 m cell) is a new one');
-  const lamp = SCENE_SRC.slice(SCENE_SRC.indexOf('  _visitStreetLamps(now) {'));
-  assert.truthy(/const key = `\$\{this\._streetSweepPoint\(\)\}\|\$\{reachM\}\|\$\{Streets\.epoch\(this\.save\)\}\|\$\{ring\}`;/.test(lamp),
-    'the lamp visit looks on the same step');
-  assert.truthy(/if \(this\._streetSweepKey !== sweepKey\) \{[\s\S]*?this\._rescanStreets\(/.test(body),
-    'and only a change rescans');
-  assert.truthy(/this\._ripenStreets\(now, sight\);/.test(body),
-    'while the ripen runs every frame');
+  assert.truthy(/if \(this\._streetSweepKey === sweepKey\) return;[\s\S]*?this\._rescanStreets\(/.test(body),
+    'only a change rescans');
+  assert.truthy(/if \(runs\.length\) this\._restoreStreetRuns\(runs, now, false\);/.test(body),
+    'and restores immediately with no dwell');
   assert.truthy(/drawRoadGeometry\(\) \{[\s\S]{0,600}?if \(typeof RoadOverlay === 'undefined'\) return;\n\s+RoadOverlay\.draw\(this\);/.test(SCENE_SRC),
     'RoadOverlay.draw runs in drawRoadGeometry');
 });
@@ -1172,26 +1108,19 @@ test('streets: the one-time dialog opens once enough road is repaired', () => {
   withStreet((clock) => {
     const s = sweepScene();
     clock.at(0); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS); sweep(s);
-    // The first stretch: one reach of street, 35 m, and short of the mark.
     assert.gt(s.save.trail.metres, 0, 'the first metres banked');
     assert.lt(Trail.restoredMetres(s.save.trail), TRAIL_INTRO_MIN_M, 'and they are not yet enough');
     assert.eq(s.intros.length, 0, 'nothing opens over the first repair');
-    clock.at(PATH_STONE_DWELL_MS + TRAIL_INTRO_DELAY_MS); sweep(s);
+    clock.at(TRAIL_INTRO_DELAY_MS); sweep(s);
     assert.eq(s.intros.length, 0, 'nor a beat after it — this save is not owed a greeting yet');
     assert.falsy(s._trailIntroAt, 'nothing was armed');
     assert.falsy(s.save.trail.greeted, 'and the greeting is not spent');
-    // Five cells on: a fresh reach of street past the first, and the save
-    // crosses the mark on this sweep.
     s.playerM = { x: MID_M + CELL_M * 5, y: MID_M };
     clock.at(PATH_STONE_DWELL_MS * 3); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS * 4); sweep(s);
     assert.gte(Trail.restoredMetres(s.save.trail), TRAIL_INTRO_MIN_M, 'the second stretch carries it over');
-    // Not yet: the repair it is about — the flash, the chips, the counter on
-    // the street — gets its own beat first.
     assert.eq(s.intros.length, 0, 'nothing opens over the repair itself');
     assert.falsy(s.save.trail.greeted, 'and the greeting is not spent early');
-    clock.at(PATH_STONE_DWELL_MS * 4 + TRAIL_INTRO_DELAY_MS); sweep(s);
+    clock.at(PATH_STONE_DWELL_MS * 3 + TRAIL_INTRO_DELAY_MS); sweep(s);
     assert.eq(s.intros.length, 1, 'the dialog opened a beat after the metres that crossed the mark');
     assert.eq(s.intros[0].title, TRAIL_INTRO_TITLE, 'with the greeting title');
     assert.truthy(s.save.trail.greeted, 'and the save remembers it');
@@ -1199,11 +1128,9 @@ test('streets: the one-time dialog opens once enough road is repaired', () => {
     assert.eq(s.intros[0].title, 'You Start Fixing The Roads', 'the first beat introduces road repair');
     assert.eq(s.intros[0].body, 'They are the arteries of civilization.', 'the repair stands on its own before neighbours arrive');
     assert.eq(s.intros[0].art, 'road_repair', 'the painting shows the player repairing the road');
-    // …and never again.
     s.playerM = { x: MID_M + CELL_M * 10, y: MID_M };
     clock.at(PATH_STONE_DWELL_MS * 6); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS * 7); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS * 7 + TRAIL_INTRO_DELAY_MS); sweep(s);
+    clock.at(PATH_STONE_DWELL_MS * 6 + TRAIL_INTRO_DELAY_MS); sweep(s);
     assert.eq(s.intros.length, 1, 'and never opens a second time');
   });
 });
@@ -1263,25 +1190,18 @@ test('streets: the beat lets the repair be seen — nothing opens until it has p
   withStreet((clock) => {
     const s = sweepScene({ save: nearMark() });
     clock.at(0); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS); sweep(s);
     assert.gte(Trail.restoredMetres(s.save.trail), TRAIL_INTRO_MIN_M, 'the metres banked, and over the mark');
     assert.eq(s.toasts.length, 1, 'and the counter popped on the street');
-    // One millisecond short: still nothing over the moment it explains.
-    clock.at(PATH_STONE_DWELL_MS + TRAIL_INTRO_DELAY_MS - 1); sweep(s);
+    clock.at(TRAIL_INTRO_DELAY_MS - 1); sweep(s);
     assert.eq(s.intros.length, 0, 'a millisecond short of the beat, nothing');
-    clock.at(PATH_STONE_DWELL_MS + TRAIL_INTRO_DELAY_MS); sweep(s);
+    clock.at(TRAIL_INTRO_DELAY_MS); sweep(s);
     assert.eq(s.intros.length, 1, 'and on the beat, the dialog');
-    // Two seconds: long enough to outlast the repair's own moment (the blast
-    // runs on STREET_SHINE_MS), short enough to still read as part of it.
     assert.gte(TRAIL_INTRO_DELAY_MS, 1000, 'a beat, not a blink');
     assert.lte(TRAIL_INTRO_DELAY_MS, 4000, 'and not a wait the player forgets it is in');
   });
 });
 
 test('streets: the greeting waits for a clear screen, and asks again', () => {
-  // The first sweep can land seconds into a brand new session — exactly when
-  // the how-to card is up. A dialog opened behind that one is a dialog nobody
-  // reads, and the save's one greeting would be spent on it.
   withStreet((clock) => {
     const s = sweepScene({ save: nearMark() });
     const body = { classList: { has: true, contains(c) { return c === 'modal-open' && this.has; } } };
@@ -1289,15 +1209,10 @@ test('streets: the greeting waits for a clear screen, and asks again', () => {
     document.body = body;
     try {
       clock.at(0); sweep(s);
-      clock.at(PATH_STONE_DWELL_MS); sweep(s);
-      // The card is asked about at the moment the dialog would OPEN — a beat
-      // after the metres banked — not when the greeting was armed.
-      clock.at(PATH_STONE_DWELL_MS + TRAIL_INTRO_DELAY_MS); sweep(s);
+      clock.at(TRAIL_INTRO_DELAY_MS); sweep(s);
       assert.eq(s.intros.length, 0, 'nothing opens behind the card');
       assert.falsy(s.save.trail.greeted, 'and the greeting is not spent');
       assert.gte(Trail.restoredMetres(s.save.trail), TRAIL_INTRO_MIN_M, 'though the metres still bank');
-      // Queued, not dropped (the ceremony queue): the modal-gate tick opens
-      // it the moment the screen clears, no fresh metres needed.
       body.classList.has = false;
       s._drainCeremonies();
       assert.eq(s.intros.length, 1, 'and it opens once the screen is clear');
@@ -1311,8 +1226,7 @@ test('streets: a save already up the ladder is never introduced to it', () => {
     const s = sweepScene({ save: { energy: 10, reachUpgrades: 0,
                                    trail: { metres: 40, prizes: 2, greeted: true } } });
     clock.at(0); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS + TRAIL_INTRO_DELAY_MS); sweep(s);
+    clock.at(TRAIL_INTRO_DELAY_MS); sweep(s);
     assert.gt(s.save.trail.metres, 40, 'it still banks');
     assert.eq(s.intros.length, 0, 'but says nothing, then or a beat later');
   });
@@ -1320,18 +1234,15 @@ test('streets: a save already up the ladder is never introduced to it', () => {
 
 test('streets: a prize on the greeting sweep waits for the dialog to close', () => {
   withStreet((clock) => {
-    // A save one metre short of a rung, greeted for the first time on the very
-    // sweep that pays it. The ceremony must not open on top of the dialog.
     const s = sweepScene({ save: { energy: 10, reachUpgrades: 0,
                                    trail: { metres: Trail.GOAL_STEP_M - 1, prizes: 0 } } });
     const order = [];
     s.showMessageModal = (o) => { order.push('intro'); s.intros.push(o); o.onDismiss?.(); };
     s._fireTrailPrize = (n, done) => { order.push('prize'); s.drained += 1; done(); };
     clock.at(0); sweep(s);
-    clock.at(PATH_STONE_DWELL_MS); sweep(s);
     assert.eq(s.save.trail.prizes, 1, 'the sweep really did pay a rung');
     assert.eq(order.length, 0, 'and nothing opened on the repair\'s own beat');
-    clock.at(PATH_STONE_DWELL_MS + TRAIL_INTRO_DELAY_MS); sweep(s);
+    clock.at(TRAIL_INTRO_DELAY_MS); sweep(s);
     assert.eq(s.intros.length, 1, 'the dialog opened a beat later');
     assert.eq(order.join(','), 'intro,prize', 'and the ceremony followed it, never beside it');
   });

@@ -7,7 +7,7 @@
   }
   const offer = { key: 'contract', reward: 50, name: 'Private Contract', blurb: 'Private Contract: earn $50 for building anything here.' };
 
-  test('wreck offers: house type and rank screens show the site offer alongside the hammer', () => {
+  test('wreck offers: flattened single-screen build picker shows the site offer alongside the hammer toggle', () => {
     const siteHouses = Object.assign({}, Houses, { wreckOffer: () => offer });
     const present = method('presentWreckRestoreModal', { Houses: siteHouses });
     let modal;
@@ -17,12 +17,13 @@
       save, showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '',
     };
     present.call(scene, 0, 0, { kind: 'house', tier: 9, id: 'site' });
-    assert.truthy(modal.blurb.includes('This wreck shines') && modal.blurb.includes(offer.blurb), 'the type screen says the wreck shines and names the offer');
-    const ranked = modal.choices.find(c => c.onSelect);
-    assert.truthy(ranked, 'advanced player has a ranked construction choice');
-    ranked.onSelect();
-    assert.truthy(modal.blurb.includes(offer.blurb));
-    assert.truthy(modal.blurb.includes('Magic Hammer'), 'existing hammer action remains explained');
+    assert.truthy(modal.blurb.includes('This wreck shines') && modal.blurb.includes(offer.blurb), 'the screen says the wreck shines and names the offer');
+    assert.truthy(modal.blurb.includes('Magic Hammer'), 'hammer action is explained on the same screen');
+    assert.truthy(modal.choices.some(c => c.key === 'blacksmith:2'), 'ranked choices appear directly on the single screen');
+    assert.truthy(modal.secondary && modal.secondary.label.includes('Hammer: Off'), 'Magic Hammer toggle starts off');
+    modal.secondary.onClick();
+    assert.truthy(modal.blurb.includes(offer.blurb), 'site offer stays visible after toggling hammer');
+    assert.truthy(modal.secondary.label.includes('Hammer: On'), 'Magic Hammer toggle switches on in place');
   });
 
   test('wreck offers: borrowed house materials cannot start a rewarded build', () => {
@@ -41,30 +42,32 @@
     assert.falsy(worked); assert.falsy(scene.save.restoredHouses['loan-site']);
   });
 
-  test('wreck offers: completing a house contract pays once and visibly confirms its reward', () => {
+  test('wreck offers: restoring a shiny site stamps shinyHouses once and clears the site offer', () => {
     let modal;
-    const flashes = [], save = { inv: [{ id: 'rubble', count: 9 }], restoredHouses: {} };
+    const save = { inv: [{ id: 'rubble', count: 9 }], restoredHouses: {} };
     let house;
     for (let i = 0; i < 1000; i++) {
-      const candidate = { kind: 'house', tier: 9, id: 'ui-contract-' + i };
-      if (Houses.wreckOffer(save, candidate)?.key === 'contract') { house = candidate; break; }
+      const candidate = { kind: 'house', tier: 9, id: 'ui-shiny-' + i };
+      if (Houses.wreckOffer(save, candidate)?.key === 'shiny') { house = candidate; break; }
     }
-    assert.truthy(house, 'fixture finds a contract site');
+    assert.truthy(house, 'fixture finds a shiny site');
     const scene = {
       save, showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '', flash() {},
       _afterWreckGather: fn => fn(), _clampSelSlot() {}, buildInventoryDOM() {}, questEvent() {},
       _houseBlastGeometry: () => ({ x: 0, y: 0 }), _blastAt() {},
-      flashLoot(text) { flashes.push(text); },
+      flashLoot() {},
     };
     method('presentWreckRestoreModal').call(scene, 0, 0, house);
+    assert.includes(modal.blurb, Houses.WRECK_OFFER.blurb, 'modal names the Shiny Site offer');
     modal.onAccept('plain');
-    assert.eq(save.money, 50);
     assert.eq(save.restoredHouses[house.id], 'plain');
+    assert.truthy(Houses.isShinyHouse(save, house), 'restored building is stamped shiny');
+    assert.eq(Houses.wreckOffer(save, house), null, 'offer is spent once restored');
     assert.falsy(save.starterShopId);
     assert.falsy(save.firstHomeId);
-    assert.truthy(flashes.includes('+50 contract'));
+    const rubbleAfter = Inventory.count(save, 'rubble');
     modal.onAccept('plain');
-    assert.eq(save.money, 50, 'a stale action cannot repeat the contract');
+    assert.eq(Inventory.count(save, 'rubble'), rubbleAfter, 'a stale action cannot restore twice');
   });
 
   test('first house: visiting shows its art and request; moving in is an explicit, single action', () => {
@@ -88,28 +91,26 @@
     assert.eq(save.starterShopId, house.id); assert.eq(saves, 1);
   });
 
-  test('blessed rerolls: quoted discount is charged only when a new offer exists', () => {
-    const make = method('_makeRerollSecondary', {
-      Houses: Object.assign({}, Houses, { rerollPriceMul: (save, h) => h.id === 'blessed' ? .67 : 1 }),
-    });
+  test('rerolls: flat reroll cost is charged only when a new offer exists', () => {
+    const make = method('_makeRerollSecondary');
     let presentCount = 0;
     const cur = { rerolls: 0 };
     const scene = {
       save: { money: 100 }, shopBucketState: () => cur, moneyHTML: n => String(n), flash() {},
     };
-    const args = [0, 0, 'Empty', () => presentCount++, { cost: () => 10, current: { id: 'old' }, peek: () => ({ id: 'new' }) }];
-    const blessed = make.call(scene, { id: 'blessed' }, ...args);
-    assert.truthy(blessed.label.includes('>7</span>'));
-    blessed.onClick();
-    assert.eq(scene.save.money, 93); assert.eq(presentCount, 1);
-    const ordinary = make.call(scene, { id: 'ordinary' }, ...args);
-    ordinary.onClick();
-    assert.eq(scene.save.money, 83, 'ordinary rerolls keep full price');
-    const empty = make.call(scene, { id: 'blessed' }, 0, 0, 'Empty', () => presentCount++, { cost: () => 10, peek: () => null });
+    const args = [0, 0, 'Empty', () => presentCount++, { current: { id: 'old' }, peek: () => ({ id: 'new' }) }];
+    const btn = make.call(scene, { id: 'shop-1' }, ...args);
+    assert.truthy(btn.label.includes(`>${ShopsMath.REROLL_COST}</span>`));
+    btn.onClick();
+    assert.eq(scene.save.money, 100 - ShopsMath.REROLL_COST); assert.eq(presentCount, 1);
+    const custom = make.call(scene, { id: 'shop-2' }, 0, 0, 'Empty', () => presentCount++, { cost: () => 10, current: { id: 'old' }, peek: () => ({ id: 'new' }) });
+    custom.onClick();
+    assert.eq(scene.save.money, 100 - ShopsMath.REROLL_COST - 10, 'explicit cost hook is honoured');
+    const empty = make.call(scene, { id: 'shop-1' }, 0, 0, 'Empty', () => presentCount++, { peek: () => null });
     empty.onClick();
-    assert.eq(scene.save.money, 83, 'failed reroll is free');
-    scene.save.money = 6;
-    const poor = make.call(scene, { id: 'blessed' }, ...args);
-    assert.truthy(poor.disabled); poor.onClick(); assert.eq(scene.save.money, 6);
+    assert.eq(scene.save.money, 100 - ShopsMath.REROLL_COST - 10, 'failed reroll is free');
+    scene.save.money = ShopsMath.REROLL_COST - 1;
+    const poor = make.call(scene, { id: 'shop-1' }, ...args);
+    assert.truthy(poor.disabled); poor.onClick(); assert.eq(scene.save.money, ShopsMath.REROLL_COST - 1);
   });
 })();

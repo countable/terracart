@@ -82,19 +82,14 @@ test('themed shops: the pick is off the caller\'s seeded rng', () => {
   assert.eq(Shops.pickThemed('supply', 1, seq(0.9999)), stock[stock.length - 1]);
 });
 
-test('themed shops: the re-roll is $2, then ×1.5 rounded down — cheaper than the smith', () => {
-  const got = [0, 1, 2, 3, 4, 5, 6].map((n) => ShopsMath.themedRerollCost(n));
-  assert.eq(got.join(), '2,3,4,6,9,13,19');
-  for (let n = 0; n < 8; n++) {
-    assert.truthy(ShopsMath.themedRerollCost(n) < ShopsMath.smithyRerollCost(n), 'under the smith at every step');
+test('themed shops and smithy: flat $5 re-roll across every shop and forge', () => {
+  for (const n of [0, 1, 2, 3, 4, 5, 6]) {
+    assert.eq(ShopsMath.themedRerollCost(n), 5);
+    assert.eq(ShopsMath.smithyRerollCost(n), 5);
+    assert.eq(ShopsMath.traderRerollCost(n), 5);
   }
-});
-
-test('smithy: the re-roll is $5, then ×1.5 rounded down, and the forge offer uses it', () => {
-  const got = [0, 1, 2, 3, 4, 5, 6].map((n) => ShopsMath.smithyRerollCost(n));
-  assert.eq(got.join(), '5,7,10,15,22,33,49');
   assert.truthy(/next => this\.presentBlacksmithOffer\(sx, sy, next, recordDeal, house\),\s*\{ cost: ShopsMath\.smithyRerollCost, current: offer \}\);/.test(SCENE_SRC),
-    'presentBlacksmithOffer passes the smithy curve');
+    'presentBlacksmithOffer passes the smithy reroll cost');
 });
 
 test('themed shops: prices sit above list', () => {
@@ -129,8 +124,8 @@ test('themed shops: the wiring — the tap, the stock, the price and the re-roll
   assert.truthy(/return Shops\.lineFor\(this\.save, house\);/.test(app), 'one resolver (lineFor — the bookshop override, then the cycle)');
   assert.truthy(/const rng = this\.shopRng\(house, `shelf-\$\{slot\}`\);/.test(app),
     'the shelf holds for the hour on its own lane');
-  assert.truthy(/this\.buildShopOffer\(id, units \* ShopsMath\.listPrice\(this\.save, id, itemValue\(id\)\), \{ house, price: id === 'book' \? undefined : entry\?\.price \}\)/.test(app),
-    'priced by the shared markup off the list price (only the Book climbs)');
+  assert.truthy(/this\.buildShopOffer\(id, units \* ShopsMath\.listPrice\(this\.save, id, itemValue\(id\)\), \{ house, price: entry\?\.price \}\)/.test(app),
+    'priced by the shared markup off the flat list price');
   assert.truthy(/cost: ShopsMath\.themedRerollCost, current: shelf,/.test(app),
     'the cheap re-roll refreshes the shelf');
   assert.truthy(/this\.buildRelicOffer\(rng, \{ maxTier: tier \}\)/.test(app), 'the relic line is capped at its tier');
