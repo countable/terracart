@@ -17,7 +17,7 @@ const Furniture = (() => {
   function isNpcHouse(scene, house) {
     return (scene.depth || 0) === 0 && house?.kind === 'house'
       && house.id !== scene.save.starterShopId
-      && Object.values(scene.save.npcHomes || {}).some(r => r.houseId === house.id);
+      && Houses.hasResident(scene.save, house);
   }
   // Validate both sides before moving either item. A full house returns its
   // least luxurious furnishing; an equal or weaker replacement stays in hand.

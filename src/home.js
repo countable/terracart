@@ -80,8 +80,8 @@ const HomeArea = {
   storeys(save) { return save?.homeStoreys === 2 ? 2 : 1; },
 
   // ── Home's footing ────────────────────────────────────────────────────
-  // Offsets for relocating Home and seating its firepit. The first repair
-  // takes the position of the selected wreck.
+  // Offsets for relocating Home and seating its firepit. Moving in uses
+  // the position of the selected house.
   WAGON_OFFSET: { dx: 0, dy: -1 },
   FIREPIT_OFFSET: { dx: 0, dy: 2 },
   // Rotate the layout into its saved placement heading, then snap to
@@ -289,7 +289,7 @@ const HomeArea = {
   },
 
   // The map opens close on the player, holds until the dialogs clear,
-  // then widens. After the first repair, Home's sign types in on first sight.
+  // then widens. After moving in, Home's sign types in on first sight.
   INTRO: { viewCells: 4.5, holdMs: 2000, outMs: 4000, labelCharMs: 85 },
 
   // Doubled in Oct 2026 (was 10 trails within 24 cells): the cap and the

@@ -1900,7 +1900,8 @@
       }
       if(lowpoly&&role==='fort'&&typeof AuthoredBuildings!=='undefined'){
         const recipe=BuildingLowPoly.recipeFor('fort');
-        recipe.authored=authoredRecipe(scene,d.object,'fort');
+        const service = Delivery.fortId(scene.save) === d.object.id ? 'delivery' : 'fort';
+        recipe.authored=authoredRecipe(scene,d.object,service);
         const model=BuildingLowPoly.add(scene,d.pts,recipe,null,d.object.id);
         if(model?.faces?.length)scene._proceduralBuildings.set(d.object.id,{height:model.height*BuildingLowPoly.LOOK.heightScale,mountedSign:!!model.mountedSign});
       }

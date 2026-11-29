@@ -342,7 +342,7 @@ let source=uv.map(([u,v])=>[u,v+(['market','trader'].includes(key)?800:16)]);
   if(tier===1&&shopPalette)return {key:'pp_plaster',palette:shopPalette,emblem:role};
   if(role==='trader')return {key:'trader',palette:'green'};
   if(role==='wizard')return {key:wizardSecond?'steam_wizard':'wizard',palette:'purple'};
-  if(role==='fort')return {key:'city_storefront',palette:'copper',sourceShell:true,emblem:'fort'};
+  if(role==='fort'||role==='delivery')return {key:'city_storefront',palette:'copper',sourceShell:true,emblem:role};
   if(SHOP_ROOFS[role])return {key:['supply','relic','book'].includes(role)?'city_storefront':'market',palette:SHOP_ROOFS[role]};
   return null;
  }
@@ -361,7 +361,7 @@ let source=uv.map(([u,v])=>[u,v+(['market','trader'].includes(key)?800:16)]);
   if(cache.variants.size&&(!review||cache.review))return cache;
   const {variants,emblems}=cache;
   for(const key of RESIDENCES){const palette=residencePalette(key);variants.set(key+':'+palette,{key,palette});}
-  for(const role of ['home','workshop','blacksmith','trader','wizard','fort',...Object.keys(SHOP_ROOFS)])for(const tier of [1,2,4])for(const second of [false,true]){
+  for(const role of ['home','workshop','blacksmith','trader','wizard','fort','delivery',...Object.keys(SHOP_ROOFS)])for(const tier of [1,2,4])for(const second of [false,true]){
    const r=recipeFor(role,'',tier,second);variants.set(r.key+':'+r.palette,r);
    // Trades may share a roof color without sharing a symbol (generic/supply).
    if(r.emblem)emblems.set(r.emblem,r);

@@ -1702,7 +1702,8 @@ house with no safe seat is not taken. Movement keeps the four-cell leash and
 asks the live NPC spawn gate on each step. The resident's portrait marks the
 house (`Render.residentPlaque`) and heads its furniture dialog.
 The player Home and specialty buildings never accept NPC assignments.
-The first plain house restored for a neighbour asks for one potato. Rebuilding the player’s own Home leaves that first delivery available.
+The first plain house requests a potato. The Delivery Fort accepts each order
+on behalf of its household. Completing an order opens that house to NPCs.
 Trying to move Home onto an occupied NPC house is rejected with a message asking the
 player to move elsewhere; the resident and furnishings remain untouched.
 
@@ -1781,16 +1782,17 @@ Multi-cell footprints and per-tier sheet frames remain later phases.
 
 ### First Home
 
-A new save starts without a Home. The first successful house repair records
-the wreck's id in `save.firstHomeId` and `save.starterShopId`. Its saved
+A new save starts without a Home. The first repair adds a plain house to the
+restoration ledger. Choosing **Move in** at a repaired, unoccupied house
+records its id in `save.firstHomeId` and `save.starterShopId`. Its saved
 position and footprint survive tile rebuilds and reloads. Moving Home later
 saves the new building's id and position. The elevator follows Home and
 can return there from underground even when its surface tile is unloaded.
 The original repair remains in the
 restoration ledger. Existing saves retain their Homes. A ruined castle offers
-its restoration after the player has built their Home.
+its restoration after the player has moved into their Home.
 
-Home's firepit waits for the repair and the existing compass grace period.
+Home's firepit waits for move-in and the existing compass grace period.
 It uses open ground near the rebuilt house, separated from buildings by a full
 ground cell. The saved layout stays fixed through heading changes and reloads.
 

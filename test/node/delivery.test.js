@@ -52,6 +52,12 @@ test('houseOrder: repairing and later moving the player Home preserves the first
   assert.eq(Delivery.wantedProduce(save, { id: 'neighbour' }).join(','), 'potato');
 });
 
+test('houseOrder: a delivery completed before move-in still counts in the opening ladder', () => {
+  const save = { restoredHouses: { own: 'plain', next: 'plain' }, discovered: { 'house:own': true },
+    starterShopId: 'own', firstHomeId: 'own' };
+  assert.eq(Delivery.wantedProduce(save, { id: 'next' }).join(','), 'onion');
+});
+
 test('houseOrder / isEarly: 0-based index among restored plain houses', () => {
   // Mixed roles; only 'plain' entries count, in insertion order.
   const save = { restoredHouses: { a: 'plain', shop: 'blacksmith', b: 'plain', c: 'plain', d: 'plain' } };

@@ -1195,9 +1195,10 @@ class SceneVenues {
     return null;
   }
 
-  // Claim the exact wreck that was repaired. Mapped houses already own
-  // their cells. A provisioned wreck needs a footprint at its saved seat.
-  _finishHomeRepair(house) {
+  // Mapped houses already own their cells. A provisioned house needs a
+  // footprint at its saved seat when the player moves in.
+  _moveIntoHouse(house) {
+    if (!Houses.moveIn(this.save, house)) return false;
     const { id, x, y, tier, address } = house;
     const { tx, ty } = worldMetersToTile(this, x, y);
     const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
@@ -1213,12 +1214,13 @@ class SceneVenues {
     this.ensureStarterTrailerObject();
     this.ensureHomeElevatorObject();
     Furniture.recompute(this);
+    return true;
   }
 
   // Move an established Home to a nearby building or a clear 2×2 site.
   _placeHome(x, y, heading = 0) {
     const existing = this._nearbyHomeBuilding(x, y);
-    if (existing && Object.values(this.save.npcHomes || {}).some(home => home.houseId === existing.id)) return false;
+    if (Houses.hasResident(this.save, existing)) return false;
     const wagon = existing ? null : this._newHomeSite(x, y, heading);
     if (!existing && !wagon) return false;
     this.save.homeFirepit = null;
@@ -1743,7 +1745,7 @@ class SceneVenues {
   // dialog never needs a can't-afford state; it just shows the price.
   confirmMoveHomeTrailer() {
     if (!this.save.starterShopId) {
-      this.showMessageModal({ title: 'Move Home', body: 'Repair a wreck to build your Home first.' });
+      this.showMessageModal({ title: 'Move Home', body: 'Tap a repaired house and choose Move in to settle there first.' });
       return;
     }
     // The trailer lives on the surface (ensureStarterTrailerObject is
@@ -1790,7 +1792,7 @@ class SceneVenues {
     const house = this._nearbyHomeBuilding(x, y);
     // Keep the nearest occupied house as a refusal, rather than silently
     // selecting another building or constructing Home beside the neighbour.
-    if (house && Object.values(this.save.npcHomes || {}).some(home => home.houseId === house.id)) {
+    if (Houses.hasResident(this.save, house)) {
       return { blocked: true, npcHouse: house.id };
     }
     if (house) return { house: house.id };

@@ -1818,7 +1818,7 @@
       model={...model,faces:model.faces.map(f=>({...f,points:f.points.map(p=>({...p,y:depthAt(p.y)}))}))};
     }
     if(emblem?.sign&&model.authoredKey==='city_storefront'){
-      // Fit the solid dice board with the hall, above the entrance and centered
+      // Fit the fort's service sign with the hall, above the entrance and centered
       // on its native front facade. Source coordinates retain the city's scale.
       const spec=AuthoredBuildings.SPECS[model.authoredKey],C=Math.cos(Math.PI/6),unit=16/spec.door[3];
       const x=(spec.right-spec.left)/2*unit,y=depthAt((spec.depth*2+.4)*unit),z=((spec.base-spec.eave)/C-34)*unit;

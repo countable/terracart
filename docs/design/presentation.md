@@ -29,7 +29,8 @@ pixels and decorative details do not define additional tap cells.
   collapse cancels) and clears the frame the player stands up. Test:
   `work_action_label`.
 
-- The first wreck offers a single action to rebuild the player’s Home. Later
+- The first wreck offers a single action to repair a house. Tapping the
+  repaired house opens its painting and an invitation to move in. Later
   wreck restorations list building types first. Tapping a type with multiple
   available ranks opens the rank picker immediately; its type card omits cost.
   Each rank shows its own price, and Back returns to the type picker. A type
@@ -57,6 +58,8 @@ pixels and decorative details do not define additional tap cells.
   castle row's `mercenary` copy, with no ledger beyond the live contract. Citadels retain their enemy building and
   guard battle; active Hives retain their enemy building until defeated. Forts
   use the house wreck display and keep their wood unlock, capped at 12 wood.
+  The first unlocked fort takes deliveries for households. Its hall carries
+  a parcel sign. Subsequent forts carry dice and offer slots.
 
 - Fifteen percent of ordinary house wrecks carry a deterministic shine offer,
   keyed by the house identity. Fort and castle wrecks never receive these offers. The three
@@ -650,7 +653,7 @@ pixels and decorative details do not define additional tap cells.
   looked at, never asked about twice.
 - The opening map shot centres on the player. Once the opening overlays
   clear, it holds for a beat and widens to the normal map view. A finger
-  on the map ends the shot early. After the first repair, the Home sign
+  on the map ends the shot early. After the player moves in, the Home sign
   types in on first sight each session.
 - Map messages fit `MAP_MSG_MAX` (30 characters) per rendered line, including
   interpolations. Cut copy or use a modal; do not interpolate unbounded POI names.
@@ -661,9 +664,10 @@ pixels and decorative details do not define additional tap cells.
   through; every chip is a button. An action chip (the portal's Return) acts;
   any other opens a Dragon Spirit speech bubble at the chip naming the effect,
   its time left and what it does (`Conditions.describe`, `Buffs.describe`, a
-  boss chip's `effect`), with numbers read from the owning rows. The row floats above HUD controls
-  and below dialogs, with no objective-dependent repositioning. Chips show pixel icons and
-  countdowns; names and drains stay in accessible labels and hover text. One chip per
+  boss chip's `effect`), with numbers read from the owning rows. The timers stay
+  visible behind speech bubbles, which receive taps until dismissed. The row floats above HUD controls
+  and below dialogs, with no objective-dependent repositioning. Each buff and condition has
+  its own pixel icon beside its countdown. Names and drains stay in accessible labels and hover text. One chip per
   row of `Conditions.DEFINITIONS` (poison, burning, a trap's pin) and of `Buffs.KINDS`
   (`src/buffs.js`: a potion, powder, torch, coffee, the bike, the compass, a
   shrine boon — its expiry field, word and ink). A new timed effect is a

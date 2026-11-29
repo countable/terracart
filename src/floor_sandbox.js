@@ -138,7 +138,7 @@
   root.FloorSandbox = { active, isScenario, write, writeScenario, read, configure, install };
   // This script loads after save.js and before the game's scene is created.
   // Keep the real save out of this session, including pagehide flushes.
-  if (active()) {
+  if (active() || root.Sandbox?.destination?.freshSave) {
     root.disableSave();
     root.loadSave = () => ({});
   }

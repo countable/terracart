@@ -122,18 +122,32 @@
     return Math.min(PRODUCE_TIER_MAX, PRODUCE_TIER_MIN + Math.floor(dc / TIER_UNLOCK_EVERY));
   }
 
+  // Older saves kept the unlock order but no separate address for the desk.
+  function fortId(save) {
+    const unlocked = save?.unlockedForts;
+    if (!unlocked) return null;
+    const id = save.deliveryFort?.id;
+    return (id && unlocked[id] ? id : Object.keys(unlocked).find(key => unlocked[key])) || null;
+  }
+
+  function houseLabel(save, house) {
+    const index = Object.keys(save.restoredHouses || {}).indexOf(house.id);
+    return index < 0 ? 'House' : `House ${index + 1}`;
+  }
+
   // 0-based position of this house among restored 'plain' (delivery) houses in
   // restore order; -1 if it isn't a restored delivery house. restoredHouses keys
   // preserve insertion order.
   function houseOrder(save, house) {
     if (!house?.id) return -1;
     const rh = save.restoredHouses || {};
-    // The opening repair belongs to the player. Moving Home later must keep
-    // each neighbour's place in the delivery order.
-    if (house.id === save.firstHomeId || rh[house.id] !== 'plain') return -1;
+    // A house claimed before its first delivery leaves the opening potato
+    // for a neighbour. A household already served keeps its place in the ladder.
+    const unservedHome = save.firstHomeId && !isSatisfied(save, { id: save.firstHomeId }) ? save.firstHomeId : null;
+    if (house.id === unservedHome || rh[house.id] !== 'plain') return -1;
     let n = 0;
     for (const id of Object.keys(rh)) {
-      if (id === save.firstHomeId || rh[id] !== 'plain') continue;
+      if (id === unservedHome || rh[id] !== 'plain') continue;
       if (id === house.id) return n;
       n++;
     }
@@ -280,7 +294,7 @@
   root.Delivery = {
     PRODUCE_TIER_MIN, PRODUCE_TIER_MAX, TIER_UNLOCK_EVERY, BUNDLE_THEMES,
     SCRIPTED_WISHLISTS, SCRIPTED_SINGLES, EARLY_HOUSES,
-    wantedRng, produceTier, tierCap, houseOrder, isEarly, isSatisfied,
+    wantedRng, produceTier, tierCap, fortId, houseLabel, houseOrder, isEarly, isSatisfied,
     bundleTheme, pinnedProduce, wantedProduce, missingLine,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

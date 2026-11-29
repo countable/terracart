@@ -1506,7 +1506,7 @@ const STATUS_ROW_CSS = `
 #status-row .status-time { color: #fff4dc; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #status-row button.status-chip { cursor: pointer; pointer-events: auto; }
 #status-row :focus-visible { outline: 2px solid #ffe066; outline-offset: -2px; }
-body.modal-open #status-row { visibility: hidden; }
+body.modal-open:not(.speech-open) #status-row { visibility: hidden; }
 body.modal-open #status-row button.status-chip { pointer-events: none; }
 body.booting #status-row { visibility: hidden; }
 `;
@@ -10299,10 +10299,6 @@ class MapScene extends Phaser.Scene {
         this._afterWreckGather(() => restore(key, hammer, true), house);
         return;
       }
-      if (picked.playerHome && this.save.starterShopId) {
-        this.flash('No longer on offer.', sx, sy);
-        return;
-      }
       if (hammer && (Inventory.count(this.save, Houses.HAMMER_ID) < 1 || !Houses.hammerTakes(picked))) hammer = false;
       // Freeze the pick onto the house (the role string, never a bare
       // `true`) and stamp what it owns — the first smithy, the Book Shop,
@@ -10314,7 +10310,6 @@ class MapScene extends Phaser.Scene {
       if (hammer) Inventory.remove(this.save, Houses.HAMMER_ID, 1);
       this._clampSelSlot();
       const order = Houses.restoredCount(this.save) - 1;   // this restore's 0-based index
-      if (row.playerHome) this._finishHomeRepair(house);
       if (row.role === 'wizard') NPC.restoreShrine(this, house);
       persistSave(this.save);
       const bg = this._houseBlastGeometry(house);
@@ -10343,11 +10338,11 @@ class MapScene extends Phaser.Scene {
           iconHTML: '',
           art: row.art,
           header: 'Restored!',
-          name: `You restored ${row.playerHome ? 'your' : 'a'} ${hammer || siteOffer ? 'shiny ' : ''}${name}`,
+          name: `You restored a ${hammer || siteOffer ? 'shiny ' : ''}${name}`,
           tier,
           sub: (hammer ? 'The walls gleam under the hammer’s work. ' : '')
             + (siteOffer?.done ? `<span style="color:${UI_GOLD}">✨ ${siteOffer.done}</span> ` : '')
-            + (!row.playerHome && order === 0 ? "The family stares at the repaired building, amazed. How did you finish so quickly?" : blurb),
+            + (order === 0 && Houses.canMoveIn(this.save, house) ? 'A request hangs beside the door. Tap the house to visit or move in.' : blurb),
           color: UI_GREEN, accent: UI_GREEN,
           onDismiss: row.role === 'wizard'
             ? () => MemoryStory.visitWizard(this, () => {}, house) : undefined,
@@ -10356,13 +10351,13 @@ class MapScene extends Phaser.Scene {
         this.flashLoot('🛠 restored', UI_GREEN, 1.25);
       }
     };
-    if (options[0]?.playerHome) {
-      const home = options[0], cost = costFor(home);
+    if (order === 0) {
+      const houseCard = options[0], cost = costFor(houseCard);
       this.showOfferModal({
-        kind: 'build', title: 'Rebuild your Home', get: 'A roof of your own',
+        kind: 'build', title: 'Repair this house?', get: 'A house for the lane', art: houseCard.art,
         blurb: siteBlurb || undefined, cost: costLine(cost), canAfford: affords(cost),
-        acceptLabel: 'Rebuild Home', cancelLabel: 'Later',
-        onAccept: () => restore(home.key, false),
+        acceptLabel: 'Repair house', cancelLabel: 'Later',
+        onAccept: () => restore(houseCard.key, false),
       });
       return;
     }

@@ -21,10 +21,18 @@ test('sandbox lab: services are separated from foes and forts have both lock sta
   const forts = entry.objects.filter(o => o.kind === 'house' && o.tier === 11);
   assert.eq(forts.length, 2);
   assert.eq(forts.filter(o => Houses.isFortLocked(save, o)).length, 1);
+  const depot = forts.find(o => !Houses.isFortLocked(save, o));
+  assert.eq(Delivery.fortId(save), depot.id);
+  assert.eq(save.deliveryFort.x, depot.x);
+  const homes = new Set(entry.objects.filter(o => o.tier === 9).map(o => o.id));
+  for (const [id, role] of Object.entries(save.restoredHouses)) {
+    if (role === 'plain') assert.truthy(homes.has(id), 'only on-map houses can post orders');
+  }
   assert.truthy(entry.objects.some(o => o._sandboxBuild === 'shop:potion:3'));
   for (const o of forts) save.unlockedForts[o.id] = true;
   Sandbox.seedHouseState(save, entry);
   assert.eq(forts.filter(o => Houses.isFortLocked(save, o)).length, 1, 'reload restores the lock comparison');
+  assert.eq(Delivery.fortId(save), depot.id);
 });
 
 test('sandbox lab: reloading restores spent fixtures while preserving outside progress', () => {

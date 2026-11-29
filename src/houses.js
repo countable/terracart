@@ -37,12 +37,12 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   // WHAT A WRECK CAN BECOME is the player's pick (Oct 2026, owner's call —
   // until then a fixed opening run and the OSM address digit decided). The
   // cards unlock by how many wrecks already stand, in the order a player can
-  // use them: the first rebuild is the player’s Home, the second adds the
+  // use them: the first rebuild is a plain house, the second adds the
   // Blacksmith and Workshop, the third a Shop, the fifth a Trader, the eighth a Turret;
   // the Book Shop is on offer from the fifteenth (once), the Wizard Tower from
   // the thirtieth, and his second tower from the fifty-second once the first
   // stands and 21 memories are home (MemoryStory LEAVE_MEMORIES — the first
-  // tower is abandoned by then). After Home, a lane with no smithy has
+  // tower is abandoned by then). A lane with no smithy has
   // no wooden tools, which is the player's own call (the Blacksmith card is
   // `suggested` until one stands). Numbers are 1-based RESTORE NUMBERS ("the
   // 2nd rebuild may be a Blacksmith"); `earlyMending` and `childHome` are the
@@ -91,7 +91,7 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   // where more than one is open; nothing rotates and nothing is windowed.
   const BUILD_OPTIONS = Object.freeze([
     { key: 'plain', role: 'plain', from: STORY_RESTORES.house, name: 'House', art: 'restore_house',
-      blurb: 'Children choose their beds under the repaired roof. Their parent offers to buy your harvest.' },
+      blurb: 'The roof is sound again. A household request hangs beside the door.' },
     { key: 'wizard', role: 'wizard', from: STORY_RESTORES.firstTower, name: 'Wizard Tower', art: 'restore_wizard',
       blurb: 'You step into the tower. An old wizard asks about your memories.',
       offered: (save, order) => {
@@ -193,10 +193,6 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   // the modal lays it out by type (buildTypes).
   function buildOptions(save, house, order = restoredCount(save)) {
     save = save || {};
-    if (!save.starterShopId) {
-      return [{ ...buildOption('plain'), playerHome: true, name: 'Home', art: 'home_sell',
-        blurb: 'You have a roof over your bed. You can rest here and sell what you gather.' }];
-    }
     const out = [];
     for (const row of BUILD_OPTIONS) {
       if (order < row.from - 1 || (row.offered && !row.offered(save, order, house))) continue;
@@ -353,11 +349,6 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     save.restoredHouses = save.restoredHouses || {};
     if (typeof save.restoredHouses[house.id] === 'string') return null;   // never relabel a restored house
     save.restoredHouses[house.id] = row.role;
-    if (row.playerHome) {
-      save.firstHomeId = house.id;
-      save.starterShopId = house.id;
-      save.homeFirepitPending = true;
-    }
     if (row.theme) (save.shopLines ||= {})[house.id] = row.theme;
     if (row.tier) (save.shopTiers ||= {})[house.id] = row.tier;
     if (opts.hammer && hammerTakes(row)) (save.shinyHouses ||= {})[house.id] = 1;
@@ -366,6 +357,23 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     if (row.role === 'wizard') registerWizardTower(save, house);
     completeWreckOffer(save, house);
     return row;
+  }
+
+  function hasResident(save, house) {
+    return !!house?.id && Object.values(save.npcHomes || {}).some(home => home.houseId === house.id);
+  }
+
+  function canMoveIn(save, house) {
+    return !save.starterShopId && house?.tier === 9 && displayRole(save, house) === 'plain'
+      && !hasResident(save, house);
+  }
+
+  function moveIn(save, house) {
+    if (!canMoveIn(save, house)) return false;
+    save.firstHomeId = house.id;
+    save.starterShopId = house.id;
+    save.homeFirepitPending = true;
+    return true;
   }
 
   // Identity is separate from shop art: old saves can contain extra randomly
@@ -704,7 +712,7 @@ const FORT_UNLOCK_WOOD_STEP = 6;
 
   root.Houses = {
     WRECK_OFFER_CHANCE, WRECK_OFFERS, BLESSED_BONUS_MUL, wreckOffer, constructionCost, completeWreckOffer, isBlessedSite, rerollPriceMul,
-    STORY_RESTORES, BUILD_OPTIONS, buildOption, buildOptions, restoredCount, restoreAs,
+    STORY_RESTORES, BUILD_OPTIONS, buildOption, buildOptions, restoredCount, restoreAs, hasResident, canMoveIn, moveIn,
     BUILD_ROCKS_PER_TIER, TURRET_ROCKS, buildCost,
     isNewPick, typeKey, buildTypes, ranks, PERMIT_ID, renovateTo, renovate,
     HAMMER_ID, HAMMER_PRICE_MUL, hammerTakes, isShinyHouse, priceMul,

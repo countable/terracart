@@ -3,7 +3,7 @@
   "cellSize": 32,
   "cols": 8,
   "width": 256,
-  "height": 192,
+  "height": 224,
   "frames": {
     "burning": 0,
     "poison": 1,
@@ -40,7 +40,6 @@
     "dawnfruit": 32,
     "lettuce": 33,
     "fish": 34,
-    "bike": 18,
     "field_scope": 35,
     "wayfarer": 36,
     "compass": 37,
@@ -52,7 +51,14 @@
     "work": 43,
     "regen": 44,
     "wand": 45,
-    "starlight": 46
+    "starlight": 46,
+    "venom": 47,
+    "mute": 48,
+    "slime_form": 49,
+    "petrified": 50,
+    "cometSnuffed": 51,
+    "bike": 52,
+    "barrow": 53
   },
   "method": "Unscaled native source pixels, alpha-trimmed and centered; static frames only; RECOLOR rows hue-rotated.",
   "credits": [
@@ -60,7 +66,8 @@
     "16x16 RPG Pack v3.0: original supplemental packed source.",
     "Dungeon Gathering Full Ver. 1.1: enduring blue flame torch.",
     "Pixel Plains PP Interiors Pack: lit flame torch.",
-    "Rogue Adventure flora props (in-repo): glowing starflower."
+    "Rogue Adventure flora and objects: glowing starflower and stone.",
+    "In-game sprites: shadow scorpion, green slime, Comet Ring, bike rack and wheelbarrow."
   ],
   "entries": [
     {
@@ -1097,6 +1104,160 @@
         8
       ],
       "meaning": "Glowing starflower"
+    },
+    {
+      "frame": 47,
+      "source": "assets/Enemy/spr_mini_monsters_spritesheet.png",
+      "sourceSha256": "bb6b07b946cf0c5b7b15dd7feb2c455580fba399382bc748d73622d85cdfc589",
+      "crop": [
+        336,
+        256,
+        16,
+        16
+      ],
+      "inkBounds": [
+        0,
+        1,
+        16,
+        16
+      ],
+      "destination": [
+        8,
+        8
+      ],
+      "meaning": "Shadow scorpion"
+    },
+    {
+      "frame": 48,
+      "source": "extra_assets/16x16/Buff and Debuff Pixel VFX/Buffs & Debuffs/Magic_Down.png",
+      "sourceSha256": "e1c5683b4479c98270f5f5ac6e6b19afe16243b8b352f561af030bf3cc475e16",
+      "crop": [
+        128,
+        0,
+        32,
+        32
+      ],
+      "inkBounds": [
+        9,
+        9,
+        26,
+        23
+      ],
+      "destination": [
+        7,
+        9
+      ],
+      "meaning": "Wand with decrease arrow"
+    },
+    {
+      "frame": 49,
+      "source": "assets/Enemy/Slime Green.png",
+      "sourceSha256": "8275fb7e253400bc70b482afd702c7b124c382bef1d2991a8b8977b0f25bc43a",
+      "crop": [
+        0,
+        0,
+        32,
+        32
+      ],
+      "inkBounds": [
+        9,
+        10,
+        23,
+        21
+      ],
+      "destination": [
+        9,
+        10
+      ],
+      "meaning": "Green slime"
+    },
+    {
+      "frame": 50,
+      "source": "assets/ArtTrials/RogueObjects/stone.png",
+      "sourceSha256": "48db8818430a3c6052181183f48b6e0f4300dc4a94db94370ef2e5f50f504884",
+      "crop": [
+        0,
+        0,
+        16,
+        16
+      ],
+      "inkBounds": [
+        2,
+        3,
+        14,
+        14
+      ],
+      "destination": [
+        10,
+        10
+      ],
+      "meaning": "Stone"
+    },
+    {
+      "frame": 51,
+      "source": "assets/Icons/RPG icons/Extras/Rings.png",
+      "sourceSha256": "2842a196500a86a4c0b64c105e69dbb864b78d1387e633534053b3fd874e2ef7",
+      "crop": [
+        32,
+        32,
+        16,
+        16
+      ],
+      "inkBounds": [
+        4,
+        3,
+        14,
+        12
+      ],
+      "destination": [
+        11,
+        11
+      ],
+      "meaning": "Comet Ring"
+    },
+    {
+      "frame": 52,
+      "source": "assets/Objects/Approved/bike_rack.png",
+      "sourceSha256": "c57667e3dafd04caf4b4708ae00809f3ec5b733fb4b5f7cd97d0bbf400b52a16",
+      "crop": [
+        0,
+        0,
+        16,
+        16
+      ],
+      "inkBounds": [
+        0,
+        0,
+        15,
+        16
+      ],
+      "destination": [
+        8,
+        8
+      ],
+      "meaning": "Bike rack"
+    },
+    {
+      "frame": 53,
+      "source": "assets/Objects/Approved/wheelbarrow.png",
+      "sourceSha256": "80fcc75fe30b83b0c3dae6ed64800af5fc8f55403e5014771826086933b2e5e0",
+      "crop": [
+        0,
+        0,
+        24,
+        24
+      ],
+      "inkBounds": [
+        1,
+        2,
+        23,
+        21
+      ],
+      "destination": [
+        5,
+        6
+      ],
+      "meaning": "Wheelbarrow"
     }
   ]
 }

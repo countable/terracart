@@ -947,7 +947,7 @@
   // A starter chest (`chest_start_*`: the supply crates and the relic chest)
   // standing where Home's footing sweep (scene_venues.js clearHomeFooting)
   // would clear it moves to the nearest legal cell instead of being swept
-  // with its loot. The trail predates Home; either the first repair or a
+  // with its loot. The trail predates Home; either the first move-in or a
   // later move can bring Home's doorstep or firepit onto a crate's cell.
   // `swept(cellIX, cellIY)` is the sweep's own footing test. Seats
   // obey the trail's rules — the spawn gate on live occupancy, no way, water,

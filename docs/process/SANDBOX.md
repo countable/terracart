@@ -53,9 +53,9 @@ potion, house and fort fixtures are reset;
 this is not a wipe of the player's other progress or service cooldowns.
 
 The service block has separate labelled counters and direct links for the inn,
-chapel, training, sports, guild, curio, general store, Book Club, apothecary and
+chapel, Book Club, training, guild, curio, general store, scriptorium, apothecary and
 bank. Ranked restoration shops include the T3 Magic Shop. `fort` is locked;
-`open-fort` is ready for slot-machine testing.
+`open-fort` has a delivery board. Unseal the neighbouring `fort` to play slots.
 
 The combat block has twelve spaced stations for distinct enemy behaviours and
 all three elite ranks. `combat-swoop`, `combat-traps`, `combat-lunge`,
@@ -309,6 +309,12 @@ art, movement and hostility still resolve through the shared roster and
 ## Test kit
 
 ### Restoration, services and recent encounters
+
+`first-home` starts one cell north of a wreck with stone in your bag and
+no prior restorations. Tap the wreck and choose **Repair house**. Tap the
+repaired house to see its illustration and choose **Move in** to make it Home.
+Visit the second wreck to see the ordinary building choices. This station uses a temporary game and starts fresh on
+reload. Its directory link preserves your saved slots.
 
 Open `index.html?sandbox=true&sandboxZone=restoration` for two untouched
 wrecks, ranked smithies (T1-T3), a trader, Seed/Supply Shops, the Book Shop,

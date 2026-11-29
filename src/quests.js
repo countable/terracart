@@ -188,8 +188,7 @@ const Quests = {
 // change castle ownership. This answers "what do I do now?" for a player
 // who just watched the intro, and it retires itself once the loop is learned.
 //
-// The first crop grows while the player restores a home; that first repair
-// ends the guided work.
+// The first crop grows while the player repairs a house. The player can visit the house to move in.
 // Completed actions are saved even when performed ahead of their lesson.
 // Guidance adds no coins and never changes castle quests or ownership.
 const STARTER_CHAIN = [
@@ -213,10 +212,10 @@ const STARTER_CHAIN = [
   },
   {
     id: 's4_restore', event: 'restore',
-    title: 'Rebuild your home',
-    body: 'Gather rocks from the nearby supplies, then tap a ruined house to make it your home.',
-    ready: 'You have the rocks. Tap a ruined house to make it your home.',
-    completion: 'You have a roof of your own. You can rest and sell your harvest here.',
+    title: 'Repair a ruined house',
+    body: 'Gather rocks from the nearby supplies, then tap a ruined house to repair it.',
+    ready: 'You have the rocks. Tap a ruined house to repair it.',
+    completion: 'The house is ready. Tap it to visit. You can move in if you like.',
   },
 ];
 
@@ -267,12 +266,8 @@ Object.assign(Quests, {
 
   starterCurrent(save) {
     const step = STARTER_CHAIN[this._ss(save).step] ?? null;
-    // Returning players can already own a Home from the old opening.
-    if (step?.event === 'restore' && save.starterShopId && !save.firstHomeId) {
-      return { ...step, title: 'Repair a ruined house',
-        body: 'Gather rocks from the nearby supplies, then tap a ruined house to rebuild it.',
-        ready: 'You have the rocks. Tap a ruined house to rebuild it.',
-        completion: 'A little more of the neighbourhood is home again.' };
+    if (step?.event === 'restore' && save.starterShopId) {
+      return { ...step, completion: 'A little more of the neighbourhood is home again.' };
     }
     return step;
   },

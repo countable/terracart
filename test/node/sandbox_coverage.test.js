@@ -219,7 +219,7 @@ test('sandbox coverage: current restoration choices and repeatable wrecks use re
   const houses = entry.objects.filter(o => o.kind === 'house');
   const wrecks = houses.filter(o => o._sandboxWreck);
   assert.eq(wrecks.length, 3, 'two restoration controls and the mushroom hive wreck');
-  for (const house of houses.filter(o => !o._sandboxWreck)) {
+  for (const house of houses.filter(o => o.tier === 9 && !o._sandboxWreck)) {
     assert.eq(typeof save.restoredHouses[house.id], 'string');
     if (house._sandboxBuild?.includes(':')) {
       assert.eq(Shops.shopTier(save, house, Houses.houseShopRole(save, house)), Number(house._sandboxBuild.split(':').pop()));

@@ -439,9 +439,10 @@ ACT 1 — THE MENDING (memories 0–8, before the tower)
   The Hood finds a strange compass engraved with dragons and stars. That
   night brings fitful dreams of the dragon war. The Hood wakes in a bed
   under the open sky. Broken walls and beams surround it. Beyond the bed,
-  the whole street lies in ruins. The first wreck the Hood mends becomes
-  their own home. Tilly, a child, is the only neighbour there. After they
-  meet, Tilly can move into a separate repaired house supplied with a potato.
+  the whole street lies in ruins. The Hood mends an ordinary house and
+  can move into it. Tilly, a child, is the only neighbour there. After they
+  meet, Tilly can move into a separate repaired house once the Hood delivers
+  its potato at the first restored fort.
   Neighbours return as memories do. The story neighbours arrive by memory
   count: Bryn the warden at three explains the safe area on first meeting
   (nobody knows why only weak monsters live here; the truth: the Hood's own

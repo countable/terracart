@@ -117,6 +117,9 @@
     if (role === 'fort') return [
       '#########', '#.......#', '#.#...#.#', '#.......#', '#...#...#',
       '#.......#', '#.#...#.#', '#.......#', '#########'];
+    if (role === 'delivery') return [
+      '..#####..', '.#..#..#.', '#########', '#...#...#', '#...#...#',
+      '#.......#', '#.##....#', '#########'];
     return Render.shopSignGlyph(role === 'shop' ? 'supply' : role, role);
   }
 
@@ -179,7 +182,7 @@
       symbol(0, 0, roofInk(.92));
       rect(roofInk(.55), 80, 0, 4, 4);
 
-      const look = role === 'fort'
+      const look = role === 'fort' || role === 'delivery'
         ? { background: roofInk(1.35), shadow: roofInk(.42), ink: roofInk(.3) }
         : Render.shopSignLook(null);
       rect(look.background, 40, 0, EMBLEM_SIZE, EMBLEM_SIZE);

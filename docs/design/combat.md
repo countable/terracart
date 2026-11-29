@@ -584,8 +584,8 @@ mechanics.
   retains its fractional bank. Both pass through `_accrueRestEnergy` and
   `Energy.set`. Work/settling pauses, the energy cap, hard-mode quarter-bar
   revival and independent campfire recovery keep their existing rules.
-  Before the first Home repair, a downed hard-mode player can revive within
-  one cell of the opening bed at their starting GPS location. Once repaired,
+  Before moving into a house, a downed hard-mode player can revive within
+  one cell of the opening bed at their starting GPS location. After move-in,
   Home takes over that role.
   Luxury milestones at 4/16/36/64/100 each bank one real memory once per save,
   with the normal immediate full heal and lifetime story progression. Pickup

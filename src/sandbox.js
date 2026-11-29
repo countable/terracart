@@ -374,9 +374,8 @@
     populate(s) {
       // Towers ARE the castle-shop interactable (unlimited relic stock + reroll).
       s.tower(0, 0); s.tower(4, 0); s.tower(0, 7); s.tower(4, 7);
-      // Fort BUILDING (tier 11) — renders the fort sprite AND is the fort shop
-      // (coin-operated slot machine). Placed at the fort's bottom edge so it's reachable
-      // from the grass below the scene (the rest of the fort blocks the player).
+      // The open fort handles deliveries. Unlock the second fort to play slots.
+      // Both doors are reachable from the grass below the scene.
       s.house(7, 7, 0, 11);
       s.house(12, 7, 0, 11, { _sandboxUnlockedFort: true });
     },
@@ -500,6 +499,7 @@
     name: 'RESTORATION', label: 'RESTORATION · ENCOUNTERS', w: 16, h: 40, fill: T.GRASS,
     ambientFlora: false, spawn: { dx: 4, dy: 13 },
     subLabels: [{ label: 'RANKED SHOPS', dx: 7, dy: 3 },
+      { label: 'WEST WRECK', dx: 3, dy: 13 },
       { label: 'RESTORE A WRECK', dx: 7, dy: 13 }, { label: 'RECENT ENEMIES', dx: 7, dy: 25 },
       { label: 'MAGIC SHOP', dx: 5, dy: 10 }],
     populate(s) {
@@ -1616,9 +1616,16 @@
     save.starterShopId ||= 'starter_trailer';
     save.restoredHouses ||= {};
     save.unlockedForts ||= {};
-    for (const house of houses.filter(h => h.tier === 11)) {
+    const forts = houses.filter(h => h.tier === 11);
+    const deliveryFort = Delivery.fortId(save);
+    for (const house of forts) {
       delete save.unlockedForts[house.id];
-      if (house._sandboxUnlockedFort) save.unlockedForts[house.id] = true;
+      if (house._sandboxUnlockedFort) {
+        save.unlockedForts[house.id] = true;
+        if (!deliveryFort || forts.some(f => f.id === deliveryFort)) {
+          save.deliveryFort = { id: house.id, x: house.x, y: house.y };
+        }
+      }
     }
     save.memories = Math.max(save.memories || 0, 20);
     save.discovered ||= {};
@@ -1637,14 +1644,17 @@
     if (ids.has(save.bookshopId)) delete save.bookshopId;
     if (ids.has(save.petshopId)) delete save.petshopId;
     if (ids.has(save.wizardTowers?.firstId)) delete save.wizardTowers;
-    // Prior restorations unlock the current first tower without crowding the map.
-    for (let i = 0; Houses.restoredCount(save) < Houses.STORY_RESTORES.firstTower; i++) {
-      const id = `sandbox-history-${i}`;
-      if (!save.restoredHouses[id]) Houses.restoreAs(save, { kind: 'house', id }, 'plain');
+    // Only real households should have orders at the fort. Older sandbox history
+    // used plain houses for the off-map restorations that unlock the tower.
+    for (const id of Object.keys(save.restoredHouses)) {
+      if (id.startsWith('sandbox-history-')) delete save.restoredHouses[id];
     }
-    // Build ordinary houses first to unlock the story's restoration cards.
-    for (const house of houses.filter(h => !h._sandboxWreck)) Houses.restoreAs(save, house, 'plain');
-    for (const house of houses.filter(h => !h._sandboxWreck)) {
+    const repaired = houses.filter(h => h.tier === 9 && !h._sandboxWreck);
+    for (const house of repaired) Houses.restoreAs(save, house, 'plain');
+    for (let i = 0; repaired.length && Houses.restoredCount(save) < Houses.STORY_RESTORES.firstTower; i++) {
+      Houses.restoreAs(save, { kind: 'house', id: `sandbox-history-${i}` }, 'workshop');
+    }
+    for (const house of repaired) {
       const pick = house._wizardRole ? 'wizard' : house._sandboxBuild;
       if (!pick || pick === 'plain') continue;
       delete save.restoredHouses[house.id];
@@ -1711,10 +1721,12 @@
       centreTX, centreTY, cellM);
     seedMechanicsState(scene, centreEntry);
 
-    seedHouseState(save, centreEntry);
-
-    // The fixture Home stands clear of the test houses beside spawn.
-    {
+    if (global.Sandbox.destination?.id === 'first-home') {
+      // Leave Home unclaimed so the player can repair the west wreck and move in.
+      save.starterCratesAt = playerWorldM(scene);
+      HomeArea.setOrigin(save.starterCratesAt.x, save.starterCratesAt.y);
+    } else {
+      seedHouseState(save, centreEntry);
       const { cellIX, cellIY } = sceneCell('PLAZA', 0, 3);
       const { x, y } = cellCenter(cellIX, cellIY);
       scene._makeStarterTrailer(x, y);
@@ -2074,6 +2086,10 @@
   }
 
   global.Sandbox = { detect, install };
+  if (detect()) {
+    const params = new URLSearchParams(location.search);
+    global.Sandbox.destination = SandboxDestinations.find(params.get('sandboxZone') || params.get('sandboxScene'));
+  }
   // Pure hooks keep coverage tests on the same builder the browser installs.
   global.Sandbox.buildForTest = buildForTest;
   global.Sandbox.seedCoverageState = seedCoverageState;

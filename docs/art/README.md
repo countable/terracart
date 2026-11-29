@@ -207,7 +207,8 @@ compass changes reuse the geometry. Both polygonal and cell walls share these
 sizes and colours. Castle battlements retain their established renderer.
 
 The central fort building is the full copper City hall, inset inside the lot
-and marked by one centered dice board, with no side sheds. The palisade uses
+and marked by one centered board showing a parcel at the Delivery Fort and
+dice at later forts. The palisade uses
 the plank floor’s warm wood colour family. The original procedural plank floor
 remains visible around it. `tools/temple-fort-study/` previews that composition
 and the original pale temple floor with a low adobe-like brim.
