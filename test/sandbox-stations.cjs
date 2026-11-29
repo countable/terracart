@@ -20,6 +20,98 @@ async function openStation(page, id, href) {
   });
 }
 
+async function testWands(page) {
+  await openStation(page, 'wands');
+  const grass = await page.evaluate(() => {
+    const save = scene.save;
+    const selected = getSelectedSlot(save)?.id;
+    const start = playerWorldM(scene);
+    const plot = { x: start.x + scene.cellM, y: start.y };
+    const at = scene.worldMetersToScreen(plot.x, plot.y);
+    const before = wandChargesLeft(save, 'grass_wand');
+    interactTap(scene, at.x, at.y);
+    const piece = save.barricades.find(p => p.playerOwned && p.crop === 'longgrass'
+      && sameAbsCell(scene, p.x, p.y, plot.x, plot.y));
+    const cell = scene.cellAt(plot.x, plot.y);
+    const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
+    return { selected, before, after: wandChargesLeft(save, 'grass_wand'), id: piece?.id,
+      onTile: !!piece && entry.wildplants.some(p => p.id === piece.id) };
+  });
+  assert.equal(grass.selected, 'grass_wand');
+  assert.equal(grass.before, 20);
+  assert.equal(grass.after, 19, 'sowing one free cell costs one charge');
+  assert(grass.onTile, 'grass appears on the live tile and in the save');
+
+  const stacks = await page.evaluate(() => {
+    scene.save.selSlot = scene.save.inv.findIndex(stack => stack.id === 'fear_wand');
+    scene.buildInventoryDOM();
+    scene.syncConsumableButton();
+    return [Inventory.count(scene.save, 'fear_wand'), Inventory.count(scene.save, 'fear_scroll')];
+  });
+  await page.locator('#consumable-btn[data-id="fear_wand"]').click({ timeout: 5000 });
+  const cast = await page.evaluate(() => {
+    flushSave();
+    return { charges: wandChargesLeft(scene.save, 'fear_wand'),
+      stacks: [Inventory.count(scene.save, 'fear_wand'), Inventory.count(scene.save, 'fear_scroll')],
+      targets: [...WorldGen.tileCache.values()].flatMap(e => e.creatures || [])
+        .filter(c => c.id.includes('_PRACTICE_') && Combat.isFrightened(c)).length };
+  });
+  assert.equal(cast.charges, 4);
+  assert.deepEqual(cast.stacks, stacks);
+  assert(cast.targets > 0, 'Cast frightens a practice target');
+  await openStation(page, 'wands');
+  assert.deepEqual(await page.evaluate(id => [wandChargesLeft(scene.save, 'grass_wand'),
+    wandChargesLeft(scene.save, 'fear_wand'), scene.save.barricades.some(p => p.id === id),
+    [...WorldGen.tileCache.values()].some(e => e.wildplants?.some(p => p.id === id))], grass.id),
+    [20, 5, false, false], 'relaunch restores charges and clears the sown plot');
+  console.log('Wands passed: sow, cast fear, relaunch');
+}
+
+async function testAmbush(page) {
+  await openStation(page, 'bush-ambush');
+  const ambush = await page.evaluate(() => {
+    const entry = [...WorldGen.tileCache.values()].find(e => e.wildplants?.some(p => p._sandboxProbe === 'ambush-bush'));
+    const bush = entry.wildplants.find(p => p._sandboxProbe === 'ambush-bush');
+    const empty = entry.wildplants.find(p => p._sandboxProbe === 'empty-bush');
+    const foe = entry.creatures.find(c => c._bushAmbush === bush.id);
+    scene.wanderCreatures();
+    const captions = scene._sandboxLabelData.filter(d => ['EMPTY BUSH', 'MOSS SLIME'].includes(d.t.text));
+    const camera = scene.cameras.main;
+    const canvas = scene.game.canvas.getBoundingClientRect();
+    const landmarks = [bush, empty, ...captions.map(d => ({ x: d.wx, y: d.wy }))];
+    const inView = captions.length === 2 && captions.every(d => d.t.visible) && landmarks.every(obj => {
+      const at = scene.worldMetersToScreen(obj.x, obj.y);
+      const point = camera.matrix.transformPoint(at.x - camera.scrollX, at.y - camera.scrollY);
+      const x = canvas.left + point.x * canvas.width / scene.game.scale.gameSize.width;
+      const y = canvas.top + point.y * canvas.height / scene.game.scale.gameSize.height;
+      return document.elementFromPoint(x, y) === scene.game.canvas;
+    });
+    const concealed = Visibility.hidden(scene, foe.x, foe.y);
+    const waiting = !foe._sprung;
+    scene.playerM = { x: bush.x - scene.startWorldM.x, y: bush.y + scene.cellM - scene.startWorldM.y };
+    scene.gpsM = { ...scene.playerM };
+    scene.syncMoveTarget();
+    scene.drawCells();
+    scene.wanderCreatures();
+    const sprung = !!foe._sprung;
+    const visible = !Visibility.hidden(scene, foe.x, foe.y);
+    scene._damageEnemy(foe, Combat.hp(foe) * 10);
+    flushSave();
+    return { id: foe.id, kind: foe.kind, empty: !entry.creatures.some(c => c._bushAmbush === empty.id),
+      inView, concealed, waiting, sprung, visible, defeated: scene.save.caught.includes(foe.id) };
+  });
+  assert.equal(ambush.kind, 'moss_slime');
+  for (const key of ['inView', 'empty', 'concealed', 'waiting', 'sprung', 'visible', 'defeated']) {
+    assert(ambush[key], key + ' failed: ' + JSON.stringify(ambush));
+  }
+  await openStation(page, 'bush-ambush');
+  assert(await page.evaluate(id => !scene.save.caught.includes(id)
+    && [...WorldGen.tileCache.values()].some(e => e.creatures?.some(c => c.id === id && !c._sprung)), ambush.id),
+    'the defeated ambusher returns to its bush on relaunch');
+  console.log('Bush ambush passed: concealment, approach, defeat, relaunch');
+}
+
+// Exercise the isolated opening against a named slot that already has a Home.
 async function testFirstHome(page) {
   const original = { id: 'established', key: 'terracart.save.v4.established',
     data: JSON.stringify({ starterShopId: 'old-home', firstHomeId: 'old-home',
@@ -105,6 +197,8 @@ async function testFirstHome(page) {
     const page = await browser.newPage({ ...device, serviceWorkers: 'block' });
     const errors = [];
     page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
+    await testWands(page);
+    await testAmbush(page);
     await testFirstHome(page);
     assert.deepEqual(errors, [], 'uncaught game errors');
   } finally {

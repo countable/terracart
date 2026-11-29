@@ -156,6 +156,10 @@ class SceneModals {
       `position:absolute;left:0;right:0;top:var(--view-top,0px);height:var(--view-h,100%);` +
       `z-index:${zIndex};box-sizing:border-box;` +
       `background:${wrapBg};pointer-events:auto;${wrapExtra}`;
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-label', kindLabel || kRow?.label || 'Dialog');
+    wrap.tabIndex = -1;
     const vSize = this.viewSize || VIEW_CELLS * CELL_PX;
     const vLeft = this.viewLeft ?? 0;
     const vTop = this.viewTop ?? 0;
@@ -319,6 +323,7 @@ class SceneModals {
       kindNode.appendChild(lbl);
     }
     const mount = () => {
+      const opener = document.activeElement;
       // The body holds the art or portrait above a fitted copy viewport.
       // Copy and buttons stay together in one scrolling region.
       const body = document.createElement('div');
@@ -399,6 +404,25 @@ class SceneModals {
       if (!document.body.classList.contains('modal-open')) wrap.classList.add('modal-anim');
       wrap.appendChild(box);
       (speech ? document.body : document.getElementById('game') || document.body).appendChild(wrap);
+      wrap.focus({ preventScroll: true });
+      wrap.addEventListener('keydown', (event) => {
+        if (event.defaultPrevented) return;
+        if (event.key === 'Escape' && onClose !== undefined && !speech) {
+          event.preventDefault();
+          box.querySelector('.compass-panel-close').click();
+          return;
+        }
+        if (event.key !== 'Tab') return;
+        const stops = [...wrap.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')]
+          .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length
+            && getComputedStyle(el).visibility === 'visible');
+        const first = stops[0], last = stops[stops.length - 1];
+        const active = document.activeElement;
+        if (!first || active === wrap || (event.shiftKey ? active === first : active === last)) {
+          event.preventDefault();
+          ((event.shiftKey ? last : first) || wrap).focus();
+        }
+      });
       if (speech) { this._syncModalGate?.(); this._placeSpeechBubble(wrap, box, source); }
       // Build cards and recipes scroll; price and actions remain visible.
       if (scrollContent) {
@@ -444,6 +468,7 @@ class SceneModals {
         if (wrap.isConnected) return;
         changes.disconnect(); resize.disconnect(); removal.disconnect();
         cancelAnimationFrame(frame);
+        if (document.activeElement === document.body && opener?.isConnected) opener.focus({ preventScroll: true });
       });
       removal.observe(wrap.parentNode, { childList: true });
       fit();

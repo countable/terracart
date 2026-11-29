@@ -93,6 +93,39 @@ test('sandbox coverage: the synthetic tile uses real map pipelines', () => {
   }
 });
 
+test('sandbox coverage: bush ambush starts in cover on both difficulties and resets after defeat', () => {
+  for (const [tx, ty] of [[3, 4], [-2, 1]]) {
+    const { entry, cellM, originIX, originIY } = Sandbox.buildForTest({ cellsPerEdge: 128, tx, ty });
+    const bush = entry.wildplants.find(p => p._sandboxProbe === 'ambush-bush');
+    const empty = entry.wildplants.find(p => p._sandboxProbe === 'empty-bush');
+    const foes = entry.creatures.filter(c => c._bushAmbush);
+    assert.eq(foes.length, 1);
+    const [foe] = foes;
+    assert.eq(foe._bushAmbush, bush.id);
+    assert.eq(foe.kind, 'moss_slime');
+    assert.eq(foe.x, bush.x);
+    assert.eq(foe.y, bush.y);
+    assert.truthy(isAmbusher(foe) && Visibility.objectConceals(bush));
+    assert.truthy(EnvironmentalPopulations.isAmbushBush(empty));
+    assert.eq(EnvironmentalPopulations.bushAmbusherKind(empty.id, WorldGen.T.FOREST), null);
+    for (const profile of Object.values(Difficulty.PROFILES)) {
+      assert.truthy(EnvironmentalPopulations.bushAmbushVisible(foe, profile));
+    }
+    const start = Sandbox.resolveDestination('bush-ambush');
+    const startX = tx * entry.tileEdgeM + (originIX + start.lx + .5) * cellM;
+    const startY = ty * entry.tileEdgeM + (originIY + start.ly + .5) * cellM;
+    for (const plant of [bush, empty]) {
+      const distance = Math.hypot((startX - plant.x) / cellM, (startY - plant.y) / cellM);
+      assert.gt(distance, Visibility.HEAR_CELLS, 'the player arrives outside hearing');
+      assert.lte(distance, 2.5, 'both shrubs are visible near the arrival');
+    }
+    const save = { caught: [foe.id, 'other-foe'], picked: [bush.id, empty.id, 'other-plant'] };
+    Sandbox.resetFixtureProgress({ save }, entry);
+    assert.eq(save.caught.join(), 'other-foe');
+    assert.eq(save.picked.join(), 'other-plant');
+  }
+});
+
 test('sandbox coverage: campfire and partial street restoration are seeded', () => {
   const built = Sandbox.buildForTest({ cellsPerEdge: 128, tx: 5, ty: 6 });
   const save = {};
@@ -140,6 +173,21 @@ test('sandbox destinations: every dashboard link resolves to its authored area',
   assert.truthy(Sandbox.resolveDestination('grove').ly < Sandbox.resolveDestination('tar').ly, 'subzones have distinct destinations');
 });
 
+test('sandbox service destinations name the macro opened at each counter', () => {
+  const { entry, cellM, originIX, originIY } = Sandbox.buildForTest({ cellsPerEdge: 128 });
+  for (const [id, kind] of [['inn', 'inn'], ['chapel', 'chapel'], ['training', 'training'],
+    ['sports-service', 'training'], ['sports', 'training'], ['guild', 'guildhall'], ['curio', 'curio'],
+    ['general-store', 'sundries'], ['book-club', 'scholar'], ['scriptorium', 'scriptorium'],
+    ['apothecary', 'apothecary'], ['bank', 'bank']]) {
+    const station = SandboxDestinations.find(id), arrival = Sandbox.resolveDestination(id);
+    const x = (originIX + arrival.lx + .5) * cellM;
+    const y = (originIY + arrival.ly - 2 + .5) * cellM;
+    const counter = entry.objects.find(o => o.kind === 'chest' && o.x === x && o.y === y);
+    assert.eq(counter?.name, 'Sandbox ' + station.sub, id);
+    assert.eq(macroFor(counter)?.kind, kind, id);
+  }
+});
+
 test('sandbox coverage: practice yard stocks current mechanics and seeds real effects', () => {
   const built = Sandbox.buildForTest({ cellsPerEdge: 128, tx: 3, ty: 4 });
   const yard = Sandbox.layoutForTest.scenes.find(s => s.name === 'PRACTICE');
@@ -184,6 +232,26 @@ test('sandbox coverage: practice yard stocks current mechanics and seeds real ef
     'blank_scroll', ...ITEMS.filter(i => i.potion || i.scroll).map(i => i.id)]) {
     assert.eq(scene.save.inv.find(i => i.id === id)?.count, 5, `${id} is ready to use`);
   }
+});
+
+test('sandbox coverage: the wand station has sowable ground and a rooted spell target', () => {
+  const { entry, originIX, originIY, cellM, tx, ty } = Sandbox.buildForTest({ cellsPerEdge: 128, tx: 3, ty: 4 });
+  const at = Sandbox.resolveDestination('wands');
+  const ix = originIX + at.lx, iy = originIY + at.ly;
+  const scene = { depth: 0, save: {} };
+  for (let dx = 1; dx <= 2; dx++) {
+    const cell = { tx, ty, ix: ix + dx, iy, type: entry.grid[iy * entry.cellsPerEdge + ix + dx] };
+    assert.eq(cell.type, WorldGen.T.FARMLAND, 'the sowing strip is distinct from the yard');
+    const x = tx * entry.tileEdgeM + (ix + dx + 0.5) * cellM;
+    const y = ty * entry.tileEdgeM + (iy + 0.5) * cellM;
+    assert.truthy(wandSowable({ scene, cell, cwmx: x, cwmy: y }, entry), 'the wand accepts the soil');
+    assert.falsy(Traps.trapAt(entry, cell.ix, cell.iy));
+    assert.falsy([...entry.objects, ...entry.wildplants].some(piece => piece.x === x && piece.y === y));
+  }
+  const x = tx * entry.tileEdgeM + (ix + 0.5) * cellM, y = ty * entry.tileEdgeM + (iy + 0.5) * cellM;
+  assert.truthy(entry.creatures.some(c => c.kind === 'plant' && Math.hypot(c.x - x, c.y - y) <= 3 * cellM));
+  Sandbox.stockInventoryForTest(scene);
+  for (const id of Object.keys(WAND_SPEC)) assert.truthy(scene.save.inv.some(s => s.id === id && s.count > 0), id);
 });
 
 test('sandbox coverage: authored castle, fort and house floors reach the live polygon renderer', () => {

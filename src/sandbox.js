@@ -209,8 +209,8 @@
   };
 
   // ── PLAYER PLAZA — spawn point. WIZARD TOWER, a WELL (can refill), a
-  //    starter chest, and a tame chicken to catch. Coin drops, the in-reach
-  //    treasure-X, and a placed rockfruit rock are seeded in seedSandboxState().
+  //    starter chest, and a tame chicken to catch. Two treasure marks, coin
+  //    drops, and a placed rockfruit rock are within reach of the plaza.
   const PLAZA = {
     name: 'PLAZA', label: 'PLAYER SPAWN', w: 9, h: 8, fill: T.GRASS,
     populate(s) {
@@ -329,6 +329,16 @@
       s.wildplant('nettle', 16, 5, { _sandboxProbe: 'nettle' });
       s.wildplant('petnip', 18, 5, { _sandboxProbe: 'petnip' });
       s.wildplant('longgrass', 20, 5, { playerOwned: true, _sandboxProbe: 'grass-owned' });
+    },
+  };
+
+  const BUSHES = {
+    name: 'BUSHES', label: 'BUSH AMBUSH', w: 10, h: 11, fill: T.FOREST,
+    ambientFlora: false, spawn: { dx: 3, dy: 5 },
+    subLabels: [{ label: 'EMPTY BUSH', dx: 1, dy: 5 }, { label: 'MOSS SLIME', dx: 5, dy: 5 }],
+    populate(s) {
+      s.wildplant('shrub', 1, 4, { _sandboxProbe: 'empty-bush' });
+      s.wildplant('shrub', 5, 4, { _sandboxProbe: 'ambush-bush' });
     },
   };
 
@@ -469,13 +479,18 @@
 
   // Beside the farm: ordinary targets and fuel exercise the shipping combat,
   // potion-recipient and spreading-fire paths without distant world rolls.
+  const wandStation = { label: 'WAND PRACTICE', dx: 7, dy: 8 };
+  const wandPlotWidth = 2;
   const PRACTICE = {
     name: 'PRACTICE', label: 'SPELLS · POTIONS · FIRE', w: 14, h: 14, fill: T.GRASS,
     // Keep combat clear of the major-road buffers above and below the yard.
     spawn: { dx: 6, dy: 7 },
     ambientFlora: false,
     subLabels: [{ label: 'POTION TARGETS', dx: 3, dy: 4 },
-      { label: 'FIRE PRACTICE', dx: 10, dy: 4 }],
+      { label: 'FIRE PRACTICE', dx: 10, dy: 4 }, wandStation],
+    paint(p) {
+      p.rect(wandStation.dx + 1, wandStation.dy, wandPlotWidth, 1, T.FARMLAND);
+    },
     populate(s) {
       s.creature('plant', 2, 6, 1);
       s.creature('plant', 4, 6, 2);
@@ -524,9 +539,9 @@
   };
 
   const SERVICE_ROWS = [
-    ['lodging', 'INN'], ['place_of_worship', 'CHAPEL'], ['school', 'TRAINING'],
-    ['sports_centre', 'SPORTS'], ['town_hall', 'GUILD'], ['museum', 'CURIO'],
-    ['shop', 'GENERAL STORE'], ['library', 'BOOK CLUB'], ['pharmacy', 'APOTHECARY'], ['bank', 'BANK'],
+    ['lodging', 'INN'], ['place_of_worship', 'CHAPEL'], ['school', 'BOOK CLUB'],
+    ['sports_centre', 'TRAINING'], ['town_hall', 'GUILD'], ['museum', 'CURIO'],
+    ['shop', 'GENERAL STORE'], ['library', 'SCRIPTORIUM'], ['pharmacy', 'APOTHECARY'], ['bank', 'BANK'],
   ];
   const SERVICES = {
     name: 'SERVICES', label: 'SERVICES', w: 25, h: 14, fill: T.GRASS,
@@ -602,7 +617,7 @@
     { roadAfter: { type: T.ROAD, class: 'minor', name: 'Oak Road', thick: 1, variant: 'hedgerow' }, scenes: [FOREST, ORCHARD, ROCK, FLINT_FIELD] },
     { roadAfter: { type: T.PATH, class: 'path', name: 'Main Street', thick: 2, variant: 'lantern' }, scenes: [BARNYARD, PADDOCK, BEACH, MARSH] },
     { roadAfter: { type: T.ROAD, class: 'minor', name: 'Mill Lane', thick: 1, variant: 'burned' }, scenes: [PLAZA, FARMLAND, PRACTICE, SERVICES] },
-    { roadAfter: { type: T.ROAD, class: 'minor', name: 'Garden Row', thick: 1, variant: 'toadstool' }, scenes: [RESIDENTIAL, CIVIC, SMALLHOUSE, FORAGE] },
+    { roadAfter: { type: T.ROAD, class: 'minor', name: 'Garden Row', thick: 1, variant: 'toadstool' }, scenes: [RESIDENTIAL, CIVIC, SMALLHOUSE, FORAGE, BUSHES] },
     { roadAfter: null, scenes: [RECREATION, CASTLE, HAZARDS] },
     { roadAfter: null, scenes: [SHOWCASE, ZONES, RESTORATION, QUARRY] },
     { roadAfter: null, scenes: [COMBAT, HIVES] },
@@ -1283,6 +1298,24 @@
     entry.streetMarks = dressing.marks;
   }
 
+  function seatBushAmbush(entry, c) {
+    const bushes = entry.wildplants.filter(p => p._sandboxProbe === 'ambush-bush' || p._sandboxProbe === 'empty-bush');
+    // Choose repeatable identities for both outcomes, then let the normal
+    // population pass choose and seat the foe on the authored forest ground.
+    for (const bush of bushes) {
+      const base = bush.id, occupied = bush._sandboxProbe === 'ambush-bush';
+      for (let n = 0; n < 2048; n++) {
+        bush.id = base + '_' + n;
+        if (!EnvironmentalPopulations.isAmbushBush(bush)) continue;
+        const hasFoe = !!EnvironmentalPopulations.bushAmbusherKind(bush.id, BUSHES.fill);
+        if (hasFoe === occupied && (!occupied || EnvironmentalPopulations.bushAmbushVisible(
+          { _bushAmbush: bush.id }, Difficulty.PROFILES.easy))) break;
+      }
+    }
+    EnvironmentalPopulations.bushes(c, entry.creatures, c.cellsPerEdge, c.tx, c.ty, c.cellM,
+      entry.grid, entry._spawnOpts, new Set(), { ...entry, wildplants: bushes });
+  }
+
   function finalizeSandbox(originIX, originIY, entry, c) {
     const transport = buildTransport(originIX, originIY, c);
     entry.layers = transport.layers;
@@ -1354,6 +1387,12 @@
 
     c.zone = entry.zone; c.streetArea = entry.streetArea;
     scatterSandboxFlora(originIX, originIY, c);
+    seatBushAmbush(entry, c);
+    // Keep both treasure demos within reach of the plaza arrival on every link.
+    const plaza = resolveDestination('plaza');
+    const ix = originIX + plaza.lx, iy = originIY + plaza.ly - 1;
+    entry.treasure = { id: `sandbox_treasure_${c.tx}_${c.ty}`, ...c.wmAt(ix, iy) };
+    entry.extraTreasures.push({ id: `sandbox_great_x_${c.tx}_${c.ty}`, great: true, ...c.wmAt(ix + 1, iy) });
   }
 
   function buildForTest(options) {
@@ -1434,7 +1473,8 @@
 
     // A named scene link makes a focused browser check repeatable.
     const params = new URLSearchParams(location.search);
-    const destination = resolveDestination(params.get('sandboxZone') || params.get('sandboxScene'));
+    const destinationKey = params.get('sandboxZone') || params.get('sandboxScene');
+    const destination = resolveDestination(destinationKey);
     const playerCellIX = gridOriginIX + destination.lx;
     const playerCellIY = gridOriginIY + destination.ly;
     const targetWorldX = centreTX * tileEdgeM + (playerCellIX + 0.5) * cellM;
@@ -1446,28 +1486,10 @@
     if (scene.syncMoveTarget) scene.syncMoveTarget();
     // Pretend a GPS fix arrived so the UI doesn't sit in "no GPS" mode.
     scene.gpsM = { x: scene.playerM.x, y: scene.playerM.y };
-    // Plant a treasure X one cell north of spawn (tap that cell — treasure is
-    // cell-bounded like every non-fauna target) so the tester can verify
-    // treasure-tap loot without hunting for one.
     const centreEntry = WorldGen.tileCache.get(WorldGen.tileKey(centreTX, centreTY));
     for (const temple of centreEntry?.objects || []) if (temple._sandboxTemple) {
       const record = (scene.save.temples ||= {})[temple.templeZone] ||= {};
       record.active = true;
-    }
-    if (centreEntry && !centreEntry.treasure) {
-      centreEntry.treasure = {
-        id: `sandbox_treasure_${centreTX}_${centreTY}`,
-        x: targetWorldX,
-        y: targetWorldY - cellM,
-      };
-    }
-    // ...and a GREAT X (loot.js GREAT_X) one cell north-east of spawn.
-    if (centreEntry && !(centreEntry.extraTreasures ||= []).some(t => t.great === true)) {
-      centreEntry.extraTreasures.push({
-        id: `sandbox_great_x_${centreTX}_${centreTY}`, great: true,
-        x: targetWorldX + cellM,
-        y: targetWorldY - cellM,
-      });
     }
 
     installSceneLabels(scene, gridOriginIX, gridOriginIY, centreTX, centreTY,
@@ -1490,6 +1512,9 @@
         && !CARRIED_ITEM_SPEC[stack.id]?.projectileReduction);
       scene.buildInventoryDOM?.();
     }
+    if (global.Sandbox.destination?.id === 'wands') {
+      seedWandPractice(scene, centreEntry, playerCellIX, playerCellIY);
+    }
 
     // Seed runtime state that lives outside the tile entry — planted crops,
     // placed rocks, released pets, scarecrows, coin drops, extra treasures.
@@ -1499,7 +1524,7 @@
     const origin = tileCellToAbs(scene, centreTX, centreTY,
       gridOriginIX + yard.lx, gridOriginIY + yard.ly);
     installHazardFloors(scene, centreTX, centreTY);
-    const labDepth = SandboxDestinations.find(params.get('sandboxZone'))?.depth;
+    const labDepth = global.Sandbox.destination?.depth;
     if (labDepth >= 1 && labDepth <= 3) {
       scene.depth = scene.save.depth = labDepth;
       WorldGen.setDepth(labDepth);
@@ -1508,13 +1533,13 @@
     installControls(params);
     scene._sandboxHazardOrigin = origin;
     scene._sandboxHazardFixtures = null;
-    if ((scene.depth >= 1 && scene.depth <= 3) || SandboxDestinations.find(params.get('sandboxZone'))?.scene === 'HAZARDS'
+    if ((scene.depth >= 1 && scene.depth <= 3) || global.Sandbox.destination?.scene === 'HAZARDS'
         || params.get('sandboxScene')?.toUpperCase() === 'HAZARDS') seedHazardState(scene, origin);
   }
 
   function installControls(params) {
-    if (typeof document === 'undefined' || !document.querySelector) return;
-    const menu = document.querySelector('#devtools');
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const menu = document.getElementById('menu-items');
     if (!menu || document.getElementById('sandbox-controls')) return;
     const panel = document.createElement('details');
     panel.id = 'sandbox-controls';
@@ -1522,17 +1547,21 @@
     title.textContent = 'Sandbox test lab';
     panel.append(title);
     panel.style.cssText = 'padding:8px;display:block;border-top:1px solid #555';
+    menu.prepend(panel);
     if (typeof FloorSandbox !== 'undefined' && FloorSandbox.active()) {
       const back = document.createElement('a');
       const map = FloorSandbox.read();
       back.href = map.returnUrl || 'tools/floor-viewer.html?seed=' + map.seed;
       back.textContent = map.scenario ? 'Return to variant planner' : 'Return to floor viewer';
-      if (map.title) title.textContent = map.title;
+      if (map.title) title.textContent += ' · ' + map.title;
       const reload = document.createElement('button');
       reload.textContent = 'Restart this map';
-      reload.onclick = () => location.reload();
+      reload.onclick = () => {
+        const url = new URL(location.href);
+        url.searchParams.delete('reset');
+        location.href = url.href;
+      };
       panel.append(back, reload);
-      menu.parentElement.prepend(panel);
       return;
     }
     const destination = document.createElement('select');
@@ -1566,10 +1595,12 @@
     go.onclick = () => {
       const url = new URL(SandboxDestinations.href(destination.value), location.href);
       url.searchParams.set('sandboxKit', kit.value);
+      for (const flag of ['skipStory', 'skipTutorial', 'autoTorch']) {
+        if (params.has(flag)) url.searchParams.set(flag, params.get(flag));
+      }
       location.href = url.href;
     };
     panel.append(destination, kit, go);
-    menu.parentElement.prepend(panel);
   }
 
   // Equip one of every relic + armor piece at T3 (see note above), and top the
@@ -1665,7 +1696,8 @@
   function resetFixtureProgress(scene, entry) {
     const save = scene.save;
     const ids = new Set(['objects', 'creatures', 'wildplants', 'extraTreasures']
-      .flatMap(key => (entry?.[key] || []).flatMap(o => [o.id, `sandbox-L1-${o.id}`])));
+      .flatMap(key => (entry?.[key] || []).flatMap(o => [o.id, `sandbox-L1-${o.id}`, `sandbox-L2-${o.id}`])));
+    if (entry?.treasure) ids.add(entry.treasure.id);
     // Hive offspring inherit their fixture's identity. Reset their defeat
     // ledger too, otherwise serial 1 would still be dead after restarting.
     const hiveIds = (entry?.objects || []).filter(o => o.kind === 'hive' || o.hive).map(o => o.id);
@@ -1808,7 +1840,7 @@
       const plaza = sceneByName('PLAZA');
       const cellOf = (p) => `${Math.floor((p.x - centreTX * tileEdgeM) / cellM)}_${Math.floor((p.y - centreTY * tileEdgeM) / cellM)}`;
       const taken = new Set([...centreEntry.objects, ...centreEntry.wildplants, ...centreEntry.coinDrops,
-        ...(save.fires || []), ...(centreEntry.treasure ? [centreEntry.treasure] : [])].map(cellOf));
+        ...centreEntry.extraTreasures, ...(save.fires || []), centreEntry.treasure].map(cellOf));
       const free = [];
       for (let dy = plaza.h - 1; dy >= 0; dy--) {
         for (let dx = 0; dx < plaza.w; dx++) {
@@ -1884,7 +1916,7 @@
       const entry = makeTileEntry({ tx: x, ty: y, cellsPerEdge: n, tileEdgeM: edge, cellM: edge / n,
         populate(c) { c.grid.fill(T.CAVE_FLOOR); } });
       entry.depth = depth;
-      // Keep the entrance's exact data cell on both authored floors. L1 has
+      // Keep the entrance's exact data cell on each authored floor. L1 has
       // no down stair: its ordinary descent requires a rope or elevator.
       entry.objects.push(...(surface?.objects || [])
         .filter(o => o._sandboxProbe === 'cave-entrance')
@@ -1974,6 +2006,25 @@
     }
   }
 
+  function seedWandPractice(scene, entry, ix, iy) {
+    const save = scene.save;
+    const grassWand = 'grass_wand';
+    const sownIds = new Set();
+    for (let dx = 1; dx <= wandPlotWidth; dx++) {
+      sownIds.add(WorldGen.cellId('sown_' + WAND_SPEC[grassWand].sows, entry.tx, entry.ty, ix + dx, iy));
+    }
+    save.barricades = (save.barricades || []).filter(plant => !sownIds.has(plant.id));
+    entry.wildplants = entry.wildplants.filter(plant => !sownIds.has(plant.id));
+    delete save.wandCharges;
+    save.selSlot = save.inv.findIndex(stack => stack.id === grassWand);
+    save.selGear = null;
+    save.invCat = invCatForItem(grassWand);
+    scene._invCatPage = INV_CAT_BY_KEY[save.invCat].page;
+    const position = scene.invDisplayEntriesForCat(save.invCat).findIndex(slot => slot.idx === save.selSlot);
+    save.invPage = Math.floor(position / 5);
+    scene.buildInventoryDOM();
+  }
+
   function seedMechanicsState(scene, entry) {
     const save = scene.save;
     seedFruitState(save, entry);
@@ -2040,17 +2091,22 @@
     }
     const yard = sceneByName('HAZARDS');
     const rocks = sceneByName('ROCK');
-    addLabel('L1 MINING · FLINT', originIX + rocks.lx + 3, originIY + rocks.ly + 6, 1);
+    addLabel('L2 MINING · FLINT', originIX + rocks.lx + 3, originIY + rocks.ly + 6, 2);
     const label = (text, x, y, depth, reset = false) => addLabel(text,
       originIX + yard.lx + x, originIY + yard.ly + y, depth, reset);
-    for (const depth of [0, 1, 2]) label('RESET HAZARDS', 2, 4, depth, true);
+    for (const depth of [0, 1, 2, 3]) {
+      label('RESET HAZARDS', 2, 4, depth, true);
+      EnvironmentHazards.ventKinds(depth).forEach((kind, i) => label(kind.toUpperCase(), 3 + i * 4, 3, depth));
+      if (WorldGen.floorProfile(depth).pressureTraps) {
+        label('BALL → PLATE', 4, 8, depth);
+        label('WALL → PLATE', 14, 8, depth);
+      }
+    }
     label('RESET HAZARDS', 20, 3, 1, true);
+    label('CAVE-IN', 20, 4, 1);
     label('SURFACE ↑ · ROPE ↓', 22, 11, 1);
     label('RETURN TO L1 ↑', 22, 11, 2);
-    [['CONFUSION', 3, 3, 1], ['CAVE-IN', 20, 4, 1],
-      ['POISON', 3, 3, 2], ['FIRE', 7, 3, 2], ['PARALYSIS', 11, 3, 2],
-      ['BALL → PLATE', 4, 8, 2], ['WALL → PLATE', 14, 8, 2]]
-      .forEach(([text, x, y, depth]) => label(text, x, y, depth));
+    label('RETURN TO L2 ↑', 22, 11, 3);
     // Re-position labels from their world coord every frame so they follow the
     // camera. wanderCreatures runs each scene tick and we own the reference, so
     // wrap it (a direct scene.update patch doesn't intercept Phaser's binding).
