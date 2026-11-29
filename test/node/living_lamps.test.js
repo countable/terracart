@@ -152,7 +152,7 @@ const way = (cls) => ({ id: 9, type: 2, tags: { class: cls },
 const mkEntry = (cls) => ({ cellsPerEdge: N, tileEdgeM: TILE_EDGE_M,
   layers: [{ name: 'transportation', extent: EXTENT, features: [way(cls)] }] });
 const scene = (over) => Object.assign({
-  depth: 0, save: { energy: 10, reachUpgrades: 0, trail: { greeted: true } }, cellM: CELL_M, cellsPerTile: N, mPerPx: M_PER_PX,
+  depth: 0, save: { energy: 10, reachUpgrades: 0, trail: { greeted: true }, inv: [{ id: 'engineer_ring', count: 1 }] }, cellM: CELL_M, cellsPerTile: N, mPerPx: M_PER_PX,
   originPx: { x: 0, y: 0 }, startWorldM: { x: 0, y: 0 }, feetOffsetM: 0,
   playerM: { x: 0, y: 0 }, peekM: { x: 0, y: 0 }, gpsM: { x: 0, y: 0 },
   toasts: [], _toast(text, opts) { this.toasts.push({ text, opts }); },
@@ -178,6 +178,88 @@ const withTile = (entry, fn) => {
 // Stand the feet on lamp L (its verge point), and move them well away.
 const standAt = (s, L) => { s.playerM = { x: L.x, y: L.y }; };
 const walkAway = (s) => { s.playerM = { x: 5, y: 5 }; };
+
+test('living lamps: a WALKING PATH is pre-repaired and its lamps light as the feet pass, no ring', () => {
+  const entry = mkEntry('footway');
+  withTile(entry, (clock) => {
+    const s = scene({ save: { energy: 10, reachUpgrades: 0, trail: { greeted: true } } });
+    const lamps = s._streetLampsForTile(0, 0, entry);
+    assert.gt(lamps.length, 0, 'the path stands lamps');
+    const L = lamps.find(l => l.s > 100 && l.s < 200);
+    assert.truthy(L.path, 'a path lamp');
+    // Mended from the start: a tap finds nothing to repair, and the save holds no row.
+    const hit = s._roadSectionAt(L.x, TILE_EDGE_M / 2);
+    assert.eq(hit.todo.length, 0, 'nothing to repair on a path');
+    assert.truthy(Streets.covers(Streets.restoredList(s.save, L.tileKey, L.lineKey, L.path), L.s));
+    assert.falsy(s.save.streets, 'pre-repaired is not a save delta');
+    // Walking up lights it, without the Engineer's Ring, and pays its visit credit.
+    walkAway(s); s._visitStreetLamps(T0);
+    standAt(s, L);
+    assert.gt(s._visitStreetLamps(T0), 0, 'the first visit pays');
+    assert.eq(Streets.lampVisitAt(s.save, L.id), T0, 'lit by walking past');
+    // The frame list reads the same pre-repaired answer for a path lamp.
+    const updateSrc = SCENE_SRC.slice(SCENE_SRC.indexOf('  _updateStreetLamps() {'), SCENE_SRC.indexOf('  // THE RIPEN PASS.'));
+    assert.truthy(/Streets\.restoredList\(this\.save, L\.tileKey, L\.lineKey, L\.path\)/.test(updateSrc), 'a path lamp counts as restored');
+  });
+  // A street still waits for a tap (or the ring).
+  const road = mkEntry('minor');
+  withTile(road, () => {
+    const s = scene({ save: { energy: 10, reachUpgrades: 0, trail: { greeted: true } } });
+    const L = s._streetLampsForTile(0, 0, road).find(l => l.s > 100 && l.s < 200);
+    assert.gt(s._roadSectionAt(L.x, TILE_EDGE_M / 2).todo.length, 0, 'a road is dilapidated');
+  });
+});
+
+// Regression: a fresh save walking a lit footway banked metres, and banked
+// metres are Trail.repairEnabled's opt-in, so the "Fix it?" question was
+// skipped. The lamp still lights; the walk banks nothing until opted in.
+test('living lamps: before the repair opt-in a path lamp lights but banks nothing', () => {
+  const entry = mkEntry('footway');
+  withTile(entry, () => {
+    const s = scene({ save: { energy: 10, reachUpgrades: 0, trail: {} } });
+    assert.falsy(Trail.repairEnabled(s.save), 'a fresh save has not opted in');
+    const L = s._streetLampsForTile(0, 0, entry).find(l => l.s > 100 && l.s < 200);
+    walkAway(s); s._visitStreetLamps(T0);
+    standAt(s, L);
+    assert.eq(s._visitStreetLamps(T0), 0, 'no metres before the opt-in');
+    assert.eq(Streets.lampVisitAt(s.save, L.id), T0, 'the lamp is still lit by walking past');
+    assert.falsy(Trail.repairEnabled(s.save), 'walking by is never the opt-in');
+  });
+});
+
+test("living lamps: without the Engineer's Ring walking past relights nothing; a tap does", () => {
+  const entry = mkEntry('minor');
+  withTile(entry, (clock) => {
+    const flashes = [];
+    const s = scene({ save: { energy: 10, reachUpgrades: 0, trail: { greeted: true } }, flash(t) { flashes.push(t); } });
+    const lamps = s._streetLampsForTile(0, 0, entry);
+    const L = lamps.find(l => l.s > 100 && l.s < 200);
+    standAt(s, L);
+    const hit = s._roadSectionAt(L.x, TILE_EDGE_M / 2);
+    assert.gt(hit.lamps, 0, 'the section has lamps');
+    // The tap mends the section and lights its lamps for nothing extra.
+    assert.truthy(s._tapRoadSection(hit));
+    const repaired = s.save.trail.metres;
+    assert.eq(Streets.lampVisitAt(s.save, L.id), T0, 'the repair lit its lamp');
+    // Walking past, a day later, relights nothing without the ring…
+    clock.at(24 * H); walkAway(s); s._visitStreetLamps(T0 + 24 * H);
+    standAt(s, L);
+    assert.eq(s._visitStreetLamps(T0 + 24 * H), 0, 'no walk-by relight without the ring');
+    assert.eq(Streets.lampVisitAt(s.save, L.id), T0);
+    // …but a tap on the mended section relights every lamp on it, for credit.
+    const relight = s._roadSectionAt(L.x, TILE_EDGE_M / 2);
+    assert.eq(relight.todo.length, 0, 'already mended');
+    assert.truthy(s._tapRoadSection(relight));
+    const want = hit.lamps * L.creditM * Streets.LAMP_CREDIT_SHARE;
+    assert.inRange(s.save.trail.metres - repaired, want - 1e-6, want + 1e-6, 'each lamp pays its full fade credit');
+    assert.eq(Streets.lampVisitAt(s.save, L.id), T0 + 24 * H, 'relit');
+    // Tapped again at once: lit, nothing more to pay.
+    const before = s.save.trail.metres;
+    assert.truthy(s._tapRoadSection(s._roadSectionAt(L.x, TILE_EDGE_M / 2)));
+    assert.eq(s.save.trail.metres, before, 'a lamp relit a moment ago pays nothing');
+    assert.eq(flashes.pop(), TAP_RELIGHT_FRESH_LINE);
+  });
+});
 
 test('living lamps: a visit to a lit lamp pays its credit onto the ladder, popped on its cell', () => {
   const entry = mkEntry('minor');

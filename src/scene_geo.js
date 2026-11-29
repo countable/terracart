@@ -48,6 +48,33 @@ const RING_IDLE_FRAME_MS = 34;
 const TILE_RETRY_BASE_MS = 4000;
 const TILE_RETRY_MAX_MS = 60000;
 
+// THE SCREEN WAKE LOCK'S IDLE RULE. The lock keeps the screen on for a walk;
+// held unconditionally it also kept a phone left on a table awake — screen,
+// GPS and the game loop — until the battery was flat. The lock is held only
+// while the player is PRESENT: a touch or key in the last IDLE_MS, or the body
+// more than MOVE_M from where it stood when they last showed up (a walk with
+// the phone in hand; MOVE_M sits past a resting fix's jitter). Once neither
+// holds, the lock is released and the phone's own screen timeout takes over;
+// hiding the page then pauses the loop and drops the GPS watch (setupLifecycle).
+// Any touch takes the lock back.
+const WakeIdle = {
+  IDLE_MS: 5 * 60 * 1000,
+  MOVE_M: 20,
+  POLL_MS: 30 * 1000,
+  create(now) { return { at: now, x: null, y: null }; },
+  touch(state, now) { state.at = now; state.x = state.y = null; },
+  // Should the lock be held at `now`, with the body at `pos` (world metres)?
+  present(state, now, pos) {
+    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+      if (state.x == null) { state.x = pos.x; state.y = pos.y; }
+      else if (Math.hypot(pos.x - state.x, pos.y - state.y) > WakeIdle.MOVE_M) {
+        state.at = now; state.x = pos.x; state.y = pos.y;
+      }
+    }
+    return now - state.at < WakeIdle.IDLE_MS;
+  },
+};
+
 class SceneGeo {
   // Called from the safety-splash button click (or from create() if the
   // modal was already dismissed when the scene loaded). Idempotent: safe
@@ -111,25 +138,49 @@ class SceneGeo {
   }
 
   // === Power / lifecycle ===
-  // Keep the screen awake while the game is foreground, and pause the game +
-  // GPS watch whenever the tab is backgrounded. The OS automatically releases
-  // the wake lock when the tab loses visibility, so it has to be re-requested
-  // on each visibility→visible transition.
+  // Keep the screen awake while the player is present (WakeIdle), and pause
+  // the game + GPS watch whenever the tab is backgrounded. The OS automatically
+  // releases the wake lock when the tab loses visibility, so it has to be
+  // re-requested on each visibility→visible transition.
   setupLifecycle() {
     // Wake Lock — best-effort; not all browsers support it (e.g. iOS < 16.4).
     this._wakeLock = null;
+    let wakePending = false;
+    const wakeIdle = this._wakeIdle = WakeIdle.create(Date.now());
     const acquireWakeLock = async () => {
-      if (!('wakeLock' in navigator)) return;
+      if (!('wakeLock' in navigator) || this._wakeLock || wakePending) return;
+      wakePending = true;
       try {
-        this._wakeLock = await navigator.wakeLock.request('screen');
-        this._wakeLock.addEventListener('release', () => { this._wakeLock = null; });
+        const lock = await navigator.wakeLock.request('screen');
+        // 'release' fires for our own WakeIdle release and the OS's on hide
+        // alike, so the load profile's held time closes on either.
+        lock.addEventListener('release', () => {
+          if (this._wakeLock === lock) this._wakeLock = null;
+          window.__boot?.state?.('screen wake lock', false);
+        });
+        this._wakeLock = lock;
+        window.__boot?.state?.('screen wake lock', true);
       } catch (e) {
         // User-facing failure modes: page not visible, battery saver, etc.
         // No need to surface — the screen just times out normally.
         this._wakeLock = null;
-      }
+      } finally { wakePending = false; }
     };
     acquireWakeLock();
+    // Presence: any touch or key takes the lock back at once; the poll lets
+    // it go once WakeIdle says nobody is there. Capture phase, so a dialog
+    // that stops propagation still counts.
+    const onPresence = () => {
+      WakeIdle.touch(wakeIdle, Date.now());
+      if (!this._wakeLock && document.visibilityState !== 'hidden') acquireWakeLock();
+    };
+    document.addEventListener('pointerdown', onPresence, { capture: true, passive: true });
+    document.addEventListener('keydown', onPresence, { capture: true, passive: true });
+    setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      if (WakeIdle.present(wakeIdle, Date.now(), this.playerM)) { if (!this._wakeLock) acquireWakeLock(); }
+      else if (this._wakeLock) { const lock = this._wakeLock; this._wakeLock = null; lock.release().catch(() => {}); }
+    }, WakeIdle.POLL_MS);
 
     // Visibility lifecycle: pause game + GPS when hidden, resume on return.
     const onVis = () => {
@@ -186,8 +237,9 @@ class SceneGeo {
             if (this._tileRetryTimer) { clearTimeout(this._tileRetryTimer); this._tileRetryTimer = null; }
             this.ensureTilesAround().catch(() => {});
           }
-          // Wake lock is auto-released on hide; re-acquire on return.
-          if (!this._wakeLock) acquireWakeLock();
+          // Wake lock is auto-released on hide; re-acquire on return —
+          // coming back to the game is presence.
+          onPresence();
         } catch (e) { this._reportLoopError?.(e); }
       }
     };

@@ -25,6 +25,7 @@
     _placePendingHomeFirepit: lift('_placePendingHomeFirepit'), _firepitGroundOK: lift('_firepitGroundOK'),
     _makeStarterTrailer: lift('_makeStarterTrailer'), _homeDoorSideToStreet: lift('_homeDoorSideToStreet'),
     _homeNearestStreet: lift('_homeNearestStreet'), ensureStarterTrailerObject: lift('ensureStarterTrailerObject'),
+    ensureHomeElevatorObject: lift('ensureHomeElevatorObject'),
     clearHomeFooting: lift('clearHomeFooting'), _homeFootingAnchor: lift('_homeFootingAnchor'),
     _eraseHomeBuildings: lift('_eraseHomeBuildings'), _homeFootingAt: lift('_homeFootingAt'),
     _stampHomeFootprint: lift('_stampHomeFootprint'), _unstampHomeFootprint: lift('_unstampHomeFootprint'),

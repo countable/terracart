@@ -24,11 +24,11 @@ function scene(id, creatures = []) {
     WorldGen: { forEachItemNear: (_kind, _tx, _ty, visit) => creatures.forEach(visit) },
     Particles: { onScreen: (_scene, x, y) => x >= 0 && x < 100 && y >= 0 && y < 100 },
     monsterRout: c => { c.routed = true; }, shortDuration: () => '15m',
-    THUNDER_FLASH_MS: 350,
+    THUNDER_FLASH_MS: 350, WAND_CASTS: { fireball_scroll: '_castFireball' },
   };
   Object.assign(deps, TABLE(deps));
   for (const name of ['_selectedConsumable', '_consumeSelected', '_finishInventoryChange', '_spendScroll', '_enemiesWhere',
-    '_onscreenEnemies', '_castOnFoes', 'useFireballScroll', 'useTreasureMap']) {
+    '_onscreenEnemies', '_castOnFoes', 'useFireballScroll', '_castFireball', 'useTreasureMap', '_castWand']) {
     s[name] = method(name, deps);
   }
   s.useFearScroll = () => s._castOnFoes('fear_scroll');
@@ -94,6 +94,25 @@ test('scroll actions: fear retreats every visible foe and cancels pending attack
   assert.eq(c._startX, 20); assert.eq(c._targetY, 30);
   assert.falsy(c._attackWindupUntil); assert.falsy(c._lungeWindupUntil); assert.falsy(c._abilityWindupUntil);
   assert.eq(c._statusPop?.label, Combat.STATUS_LOOKS.fear.label, 'the status announces itself (Combat.applyFear)');
+});
+
+test('scroll actions: a scroll wand casts its scroll for a charge and is never spent', () => {
+  const c = { id: 'goblin', kind: 'goblin', x: 20, y: 30 };
+  const s = scene('fear_wand', [c]);
+  assert.eq(s._castWand('fear_wand'), true);
+  assert.truthy(c.routed, 'the fear scroll\'s own rout');
+  assert.eq(s.save.inv[0].count, 2, 'the wand is kept');
+  assert.eq(wandChargesLeft(s.save, 'fear_wand'), 4);
+  assert.eq(s.save.usedScrolls, undefined, 'a wand teaches no recipe');
+  const none = scene('fear_wand', [{ id: 'far', kind: 'goblin', x: 200, y: 200 }]);
+  assert.eq(none._castWand('fear_wand'), false);
+  assert.eq(wandChargesLeft(none.save, 'fear_wand'), 5, 'no target keeps the charge');
+  const fire = scene('fireball_wand');
+  assert.eq(fire._castWand('fireball_wand'), true);
+  assert.eq(fire._shots[0].projectile, 'fireball');
+  fire.save.wandCharges.fireball_wand = { used: 5, readyAt: Date.now() + 60000 };
+  assert.eq(fire._castWand('fireball_wand'), false, 'a resting wand refuses');
+  assert.eq(fire._shots.length, 1);
 });
 
 test('scroll actions: sleep powder applies the existing sleep field without teaching a scroll', () => {

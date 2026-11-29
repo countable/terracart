@@ -1222,27 +1222,110 @@
       "selectable": false,
       "ground": "GRASS",
       "background": {
-        "densityFalloff": "none",
-        "phaseOrigin": "settled_poi_global_cell_hash",
-        "orientation": "quarter_turn_toward_approach",
-        "nominalDensity": 0.17,
-        "materialDensity": {
-          "grass": 0.14,
-          "shell": 0.03
-        },
-        "type": "seeded_scatter",
-        "seed": "anchor_key + variant_id + global_cell_coordinates",
-        "sampling": "one_hash_for_occupancy_then_independent_hash_for_material",
-        "previewCells": [
-          24,
-          24
+        "type": "repeat_motif",
+        "repeatCells": [
+          6,
+          6
         ],
+        "slots": [
+          {
+            "at": [
+              1,
+              1
+            ],
+            "material": "grass"
+          },
+          {
+            "at": [
+              2,
+              1
+            ],
+            "material": "grass"
+          },
+          {
+            "at": [
+              0,
+              2
+            ],
+            "material": "grass"
+          },
+          {
+            "at": [
+              1,
+              2
+            ],
+            "material": "flowers"
+          },
+          {
+            "at": [
+              2,
+              2
+            ],
+            "material": "flowers"
+          },
+          {
+            "at": [
+              3,
+              2
+            ],
+            "material": "grass"
+          },
+          {
+            "at": [
+              1,
+              3
+            ],
+            "material": "flowers"
+          },
+          {
+            "at": [
+              2,
+              3
+            ],
+            "material": "grass"
+          },
+          {
+            "at": [
+              5,
+              3
+            ],
+            "material": "shell"
+          },
+          {
+            "at": [
+              4,
+              4
+            ],
+            "material": "shell"
+          }
+        ],
+        "gapScatter": {
+          "material": "grass",
+          "chance": 0.18,
+          "attraction": {
+            "materials": [
+              "grass",
+              "flowers"
+            ],
+            "radiusCells": 3,
+            "floor": 0.15
+          }
+        },
+        "densityFalloff": "none",
+        "phaseOrigin": "settled_poi_at_declared_motif_cell",
+        "orientation": "seeded_quarter_turn",
+        "nominalDensity": 0.3500674682568402,
+        "materialDensity": {
+          "grass": 0.2111785793679513,
+          "flowers": 0.08333333333333333,
+          "shell": 0.05555555555555555
+        },
         "poiOrigin": {
           "cell": [
-            0,
-            0
+            4,
+            1
           ],
-          "role": "scatter_seed_origin"
+          "role": "open_lawn_beside_dune_clump"
         }
       },
       "poi": {
@@ -1332,7 +1415,7 @@
       "guards": {
         "mode": "none"
       },
-      "atmosphere": "A grassy beach park with open walking space and washed-up shells. The adjoining sand keeps its own beach nexus.",
+      "atmosphere": "A grassy beach park of dune-grass clumps round pale sea-flowers, shells washed up on their seaward side, with open lawn lanes between. The adjoining sand keeps its own beach nexus.",
       "materialLooks": {
         "shrub": "palm"
       }
@@ -7852,6 +7935,7 @@
     },
     "foundationSizeCells": 5,
     "sapphireAbundanceMultiplier": 0.25,
+    "stripMineMushroomShare": 0.08,
     "clusterGapCells": 3,
     "sourceJoinM": 2,
     "siteNames": {

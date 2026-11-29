@@ -32,6 +32,32 @@
   const partOf = c => EnemyRoster.get(c.kind)?.bossPart;
   const coilsOf = entry => entry.creatures.filter(c => partOf(c) === 'coil');
 
+  // Regression: a pet's bite (scene_creatures.js) and a peer's kill
+  // (multiplayer.js) call resolveDefeat directly. The head must still be
+  // beaten there, never caught — a caught head left the next _tickSerpent
+  // reading pieces.head.kind of null every frame after a reload.
+  test('serpent: resolveDefeat itself beats the head, whoever felled it', () => {
+    const entry = { creatures: [], objects: [] };
+    withWorld(entry, () => {
+      const start = APP_JS_SRC.indexOf("\n  resolveDefeat(victim, source = 'player') {");
+      const end = APP_JS_SRC.indexOf('\n  }\n', start);
+      assert.gt(start, -1, 'resolveDefeat found in app.js');
+      const lifted = new Function(`return {\n${APP_JS_SRC.slice(start + 1, end + 4)}\n};`)();
+      const s = bossScene(entry), now = Date.now();
+      s.resolveDefeat = lifted.resolveDefeat;
+      const record = BossEncounters.start(s.save, 'serpent', KEY, { own: true, depth: 0 }, now);
+      s._spawnSerpent(KEY, { x: 20, y: 0, h: Math.PI });
+      const { head } = s._serpentPieces(KEY);
+      head._hp = 0;
+      s.resolveDefeat(head, 'pet');
+      assert.eq(s.save.caught.length, 0, 'a pet\'s kill never catches the head');
+      assert.truthy(head._beaten && record.headBeaten, 'it is beaten instead');
+      entry.creatures = [];
+      s._tickSerpent(KEY, 0.1, 1, record, now);
+      assert.truthy(s._serpentPieces(KEY).head, 'a reload re-raises the head');
+    });
+  });
+
   test('serpent piece gather stays on its registered host tile', () => {
     const entry = { creatures: [], objects: [] };
     withWorld(entry, () => {

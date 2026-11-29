@@ -537,9 +537,9 @@
     "Park character:park_character_common": Object.freeze([{"kind":"goblin_runt","category":"enemy","per1000":0.5,"signature":true}]),
     "Nexus:marine_meadow": Object.freeze([{"kind":"crab","category":"enemy","per1000":0.5,"signature":true}]),
     "Nexus:quarry-crater": Object.freeze([{"kind":"wurm","category":"enemy","per1000":0.5,"signature":true}]),
-    "Roads and paths:lantern": Object.freeze([{"kind":"ghost","category":"enemy","per1000":0.5,"signature":true,"time":"night"}]),
-    "Roads and paths:barricade": Object.freeze([{"kind":"spear_goblin","category":"enemy","per1000":0.5,"signature":true},{"kind":"goblin_runt","category":"enemy","per1000":0.5}]),
-    "Roads and paths:greenway": Object.freeze([{"kind":"moss_slime","category":"enemy","per1000":0.5,"signature":true}]),
+    "Roads and paths:lantern": Object.freeze([{"kind":"cat","category":"fauna","per1000":16},{"kind":"ghost","category":"enemy","per1000":0.5,"signature":true,"time":"night"}]),
+    "Roads and paths:barricade": Object.freeze([{"kind":"dog","category":"fauna","per1000":14},{"kind":"spear_goblin","category":"enemy","per1000":0.5,"signature":true},{"kind":"goblin_runt","category":"enemy","per1000":0.5}]),
+    "Roads and paths:greenway": Object.freeze([{"kind":"rabbit","category":"fauna","per1000":14},{"kind":"butterfly","category":"fauna","per1000":6},{"kind":"moss_slime","category":"enemy","per1000":0.5,"signature":true}]),
     "Roads and paths:parkpath": Object.freeze([{"kind":"plant","category":"enemy","per1000":0.5,"signature":true}]),
     "Roads and paths:snare": Object.freeze([{"kind":"goblin_trapper","category":"enemy","per1000":0.5,"signature":true},{"kind":"goblin_runt","category":"enemy","per1000":0.5}]),
     "Roads and paths:goblin_gang": Object.freeze([{"kind":"goblin_runt","category":"enemy","per1000":0.5,"signature":true}]),
@@ -552,10 +552,17 @@
     "Roads and paths:confusion_path": Object.freeze([{"kind":"pink_ghost","category":"enemy","per1000":0.5,"signature":true,"time":"night"}]),
     "Roads and paths:pottery": Object.freeze([{"kind":"snake","category":"enemy","per1000":0.5,"signature":true}]),
     "Roads and paths:trade": Object.freeze([{"kind":"thief","category":"enemy","per1000":0.5,"signature":true}]),
-    "Roads and paths:rocky_path": Object.freeze([{"kind":"sand_skeleton","category":"enemy","per1000":0.5,"signature":true}]),
-    "Roads and paths:grassy_lane": Object.freeze([{"kind":"snake","category":"enemy","per1000":0.5,"signature":true}]),
-    "Roads and paths:old_growth_path": Object.freeze([{"kind":"treant","category":"enemy","per1000":0.5,"signature":true},{"kind":"owlbear","category":"enemy","per1000":0.5}]),
-    "Roads and paths:haunted_forest_path": Object.freeze([{"kind":"ghost","category":"enemy","per1000":0.5,"signature":true,"time":"night"}]),
+    "Roads and paths:rocky_path": Object.freeze([{"kind":"rabbit","category":"fauna","per1000":10},{"kind":"dog","category":"fauna","per1000":6},{"kind":"sand_skeleton","category":"enemy","per1000":0.5,"signature":true}]),
+    "Roads and paths:grassy_lane": Object.freeze([{"kind":"rabbit","category":"fauna","per1000":10},{"kind":"butterfly","category":"fauna","per1000":6},{"kind":"chicken","category":"fauna","per1000":5},{"kind":"snake","category":"enemy","per1000":0.5,"signature":true}]),
+    "Roads and paths:old_growth_path": Object.freeze([{"kind":"deer","category":"fauna","per1000":10},{"kind":"rabbit","category":"fauna","per1000":8},{"kind":"treant","category":"enemy","per1000":0.5,"signature":true},{"kind":"owlbear","category":"enemy","per1000":0.5}]),
+    "Roads and paths:haunted_forest_path": Object.freeze([{"kind":"crow","category":"fauna","per1000":16},{"kind":"ghost","category":"enemy","per1000":0.5,"signature":true,"time":"night"}]),
+    // PATH-THEME ANIMALS (owner, Nov 2026: "more animals along paths
+    // depending on variant", through this table rather than another spawner):
+    // the fauna rows on lantern, barricade, greenway, berry_trail and the five
+    // baseline themes. A theme with its own fauna row no longer borrows the
+    // land's (densityRows), so these rates sit above the land rows they replace.
+    "Roads and paths:berry_trail": Object.freeze([{"kind":"rabbit","category":"fauna","per1000":18}]),
+    "Roads and paths:way_of_variety": Object.freeze([{"kind":"chicken","category":"fauna","per1000":8},{"kind":"rabbit","category":"fauna","per1000":6},{"kind":"butterfly","category":"fauna","per1000":5}]),
     "Roads and paths:causeway": Object.freeze([{"kind":"giant_crab","category":"enemy","per1000":0.5,"signature":true}]),
   });
   const SIGNATURE_ENEMIES = Object.freeze({"Terrain:GRASS":{"kind":"slime","owned":false},"Terrain:RESIDENTIAL":{"kind":"thief","owned":false},"Terrain:FOREST":{"kind":"boar","owned":false},"Terrain:FARMLAND":{"kind":"snake","owned":false},"Terrain:WASTELAND":{"kind":"ash_zombie","owned":false},"Terrain:PARK":{"kind":"plant","owned":false},"Terrain:GROVE":{"kind":"treant","owned":false},"Terrain:WETLAND":{"kind":"golden_slime","owned":false},"Terrain:ORCHARD":{"kind":"farmer_goblin","owned":false},"Terrain:ROCK":{"kind":"skeleton_soldier","owned":false},"Terrain:ROCKY_GROUND":{"kind":"sand_skeleton","owned":false},"Terrain:SAND":{"kind":"giant_crab","owned":false},"Terrain:SCHOOL":{"kind":"goblin_runt","owned":false},"Terrain:COMMERCIAL":{"kind":"goblin","owned":false},"Terrain:INDUSTRIAL":{"kind":"marsh_zombie","owned":false},"Terrain:PLAYGROUND":{"kind":"mini_slime","owned":false},"Terrain:PITCH":{"kind":"goblin_runt","owned":false},"Terrain:CHURCHYARD":{"kind":"ghost","owned":false},"Terrain:TAR_YARD":{"kind":"fire_slime","owned":false},"Terrain:GOLF":{"kind":"slime","owned":false},"Terrain:WATER":{"kind":"jellyfish","owned":false},"Terrain:PIER":{"kind":"pirate_grunt","owned":false},"Park character:park_character_meadow":{"kind":"slime","owned":false},"Park character:park_character_wooded":{"kind":"boar","owned":false},"Park character:park_character_formal":{"kind":"plant","owned":false},"Park character:park_character_common":{"kind":"goblin_runt","owned":false},"Nexus:meadow":{"kind":"slime","owned":false},"Nexus:marine_meadow":{"kind":"crab","owned":false},"Nexus:mushroom_grove":{"kind":"mushroom_monster","owned":false},"Nexus:orchard":{"kind":"farmer_goblin","owned":false},"Nexus:formal_garden":{"kind":"plant","owned":false},"Nexus:hedge_garden":{"kind":"spider","owned":false},"Nexus:ancient_grove":{"kind":"treant","owned":false},"Nexus:sacred_grove":{"kind":"dryad","owned":false},"Nexus:stone_garden":{"kind":"skeleton","owned":false},"Nexus:ordered_graves":{"kind":"skeleton_soldier","owned":false},"Nexus:overgrown_graves":{"kind":"zombie","owned":false},"Nexus:broken_masonry":{"kind":"club_goblin","owned":false},"Nexus:silent_circle":{"kind":"skeleton","owned":false},"Nexus:flint_field":{"kind":"club_goblin","owned":false},"Nexus:broken_depot":{"kind":"skeleton","owned":false},"Nexus:seep":{"kind":"golden_slime","owned":false},"Nexus:work_yard":{"kind":"club_goblin","owned":false},"Nexus:black_ring":{"kind":"skeleton_soldier","owned":false},"Nexus:mystic_reef":{"kind":"jellyfish","owned":false},"Nexus:pirate_cove":{"kind":"pirate_grunt","owned":false},"Nexus:shellwater_strand":{"kind":"giant_crab","owned":false},"Nexus:quarry-crater":{"kind":"wurm","owned":false},"Nexus:quarry-abandoned":{"kind":"cave_slime","owned":false},"Nexus:quarry-strip-mine":{"kind":"goblin","owned":false},"Nexus:quarry-stronghold":{"kind":"spear_goblin","owned":false},"Nexus:spooky_woods":{"kind":"treant","owned":true},"Roads and paths:hedgerow":{"kind":"goblin_runt","owned":true},"Roads and paths:overgrown":{"kind":"boar","owned":true},"Roads and paths:orchard":{"kind":"farmer_goblin","owned":true},"Roads and paths:pilgrim":{"kind":"sword_spirit","owned":false},"Roads and paths:lantern":{"kind":"ghost","owned":false},"Roads and paths:burned":{"kind":"fire_slime","owned":true},"Roads and paths:barricade":{"kind":"spear_goblin","owned":false},"Roads and paths:toadstool":{"kind":"mushroom_monster","owned":false},"Roads and paths:promenade":{"kind":"metal_slime","owned":true},"Roads and paths:greenway":{"kind":"moss_slime","owned":false},"Roads and paths:parkpath":{"kind":"plant","owned":false},"Roads and paths:snare":{"kind":"goblin_trapper","owned":false},"Roads and paths:thorny":{"kind":"plant","owned":false},"Roads and paths:goblin_gang":{"kind":"goblin_runt","owned":false},"Roads and paths:golden_path":{"kind":"golden_slime","owned":false},"Roads and paths:slime_trail":{"kind":"split_slime","owned":false},"Roads and paths:spider_path":{"kind":"spider","owned":true},"Roads and paths:poison_path":{"kind":"purple_slime","owned":false},"Roads and paths:fire_path":{"kind":"fire_slime","owned":false},"Roads and paths:paralysis_path":{"kind":"spider","owned":false},"Roads and paths:confusion_path":{"kind":"pink_ghost","owned":false},"Roads and paths:berry":{"kind":"goblin_runt","owned":true},"Roads and paths:berry_trail":{"kind":"giant_bear","owned":true},"Roads and paths:pottery":{"kind":"snake","owned":false},"Roads and paths:trade":{"kind":"thief","owned":false},"Roads and paths:rocky_path":{"kind":"sand_skeleton","owned":false},"Roads and paths:grassy_lane":{"kind":"snake","owned":false},"Roads and paths:old_growth_path":{"kind":"treant","owned":false},"Roads and paths:haunted_forest_path":{"kind":"ghost","owned":false},"Roads and paths:way_of_variety":{"kind":"snake","owned":true},"Roads and paths:causeway":{"kind":"giant_crab","owned":false}});
@@ -565,6 +572,16 @@
   function densityRows(owner, entry, index, shore = false) {
     const key = typeof owner === 'string' ? owner : owner?.key;
     let rows = DENSITY_ROWS[key] || [];
+    // A ROAD THEME WITH NO ANIMALS LENDS ITS GROUND BACK (owner, Nov 2026:
+    // "have the empty rows fall back"): its cells take the fauna rows of the
+    // land underneath (the generated grid's own terrain), so the five
+    // baseline themes no longer empty a town's verges of wildlife. Only
+    // fauna, only roads; the theme's own enemy rows stand, and a theme with
+    // any fauna row of its own keeps exactly those.
+    if (key?.startsWith('Roads and paths:') && entry && index != null && !rows.some(row => row.category === 'fauna')) {
+      const land = nameOf((entry.baseGrid || entry.grid)?.[index]);
+      if (land) rows = rows.concat(densityRows('Terrain:' + land, entry, index).filter(row => row.category === 'fauna'));
+    }
     // Park character replaces only the base park signature; it never adds a
     // second owner allowance, and cannot reach through Nexus/road ownership.
     if (key === 'Terrain:PARK' && entry && index != null) {
@@ -872,6 +889,8 @@
               _featureHome: { x: tx * tileM + request.lx, y: ty * tileM + request.ly, quiet: true },
               ...(member.ambush ? { ambush: true } : {}),
               ...(member._landEnemyReserve ? { _landEnemyReserve: true } : {}),
+              ...(member._streetGang ? { _streetGang: member._streetGang } : {}),
+              ...(member._nightOnly ? { _nightOnly: true } : {}),
               _habitatSpawn: { key: regionKey, profile: request._street, tx, ty, ...seat },
               _surfaceSpawn: { tx, ty, ...seat },
             }),

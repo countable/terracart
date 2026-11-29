@@ -1,7 +1,7 @@
 // Content-addressed resources survive deployments. HTML stays network-first;
 // tiles retain their independent offline cache. Keep two shell generations so
 // old tabs can still request their exact script URLs after a worker update.
-const SHELL_VERSION = 'shell-7195ac6f';
+const SHELL_VERSION = 'shell-cc7d5697';
 
 const RESOURCE_CACHE = 'terracart-resources-v1';
 const RESOURCE_MANIFEST = './__terracart_resource_manifest__';
@@ -179,6 +179,7 @@ const ASSET_HASHES = {
   "assets/Icons/Items/ThunderScroll.png": "96abb018",
   "assets/Icons/Items/Torch.png": "0c35a90b",
   "assets/Icons/Items/TrapDisarmKit.png": "451f7ff3",
+  "assets/Icons/Items/Wands.png": "e6b124c0",
   "assets/Icons/Items/WindScroll.png": "f2e04336",
   "assets/Icons/Items/WraithScroll.png": "4d7351f4",
   "assets/Icons/Items/commerce_key.png": "85bcd9fd",
@@ -284,7 +285,7 @@ const ASSET_HASHES = {
   "assets/Icons/SelectedItems/items.png": "76899171",
   "assets/Icons/StatusEffects/status-icons.png": "fe5d9c9f",
   "assets/Icons/coin.png": "4c9e7ebc",
-  "assets/Icons/dom-atlas.png": "3739dbb8",
+  "assets/Icons/dom-atlas.png": "7f02d05a",
   "assets/NPC/Ayo_human_idle.png": "39297eca",
   "assets/NPC/Ayo_human_walk.png": "ba53a101",
   "assets/NPC/Citizen_woman01_idle.png": "8ab400ca",
@@ -380,7 +381,9 @@ const ASSET_HASHES = {
   "assets/Objects/Approved/stair_down.png": "1ecf6813",
   "assets/Objects/Approved/stair_up.png": "e9a324ed",
   "assets/Objects/Approved/tar.png": "f3ede916",
+  "assets/Objects/Approved/tree_stumps.png": "20800c57",
   "assets/Objects/Approved/trees.png": "6ab39c9e",
+  "assets/Objects/Approved/wheelbarrow.png": "80fcc75f",
   "assets/Objects/AuthoredBuildings/FDR_Blacksmith.png": "ee44c2b7",
   "assets/Objects/AuthoredBuildings/flat-adobe.png": "217864ca",
   "assets/Objects/AuthoredBuildings/flat-rooftop.png": "cb9fc7c2",

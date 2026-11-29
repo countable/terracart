@@ -26,6 +26,8 @@
     _homeDoorSideToStreet: lift('_homeDoorSideToStreet'),
     _homeNearestStreet: lift('_homeNearestStreet'),
     ensureStarterTrailerObject: lift('ensureStarterTrailerObject'),
+    ensureHomeElevatorObject: lift('ensureHomeElevatorObject'),
+    _elevatorHomePosition: lift('_elevatorHomePosition'),
     clearHomeFooting: lift('clearHomeFooting'),
     _homeFootingAnchor: lift('_homeFootingAnchor'),
     _eraseHomeBuildings: lift('_eraseHomeBuildings'),
@@ -434,9 +436,15 @@
     const before = JSON.stringify({ grid: [...e.grid], owners: [...e.owners], shapes: e.buildingShapes });
     withTile(e, () => {
       const p = at(30, 30);
-      s._placeHome(p.x, p.y);
+      const old = at(10, 10);
+      s._placeHome(old.x, old.y);
+      s.save.homeElevator = { id: 'old-lift', x: old.x, y: old.y, homeKey: 'former-site' };
+      s.save.elevators = { repaired: true };
+      e.objects.push({ kind: 'staircase', id: 'old-lift', ...old });
+      assert.truthy(s.moveHomeTrailerHere(p.x, p.y));
       assert.eq(s.save.starterShopId, NORTH.key, 'distance uses the footprint, not its distant anchor');
-      assert.falsy(s.save.starterTrailer, 'no replacement house');
+      assert.truthy(s.save.starterTrailer.adopted, 'the new Home uses the mapped footprint');
+      assert.falsy(e.objects.some(o => o.id === 'old-lift'), 'the previous surface lift is removed on relocation');
       s.ensureStarterTrailerObject();
       assert.eq(JSON.stringify({ grid: [...e.grid], owners: [...e.owners], shapes: e.buildingShapes }), before,
         'all building cells, owners and outlines are unchanged');
@@ -446,6 +454,11 @@
       reload.ensureStarterShopId = lift('ensureStarterShopId');
       reload.ensureStarterShopId();
       assert.eq(reload.save.starterShopId, NORTH.key, 'reload retains the adopted Home even beside another building');
+      WorldGen.tileCache.delete(KEY);
+      reload.depth = 1;
+      const destination = reload._elevatorHomePosition();
+      assert.eq(destination?.x, roof.x, 'underground reload can return to the unloaded Home tile');
+      assert.eq(destination?.y, roof.y);
     });
   });
 
@@ -459,7 +472,7 @@
       s._placeHome(p.x, p.y);
       assert.eq(s.save.starterShopId, home.id, 'containing building wins despite a distant anchor');
       assert.eq(cellsOf(e, home.id), count, 'the original footprint stays intact');
-      assert.falsy(s.save.starterTrailer, 'no synthetic replacement');
+      assert.eq(e.objects.filter(o => o.id === home.id).length, 1, 'the mapped Home keeps its original object');
       s.playerM = p;
       assert.truthy(s.homeInside(), 'spawn is inside the adopted Home');
     });

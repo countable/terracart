@@ -580,6 +580,33 @@ function placeOnEmptyCell(ctx, { itemId, energyKey, ground = isTillableCell, ext
 }
 
 
+// A player-placed wildplant (a barricade, wand-sown grass) joins the saved
+// overlay save.barricades — every record there is a placed wildplant, its
+// `crop` saying which — and the live tile, where PlacedFloor.restoreBarricades
+// puts it back after every rebuild. A cleared cell can be filled again: the
+// stable cell id starts a new life.
+function commitPlacedWildplant(save, entry, piece) {
+  const id = piece.id;
+  save.picked = (save.picked || []).filter(old => old !== id);
+  save.burnedObjects = (save.burnedObjects || []).filter(old => old !== id);
+  save.barricades = (save.barricades || []).filter(old => old.id !== id);
+  save.barricades.push(piece);
+  entry.wildplants = (entry.wildplants || []).filter(old => old.id !== id);
+  entry.wildplants.push(WorldGen.makeWildplant(piece.crop, piece.x, piece.y, piece.id, piece));
+}
+
+// Ground a wand may sow: surface soil a hoe would take, outdoors, inside the
+// 'minor' spawn policy (so never a street surface, water or a building).
+function wandSowable(ctx, entry) {
+  const { scene, cell, cwmx, cwmy } = ctx;
+  if (!PlacedFloor.isSurface(scene.depth) || !isTillableCell(cell) || !entry?.grid) return false;
+  if (scene.homeInside?.(cwmx, cwmy)) return false;
+  const N = entry.cellsPerEdge, i = cell.iy * N + cell.ix;
+  if (WorldGen.isRoadTerrain(entry.grid[i]) || entry.roadMask?.[i]) return false;
+  if (WorldGen.variantOwnerAt?.(entry, i) === 'home') return false;
+  return WorldGen.isSpawnCell(entry.grid, N, N, cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'minor');
+}
+
 // Only the open Home interior yields building taps to its furnishings. A
 // roof/wall hit from outside keeps the existing architectural priority.
 function homeFurnitureTap(ctx, building) {
@@ -1706,17 +1733,46 @@ const TAP_HANDLERS = [
       && !(PlacedFloor.isSurface(scene.depth) && (scene.tilledSet?.has(cellKey) || scene.placedRockSet?.has(cellKey)))
       && at.plantedIdx < 0 && at.fireIdx < 0 && at.scarecrowIdx < 0 && at.magicTrapIdx < 0 && at.furnitureIdx < 0;
     if (!free) { scene.flash("Can't place a barricade here.", sx, sy); return true; }
-    // A cleared cell can be built on again; its stable id starts a new life.
-    save.picked = save.picked.filter(old => old !== id);
-    save.burnedObjects = (save.burnedObjects || []).filter(old => old !== id);
-    save.barricades = save.barricades.filter(old => old.id !== id);
-    save.barricades.push(piece);
-    entry.wildplants = (entry.wildplants || []).filter(old => old.id !== id);
-    entry.wildplants.push(WorldGen.makeWildplant(piece.crop, piece.x, piece.y, piece.id, piece));
+    commitPlacedWildplant(save, entry, piece);
     consumeSelected(save);
     ctx.dirty = true;
     scene.buildInventoryDOM();
     scene.flash('Barricade placed.', sx, sy);
+    return true;
+  }},
+
+  // 2-wand-sow) With a sowing wand selected (items.js WAND_SPEC `sows`), tap
+  // ground a hoe would take (isTillableCell, the 'minor' spawn policy,
+  // outdoors on the surface) and a free cell grows the row's crop for one
+  // charge. Occupied ground, or a resting wand (its wait shown), is refused
+  // with a flash; the wand itself is never spent. Taps on props, creatures and crops were
+  // claimed by their own handlers above.
+  { name: 'wand-sow', try: (ctx) => {
+    const { scene, save, sx, sy, cell, cellKey, cwmx, cwmy } = ctx;
+    const sel = getSelectedSlot(save);
+    const spec = sel && typeof WAND_SPEC !== 'undefined' ? WAND_SPEC[sel.id] : null;
+    if (!(spec?.sows && sel.count > 0)) return false;
+    if (Conditions.spellsBlocked(save)) { scene.flash('Your magic is silenced.', sx, sy); return true; }
+    const name = ITEM_BY_ID[spec.sows]?.name || spec.sows;
+    if (!(wandChargesLeft(save, sel.id) > 0)) {
+      scene.flash(Macros.waitLine('The wand rests', wandReadyIn(save, sel.id)), sx, sy);
+      return true;
+    }
+    const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
+    if (!wandSowable(ctx, entry)) { scene.flash(`${name} won't grow here.`, sx, sy); return true; }
+    const id = WorldGen.cellId(`sown_${spec.sows}`, cell.tx, cell.ty, cell.ix, cell.iy);
+    const piece = WorldGen.makeWildplant(spec.sows, cwmx, cwmy, id,
+      { playerOwned: true, placed: true, depth: 0 });
+    if (!furnitureCellFree(ctx) || scene.tilledSet?.has(cellKey)
+        || spentSets(scene, save).burnedGround?.(piece)) {
+      scene.flash(`${name} won't grow here.`, sx, sy);
+      return true;
+    }
+    spendWandCharge(save, sel.id);
+    commitPlacedWildplant(save, entry, piece);
+    ctx.dirty = true;
+    scene.buildInventoryDOM();
+    scene.flash(`${name} grows · ${wandChargesLeft(save, sel.id)} left`, sx, sy);
     return true;
   }},
 
@@ -1954,13 +2010,28 @@ const TAP_HANDLERS = [
       } });
   }},
 
-  // Object actions keep priority; only a bare road offers the initial repair.
+  // Object actions keep priority; a bare road band repairs the section the
+  // tap landed on (scene_streets.js _tapRoadSection) — or, mended already,
+  // relights its lamps. The first such tap asks once (_offerRoadRepair). A
+  // mended section with no lamps, or one out of reach, falls through to the
+  // street's name; a dilapidated one out of reach says so.
   { name: 'road-repair', try: (ctx) => {
     const { scene, cell } = ctx;
-    if ((scene.depth ?? 0) !== 0 || Trail.repairEnabled(scene.save)) return false;
+    if ((scene.depth ?? 0) !== 0) return false;
     if (!cell.underRoad && !WorldGen.isRoadTerrain(cell.type) && cell.type !== TERRAIN.PATH) return false;
     if (roadUnderTap(ctx) === null) return false;   // the ground beside the band
-    return scene._offerRoadRepair?.() || false;
+    const hit = ctx.wm ? scene._roadSectionAt?.(ctx.wm.x, ctx.wm.y) : null;
+    if (!Trail.repairEnabled(scene.save)) {
+      if (hit && !hit.todo.length) return false;
+      if (hit && tooFar(ctx, ctx.wm.x, ctx.wm.y)) return 'far';
+      return scene._offerRoadRepair?.(hit) || false;
+    }
+    if (!hit || (!hit.todo.length && !hit.lamps)) return false;
+    if (!hit.todo.length) {
+      const tap = worldMetersToAbsCell(scene, ctx.wm.x, ctx.wm.y);
+      if (!cellInReach(scene, tap.cellIX, tap.cellIY)) return false;
+    } else if (tooFar(ctx, ctx.wm.x, ctx.wm.y)) return 'far';
+    return scene._tapRoadSection?.(hit, ctx.sx, ctx.sy) || false;
   }},
 
   // 2b) Tap non-tillable terrain → flavor label. A road-BAND cell (grass in

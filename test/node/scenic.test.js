@@ -253,10 +253,11 @@ test('scenic: bonusMetres pays (mul − 1) on the restored metres that ARE sceni
   const NN = 51, CELL_M = 7, TILE_EDGE_M = NN * CELL_M;
   const M_PER_PX = CELL_M * NN / WorldGen.TILE_PX;
   const MID_M = 25.5 * CELL_M;
-  const way = { id: 7, type: 2, tags: { class: 'path', subclass: 'footway' },
+  // A street, not a footway: a walking path starts repaired and never banks restore metres.
+  const way = { id: 7, type: 2, tags: { class: 'minor' },
     geom: [[{ x: 0, y: EXT / 2 }, { x: EXT, y: EXT / 2 }]] };
   const scene = () => Object.assign({
-    depth: 0, save: { energy: 10, reachUpgrades: 0, trail: { greeted: true } }, cellM: CELL_M, cellsPerTile: NN, mPerPx: M_PER_PX,
+    depth: 0, save: { energy: 10, reachUpgrades: 0, trail: { greeted: true }, inv: [{ id: 'engineer_ring', count: 1 }] }, cellM: CELL_M, cellsPerTile: NN, mPerPx: M_PER_PX,
     originPx: { x: 0, y: 0 }, startWorldM: { x: 0, y: 0 }, feetOffsetM: 0,
     playerM: { x: MID_M, y: MID_M }, peekM: { x: 0, y: 0 }, gpsM: { x: MID_M, y: MID_M },
     toasts: [], _toast(text, opts) { this.toasts.push({ text, opts }); },
@@ -288,7 +289,7 @@ test('scenic: bonusMetres pays (mul − 1) on the restored metres that ARE sceni
     // (0..2048 units = 0..178.5 m) is a promenade.
     let plain = 0;
     withScenic(null, (clock) => { const s = scene(); sweep(s, clock); plain = s.save.trail.metres; });
-    assert.inRange(plain, 35 - 0.01, 35 + 0.01, 'a plain path banks what it restored');
+    assert.inRange(plain, 35 - 0.01, 35 + 0.01, 'a plain street banks what it restored');
     withScenic([[0, EXT / 2, 'shore']], (clock) => {
       const s = scene();
       sweep(s, clock);

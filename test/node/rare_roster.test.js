@@ -51,6 +51,11 @@
   });
   test('rare roster: selected supernatural attacks retain their shared status and cadence contracts', () => {
     assert.eq(EnemyRoster.get('butterfairy').projectileConditionDurationMs, 120000);
+    // Owner, Nov 2026: halved bubble speed and damage, range 8 -> 6 so it fires
+    // from on screen (the viewport corner is ~7.8 cells).
+    const fairy = EnemyRoster.get('butterfairy');
+    assert.eq(fairy.dmg, 3.5); assert.eq(fairy.projectileSpeedMetersPerSecond, 5); assert.eq(fairy.range, 6);
+    assert.lte(fairy.movement.preferredDistanceCells, fairy.range, 'it keeps a distance it can shoot from');
     assert.eq(EnemyRoster.get('judge').rareBehaviour.polymorphDurationMs, 180000);
     assert.eq(EnemyRoster.get('tortadon').conditionDurationMs, 3000);
     assert.eq(EnemyRoster.get('tidal_force').ability.intervalSeconds, 5);

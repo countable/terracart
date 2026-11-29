@@ -46,8 +46,15 @@ pixels and decorative details do not define additional tap cells.
 - A quest castle starts as a large house wreck. Its Restore offer costs 9 stone;
   the same three-second work sequence rechecks stock before charging and saves
   restoration by castle footprint. Restoration opens the existing quest, whose
-  completion unlocks the castellan’s usual recurring tithe/rest service. Already
-  claimed castles keep their service. Citadels retain their enemy building and
+  completion unlocks the castle's daily tax (coins flown to the player) and the
+  castellan's twelve-hour feast. Already
+  claimed castles keep their service. One claimed castle in three
+  (`CastleStyles.hiresMercenaries`, a hash of the castle key above its style
+  and quest bits; `Houses.castleHiresMercenaries` adds the claim) offers a guard
+  for hire instead of the feast: the tap pays the tax, then opens the hire,
+  with no feast and no feast timer. It is the wagon's hire (`Macros.offerMercenary`: the
+  `Companions.KINDS.mercenary` price, contract and refusals), worded by the
+  castle row's `mercenary` copy, with no ledger beyond the live contract. Citadels retain their enemy building and
   guard battle; active Hives retain their enemy building until defeated. Forts
   use the house wreck display and keep their wood unlock, capped at 12 wood.
 
@@ -56,8 +63,10 @@ pixels and decorative details do not define additional tap cells.
   offers have equal probability: Discount Build halves material costs, rounded
   down; Blessed Site gives 33% cheaper rerolls, +50% house luxury or +50% turret
   damage; Private Contract pays $50 once when the site is restored. Home, active
-  Hives and Citadels have no construction offer. House restore screens show the
-  offer, and completed Blessed Sites keep their glow. `save.wreckOffers` records
+  Hives and Citadels have no construction offer. House restore screens say the
+  wreck shines and show the offer; the Restored! card calls the building shiny
+  and states what the site delivered (the row's `done` copy). Completed Blessed
+  Sites keep their glow. `save.wreckOffers` records
   completion separately from Magic Hammer shine; bonuses survive reloads and
   contracts cannot be collected twice. Reroll prices round up to whole coins,
   with the existing one-coin minimum.
@@ -734,11 +743,13 @@ pixels and decorative details do not define additional tap cells.
 - The first road-repair panel shows the Hood working alone: “You Start Fixing
   The Roads” / “They are the arteries of civilization.” New saves repair no
   roads until the player taps a damaged road and accepts “Road is in disrepair.
-  Fix it?” Yes enables proximity repair and opens that story immediately;
+  Fix it?” Yes mends the tapped section and opens that story immediately;
   No leaves roads untouched and a later tap can ask again. The story's existing
-  `trail.greeted` flag remembers consent. Saves with restored metres, prizes,
-  or a streets epoch retain automatic repair; ungreeted legacy saves keep the
-  50 m threshold and two-second delay. Neighbours enter the story at the first
+  `trail.greeted` flag remembers consent; saves with restored metres, prizes,
+  or a streets epoch count as having consented. After consent each road tap
+  mends (or relights) its section without asking. Automatic repair belongs to
+  the Engineer's Ring alone; ungreeted legacy saves keep the 50 m threshold
+  and two-second delay. Neighbours enter the story at the first
   reward, headed “The survivors are watching”; later rewards use the thank-you
   heading. The first repair and first gift remain separate moments.
 - A street variant tells its story once, on the feet's first entry
@@ -750,13 +761,18 @@ pixels and decorative details do not define additional tap cells.
   Highway story. Their identities come from the mapped road class and have
   separate first-visit records, without assigning a street variant. The
   existing Old Trade Road record remains valid for returning players.
-- Tapping a road or path flashes its street's title only. The tap is read
+- Tapping a dilapidated section repairs it, and tapping a mended section with
+  lamps relights them (`road-repair` handler); a mended section with no lamps,
+  or one out of reach, flashes its street's title instead. A walking path is
+  never dilapidated, so a tap on one never asks to repair it; its lamps light
+  as the feet pass. The tap is read
   at its own point inside the cell (`StreetVariants.roadAtPoint`, through
   interact.js `roadUnderTap`), because most road cells are only partly
   covered by their band and some are crossed by two ways. Each band that
   reaches the cell (the overlay's stroke, `WorldGen.roadOverlayWidthM`
-  wide) is tested at that point, and the nearest centreline holding it
-  wins. That way names an MD/LG road's story, the themed dressing section
+  wide, but never under `TAP_MIN_HALF_M` from its centreline, so a
+  footway narrower than a fingertip still answers) is tested at that
+  point, and the nearest centreline holding it wins. That way names an MD/LG road's story, the themed dressing section
   cut from it there, or its tier's ground line. A tap that misses every
   band reads as the ground beside the road and offers no road repair.
   Without line geometry the cell decides (`StreetVariants.streetNameAt`).
@@ -807,12 +823,11 @@ pixels and decorative details do not define additional tap cells.
   `NPCBenefits.GIFTS.miner`). Ordinary
   residents are drawn in full by `NPC.spawn` but seated by `NPC.arrivals`:
   they return with memories, off screen, and wait on fixed, evenly spread
-  pins around the starting GPS location. A completed delivery
-  opens a restored plain house after 15 seconds; an available live neighbour
-  whom the player has spoken to may move in and wander near its entrance.
-  Talking records eligibility; the delivery requirement remains. Fixed housing
-  priority gives Tilly the first available home among eligible neighbours;
-  generation.md owns the full order and saved assignment rules.
+  pins around the starting GPS location (`homeWaitBand`). A completed delivery
+  opens a restored plain house, and moving in is the player's choice: an
+  unhoused neighbour's talk shows "(offer home)" (Tilly included), and taking
+  it moves them in to wander near its entrance, thanking the player in their
+  housed voice. generation.md owns the offer and saved assignment rules.
   a named zone's keeper stays. The warden's home plea is a tap, never a splash.
   The stranger (Ayo in human form) is such a role, flagged `transient` so a
   delivery never houses her; the lane's gossip about her is one extra page per

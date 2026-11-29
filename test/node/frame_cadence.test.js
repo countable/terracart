@@ -130,6 +130,32 @@
       'Phaser display cadence reaches the tile-slice controller');
   });
 
+  test('frame cadence: a story pause steps at 10/s and the cap returns after it', () => {
+    const d = driver();
+    for (let i = 0; i < 60; i++) d.advance(1000 / 60);
+    const before = d.calls.length;
+    assert.inRange(before, 29, 31);
+    // Set from inside a step, as the scene does: the gate must not restore the old interval.
+    d.loop.callback = (t, delta) => { d.calls.push({ t, delta }); d.loop.setStepFps(10); };
+    d.advance(1000 / 60); d.advance(1000 / 60);
+    assert.eq(d.loop._limitRate, 100, 'the slower interval survives the step that set it');
+    d.loop.callback = (t, delta) => d.calls.push({ t, delta });
+    const slowFrom = d.calls.length, t0 = d.now();
+    for (let i = 0; i < 120; i++) d.advance(1000 / 60);
+    assert.inRange(d.calls.length - slowFrom, 19, 21, 'two seconds at 10 steps/s');
+    const delivered = d.calls.slice(slowFrom).reduce((sum, call) => sum + call.delta, 0);
+    assert.lt(Math.abs(delivered + d.loop.delta - (d.now() - t0)), 20, 'elapsed time is delivered, not dropped');
+    d.loop.setStepFps(240);
+    assert.eq(d.loop._limitRate, 1000 / 30, 'a rate past the cap cannot raise the cadence');
+    d.loop.setStepFps(10); d.loop.setStepFps(0);
+    const fastFrom = d.calls.length;
+    for (let i = 0; i < 60; i++) d.advance(1000 / 60);
+    assert.inRange(d.calls.length - fastFrom, 29, 31, 'the cap returns');
+    assert.includes(APP_JS_SRC, 'setStepFps?.(this._storyPause ? STORY_PAUSE_FPS : 0)');
+    const uncapped = driver(0, false); install(uncapped.loop);
+    assert.eq(uncapped.loop.setStepFps, undefined, '?fps=0 stays uncapped through a story');
+  });
+
   test('frame cadence: ?fps=0 keeps every 120 Hz display frame', () => {
     const d = driver(0, false), original = d.loop.stepLimitFPS, reset = d.loop.resetDelta;
     install(d.loop);

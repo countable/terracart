@@ -42,8 +42,9 @@
     const signature = arr => arr.map(c => `${c.id}:${c.kind}:${c.x},${c.y}:${c.shiny}`).join('|');
     assert.gt(easy.length, 0, 'eligible cell rows supply the shared enemy population');
     assert.eq(new Set(easy.map(c => c.id)).size, easy.length, 'each species/cell request owns one identity');
-    assert.eq(signature(easy), signature(hard.filter(c => !c._landEnemyReserve)), 'crow mode thinning cannot change subsequent enemy draws');
-    assert.gt(hard.length, easy.length, 'hard adds the landcover reserve on top of the shared draws');
+    // Both modes now show the whole landcover reserve (Difficulty landEnemyCountMul 1.5 each).
+    assert.eq(signature(easy), signature(hard), 'crow mode thinning cannot change subsequent enemy draws');
+    assert.truthy(easy.some(c => c._landEnemyReserve), 'the landcover reserve sits on top of the shared draws');
     const killed = easy[0].id;
     const after = run('easy', [killed]).filter(c => c._surfaceSpawn);
     assert.eq(signature(after), signature(easy.filter(c => c.id !== killed)), 'a kill suppresses only its own candidate');

@@ -216,6 +216,13 @@ const HomeArea = {
     // The plank floor's scale against the cell (building_overlay.js
     // patternFor 'home'): 1/n, n planks' worth per native tile.
     floorTexScale: 0.5,
+    // Where the planks sit against the cell lattice, px: the plank art's
+    // board joints fall 4px into its 32px swatch (2px at floorTexScale), so
+    // this lays one row of joints on every cell line instead of 2px beside it.
+    floorTexOffsetPx: [-2, 0],
+    // How the floor rules its cells (building_overlay.js drawHomeFloor):
+    // solid (no gap) at this alpha, over the ground grid's ink and weight.
+    floorGrid: { gap: 0, alpha: 0.22 },
   },
   // Is the cell (dx, dy) from the wagon cell one of the house's?
   inHouse(dx, dy) {
@@ -415,7 +422,13 @@ const HomeArea = {
   // (save.picked is keyed by its cell id), so this is a one-time cushion while
   // the first crop matures. The residential flora window (biome_profiles.js) is
   // thin enough that a suburban spawn can have none in reach.
-  QUOTA: { tree: 50, rock: 50, wreck: 6, ladder: 1, mushroom: 6 },
+  QUOTA: { tree: 50, rock: 50, wreck: 6, ladder: 1, mushroom: 6, berry: 4, flint: 1 },
+  // `berry` and `flint` are seated in their own bands rather than the ring
+  // (owner, Nov 2026: "add 4 berry bushes near starting area… a flint on
+  // ground a little further than bushes"). A band is [min, max] cells from
+  // the anchor, and only what stands inside a kind's band counts toward it:
+  // a bush at the ring's far edge is not "near".
+  STARTER_BANDS: { berry: [6, 8], flint: [9, 11] },
   // Only the opening supply needs to be bare-hand harvestable. Preserve the
   // remaining natural trees at their grown sizes for later axes.
   BARE_HAND_TREE_MIN: 10,
@@ -447,6 +460,16 @@ const HomeArea = {
   // other. Lives in the tile's `wildplants` stream, not `objects`, which is the
   // one place the starter provision crosses into a second stream.
   STARTER_MUSHROOM: { crop: 'mushroom' },
+  // A plain berry bush (picked bare-handed, items.js BUSH_CROPS) and a flint
+  // nodule on the ground (picked instantly, WILDPLANT_RULES.flint). Also
+  // wild plants, so they share STARTER_MUSHROOM's stream.
+  STARTER_BERRY: { crop: 'berry' },
+  STARTER_FLINT: { crop: 'flint' },
+  // The wild-plant starter kinds, record kind -> its row above.
+  starterWildplant(kind) {
+    return kind === 'berry' ? this.STARTER_BERRY : kind === 'flint' ? this.STARTER_FLINT
+      : kind === 'mushroom' ? this.STARTER_MUSHROOM : null;
+  },
 
   // Can a beginner harvest this with the empty relic set they start with? Both
   // read the SHIPPING gate helpers so a change to the axe ladder or pick gate
@@ -540,7 +563,7 @@ const HomeArea = {
   planStarterProvision(objects, anchorX, anchorY, cellM, opts) {
     const homeId = opts && opts.homeId;
     const radius = (opts && opts.radiusCells) || this.RING_MAX_CELLS;
-    const have = { tree: 0, rock: 0, wreck: 0, ladder: 0, mushroom: 0 };
+    const have = { tree: 0, rock: 0, wreck: 0, ladder: 0, mushroom: 0, berry: 0, flint: 0 };
     const pocket = { tree: 0, rock: 0 };
     let bareHandTrees = 0;
     // Tameable-but-currently-unusable naturals, kept with their distance so
@@ -603,9 +626,13 @@ const HomeArea = {
     // Food already growing in the area counts, like a usable tree. No
     // downgrade path for a wild plant.
     for (const w of ((opts && opts.wildplants) || [])) {
-      if (!this.isStarterMushroom(w)) continue;
-      if (this.cellsFromAnchor(w.x, w.y, anchorX, anchorY, cellM) > radius) continue;
-      have.mushroom++;
+      const d = this.cellsFromAnchor(w.x, w.y, anchorX, anchorY, cellM);
+      if (this.isStarterMushroom(w)) { if (d <= radius) have.mushroom++; continue; }
+      // A golden bush is still a berry bush to the quota.
+      const kind = (w.crop === 'berry' || w.crop === 'goldenberry') ? 'berry' : w.crop === 'flint' ? 'flint' : null;
+      if (!kind) continue;
+      const [lo, hi] = this.STARTER_BANDS[kind];
+      if (d >= lo - 1 && d <= hi + 1) have[kind]++;   // cell centres sit up to a cell off the band
     }
     return {
       downgrade,
@@ -615,6 +642,8 @@ const HomeArea = {
         wreck:    Math.max(0, this.QUOTA.wreck    - have.wreck),
         ladder:   Math.max(0, this.QUOTA.ladder   - have.ladder),
         mushroom: Math.max(0, this.QUOTA.mushroom - have.mushroom),
+        berry:    Math.max(0, this.QUOTA.berry    - have.berry),
+        flint:    Math.max(0, this.QUOTA.flint    - have.flint),
       },
       // Independent of `need`: a lush neighbourhood can satisfy the whole
       // quota out in the ring and still leave the cleared pocket empty.

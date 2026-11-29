@@ -1,5 +1,5 @@
-// Claiming a castle: which castle it IS, what claiming does, and its daily
-// favour (rest for energy, or collect a small tax) once it's the player's.
+// Claiming a castle: which castle it IS, what claiming does, and what it
+// gives once it's the player's: a daily tax, and a feast every twelve hours.
 //
 // WHY THE IDENTITY HALF EXISTS. A castle is the one building the data model
 // has no object for. worldgen skips the sprite for BUILDING_LARGE, so a castle
@@ -86,6 +86,7 @@ const ccScene = (over = {}) => Object.assign({
   getMaxEnergy() { return this._maxE; },
   buildInventoryDOM() {},
   _popEnergy() {},
+  _flyTaxCoins(from, n) { (this._flights ||= []).push(n); },
   flashLoot() { this._flashes = (this._flashes || 0) + 1; },
 }, CastleMethods, over);
 
@@ -129,84 +130,172 @@ test('castle claim: a building with no castle key can never be claimed', () => {
 
 test('castle service: an unclaimed castle gives nothing, either way', () => {
   const s = ccScene();
-  s._castleRest(0, 0, ccTower('b_1_1'));
-  assert.eq(s.save.energy, 40, 'no claim, no rest');
-  s._castleTax(0, 0, ccTower('b_1_1'));
-  assert.eq(s.save.money, undefined, 'no claim, no tax either');
+  s._castleFeast(0, 0, ccTower('b_1_1'));
+  assert.eq(s.save.energy, 40, 'no claim, no feast');
+  assert.eq(s._collectTax(ccTower('b_1_1'), 0), 0, 'no claim, no tax either');
+  assert.eq(s.save.money ?? 0, 0);
 });
 
-test('castle service: resting at a claimed castle gives a flat 35 energy', () => {
+test('castle service: a feast fills the bar and leaves you too full to eat for a minute', () => {
   const s = ccScene();
   const t = ccTower('b_1_1');
   s._claimCastle(t);
-  s._castleRest(0, 0, t);
-  assert.eq(CASTLE_REST_ENERGY, 35);
-  assert.eq(s.save.energy, 40 + CASTLE_REST_ENERGY, '+35, whatever the bar');
+  const t0 = Date.now();
+  s._castleFeast(0, 0, t);
+  assert.eq(s.save.energy, 100, 'the whole bar, whatever it was');
+  assert.falsy(Energy.canEat(s.save, t0 + 59_000), 'still full just short of the minute');
+  assert.truthy(Energy.canEat(s.save, t0 + Energy.FEAST_COOLDOWN_MS + 1000), 'hungry again after it');
+  assert.eq(s.save.money ?? 0, 0, 'and no coin changed hands');
 });
 
-test('castle service: collecting taxes adds the flat gold amount', () => {
+test('castle service: the tax is Houses.TAX_GOLD.castle, flown in once a UTC day', () => {
   const s = ccScene();
   const t = ccTower('b_1_1');
   s._claimCastle(t);
-  s._castleTax(0, 0, t);
-  assert.eq(s.save.money, CASTLE_TAX_GOLD, 'flat tax collected');
-  assert.eq(s.save.energy, 40, 'and no energy changed hands');
+  assert.eq(Houses.TAX_GOLD.castle, 10);
+  assert.eq(s._collectTax(t, 0), Houses.TAX_GOLD.castle, 'the day\'s take');
+  assert.eq(s.save.money, Houses.TAX_GOLD.castle, 'into the purse');
+  assert.eq(JSON.stringify(s._flights), JSON.stringify([Houses.TAX_GOLD.castle]), 'and the coins fly');
+  assert.eq(s._collectTax(t, 0), 0, 'once a day');
+  assert.eq(s.save.money, Houses.TAX_GOLD.castle);
+  assert.eq(s.save.energy, 40, 'the tax spends no feast');
+  s._castleFeast(0, 0, t);
+  assert.eq(s.save.energy, 100, 'and the feast is still on after it');
+  assert.eq(s._collectTax(ccTower('b_9_9'), 0), 0, 'an unclaimed castle down the road pays nothing');
 });
 
-test('castle service: it will not pour twice in the same day', () => {
+test('castle service: it will not feast twice', () => {
   const s = ccScene();
   const t = ccTower('b_1_1');
   s._claimCastle(t);
-  s._castleRest(0, 0, t);
-  const after = s.save.energy;
-  s._castleRest(0, 0, t);
-  s._castleRest(0, 0, t);
-  assert.eq(s.save.energy, after, 'walking in and out changes nothing');
+  s._castleFeast(0, 0, t);
+  s.save.energy = 40;
+  s._castleFeast(0, 0, t);
+  assert.eq(s.save.energy, 40, 'walking in and out changes nothing');
 });
 
-test('castle service: resting and collecting share the same twelve-hour gate', () => {
-  // One favour per CASTLE_SERVICE_MS, whichever it is — picking one closes
-  // off the other for the same wait rather than opening a second freebie.
+test('castle service: twelve hours on it feasts again — not a minute sooner', () => {
   const s = ccScene();
   const t = ccTower('b_1_1');
   s._claimCastle(t);
-  s._castleRest(0, 0, t);
-  const afterRest = s.save.energy;
-  s._castleTax(0, 0, t);
-  assert.eq(s.save.money, undefined, 'already spent today\'s favour on rest');
-  assert.eq(s.save.energy, afterRest, 'and resting again does nothing either');
-});
-
-test('castle service: twelve hours on it pours again — not a minute sooner', () => {
-  const s = ccScene();
-  const t = ccTower('b_1_1');
-  s._claimCastle(t);
-  s._castleRest(0, 0, t);
-  const after = s.save.energy;
-  assert.eq(Houses.CASTLE_SERVICE_MS, 12 * 60 * 60 * 1000, 'the favour comes round twice a day');
+  s._castleFeast(0, 0, t);
+  s.save.energy = 40;
+  assert.eq(Houses.CASTLE_SERVICE_MS, 12 * 60 * 60 * 1000, 'the feast comes round twice a day');
   s.save.castleServiceClaimed['b_1_1'] = Date.now() - Houses.CASTLE_SERVICE_MS + 60 * 1000;   // 11h59 ago
-  s._castleRest(0, 0, t);
-  assert.eq(s.save.energy, after, 'still spent a minute short');
+  s._castleFeast(0, 0, t);
+  assert.eq(s.save.energy, 40, 'still spent a minute short');
   s.save.castleServiceClaimed['b_1_1'] = Date.now() - Houses.CASTLE_SERVICE_MS - 1;           // 12h ago
-  s._castleRest(0, 0, t);
-  assert.gt(s.save.energy, after, 'the twelve hours are up');
+  s._castleFeast(0, 0, t);
+  assert.eq(s.save.energy, 100, 'the twelve hours are up');
 });
 
 test('castle service: the gate is per castle, not global', () => {
   const s = ccScene();
   const a = ccTower('b_1_1'), b = ccTower('b_9_9');
   s._claimCastle(a); s._claimCastle(b);
-  s._castleRest(0, 0, a);
-  const afterA = s.save.energy;
-  s._castleRest(0, 0, b);
-  assert.gt(s.save.energy, afterA, 'a second castle has its own favour');
+  s._castleFeast(0, 0, a);
+  s.save.energy = 40;
+  s._castleFeast(0, 0, b);
+  assert.eq(s.save.energy, 100, 'a second castle has its own feast');
 });
 
-test('castle service: it never overfills', () => {
-  const s = ccScene({ save: SaveState.defaults({ energy: 97 }) });
-  const t = ccTower('b_1_1');
-  s._claimCastle(t);
-  s._castleRest(0, 0, t);
-  assert.eq(s.save.energy, 100, 'clamped to max');
+// ── The guard for hire (owner, Nov 2026: "some restored castles should offer
+// mercenaries for sale") ─────────────────────────────────────────────────────
+// One claimed castle in CastleStyles.MERCENARY_ONE_IN hires out a sword: the
+// wagon's own hire (Macros.offerMercenary — Companions.KINDS.mercenary's price
+// and contract), offered INSTEAD of the castellan's feast.
+
+const ccKeys = (want, n = 2) => {
+  const out = [];
+  for (let x = 0; out.length < n; x++) {
+    const key = `b_${x}_${x * 3}`;
+    if (CastleStyles.hiresMercenaries(key) === want) out.push(key);
+  }
+  return out;
+};
+const ccHireScene = (over = {}) => {
+  const s = ccScene(Object.assign({
+    _offers: [], _confirms: [], _stories: [], _msgs: [],
+    presentCastleServiceOffer: SceneShops.prototype.presentCastleServiceOffer,
+    _castleHire: SceneShops.prototype._castleHire,
+    moneyHTML: (n) => `${n}c`,
+    showOfferModal(m) { this._offers.push(m); },
+    showConfirmModal(m) { this._confirms.push(m); },
+    showMessageModal(m) { this._stories.push(m); },
+    flash(m) { this._msgs.push(m); },
+  }, over));
+  return s;
+};
+
+test('castle guard for hire: about one castle in three, fixed by its key, across every style', () => {
+  assert.eq(CastleStyles.MERCENARY_ONE_IN, 3);
+  let hit = 0, n = 0;
+  const styles = new Map();
+  for (let x = -40; x < 40; x++) for (let y = -40; y < 40; y++) {
+    const key = `b_${x * 37}_${y * 53}`, h = CastleStyles.hiresMercenaries(key);
+    assert.eq(CastleStyles.hiresMercenaries(key), h, 'the same castle answers the same');
+    n++; hit += h ? 1 : 0;
+    const v = CastleStyles.variantFor(key), row = styles.get(v) || [0, 0];
+    row[0]++; row[1] += h ? 1 : 0; styles.set(v, row);
+  }
+  assert.gt(hit / n, 0.28, `about a third (${hit}/${n})`);
+  assert.lt(hit / n, 0.39, `about a third (${hit}/${n})`);
+  for (const [v, [all, hires]] of styles) assert.gt(hires / all, 0.2, `${v} castles hire out guards too`);
+  assert.falsy(CastleStyles.hiresMercenaries(null), 'no key, no guard');
 });
+
+test('castle guard for hire: only a claimed castle hires, and only a picked one', () => {
+  const s = ccHireScene();
+  const [yes] = ccKeys(true, 1), [no] = ccKeys(false, 1);
+  assert.falsy(Houses.castleHiresMercenaries(s.save, ccTower(yes)), 'not the player\'s yet');
+  s._claimCastle(ccTower(yes)); s._claimCastle(ccTower(no));
+  assert.truthy(Houses.castleHiresMercenaries(s.save, ccTower(yes)), 'claimed and picked');
+  assert.falsy(Houses.castleHiresMercenaries(s.save, ccTower(no)), 'claimed but not picked');
+  assert.falsy(Houses.castleHiresMercenaries(s.save, { kind: 'house', id: 'h_1_2' }), 'never a house');
+});
+
+test('castle guard for hire: a guard castle offers the guard instead of the feast, at the wagon\'s price', () => {
+  const [yes] = ccKeys(true, 1), [no] = ccKeys(false, 1);
+  const s = ccHireScene();
+  s._claimCastle(ccTower(yes)); s._claimCastle(ccTower(no));
+  s.presentCastleServiceOffer(0, 0, ccTower(no));
+  assert.eq(s._offers.length, 1, 'an ordinary castle lays the feast');
+  assert.eq(s._offers[0].acceptLabel, 'Feast');
+  assert.eq(s._confirms.length, 0, 'and offers no guard');
+  s.save.money = Companions.KINDS.mercenary.hireCost;
+  const money = s.save.money;
+  s.presentCastleServiceOffer(0, 0, ccTower(yes));
+  assert.eq(s._offers.length, 1, 'a guard castle lays no feast');
+  assert.eq(s._confirms.length, 1, 'it offers the wagon\'s hire');
+  assert.truthy(s._confirms[0].acceptLabel.includes(String(Companions.KINDS.mercenary.hireCost)), 'priced off Companions.KINDS.mercenary');
+  const taxed = s.save.money;
+  assert.gt(taxed, money, 'the day\'s tax still flies in first');
+  const t0 = Date.now();
+  s._confirms[0].onAccept(); s._confirms[0].onAccept();
+  assert.eq(s.save.money, taxed - Companions.KINDS.mercenary.hireCost, 'paid once');
+  assert.gte(s.save.mercenaryUntil, t0 + Companions.KINDS.mercenary.durationMs, 'the wagon\'s contract');
+  assert.eq(s._stories.length, 1);
+  assert.eq(s._stories[0].title, Macros.DAILY_VISIT_KINDS.castle.mercenary.name);
+  assert.eq(s.save.energy, 40, 'no feast is eaten');
+});
+
+test('castle guard for hire: no feast timer gates the guard; refusals are the wagon\'s', () => {
+  const [yes] = ccKeys(true, 1);
+  const s = ccHireScene();
+  const t = ccTower(yes);
+  s._claimCastle(t);
+  s.save.money = 0;
+  s.presentCastleServiceOffer(0, 0, t);   // its own day's tax: 10 coins
+  assert.truthy(s._msgs.includes(`Need ${Companions.KINDS.mercenary.hireCost} coins to hire.`), 'too poor: the wagon\'s refusal');
+  assert.falsy(s._msgs.some(m => /castellan is away/.test(m)), 'no feast wait at a guard castle');
+  s.save.money = 100;
+  s.presentCastleServiceOffer(0, 0, t);
+  assert.eq(s._confirms.length, 1);
+  s._confirms[0].onAccept();
+  assert.truthy(Companions.active(s.save, 'mercenary'));
+  s.presentCastleServiceOffer(0, 0, t);
+  assert.eq(s._confirms.length, 1, 'one sword at a time');
+  assert.truthy(s._msgs.includes('Your mercenary is still with you.'));
+});
+
 })();

@@ -3,8 +3,8 @@
 //
 // Hard penalizes the receiving player's damage after armour. Enemy stats,
 // ordinary populations and lair eligibility remain shared with Easy so players
-// can fight the same creatures together; hard's extra landcover enemies are a
-// reserve the world seats for everyone and easy hides. Tutorial, economy and crop-pest rules
+// can fight the same creatures together; the extra landcover enemies are a
+// reserve the world seats for everyone (both modes now show all of it). Tutorial, economy and crop-pest rules
 // retain their per-save settings below.
 //
 // app.js pins save.mode at boot; an unset or pre-mode save defaults to Easy.
@@ -65,7 +65,20 @@
       // Landcover enemies (HabitatSpawns species density rows). The world seats
       // the largest mode's figure for everyone; a smaller mode hides the
       // reserve (HabitatSpawns.reserveVisible), never rerolls the base.
-      landEnemyCountMul: 1,
+      // Easy matches hard's figure (owner, Nov 2026), so it shows the whole
+      // reserve too; the table keeps the knob for a mode that wants fewer.
+      landEnemyCountMul: 1.5,
+      // STREET GANGS (StreetVariants.STREET_GANGS — every themed street holds
+      // one, the same for everyone): the equally likely numbers of its
+      // members easy shows, from the gang's tail — half the streets none, a
+      // third a lone follower, a sixth a pair. null shows the whole gang.
+      streetGangShown: [0, 0, 0, 1, 1, 2],
+      streetHordes: false,      // no street hordes (StreetVariants.STREET_HORDES)
+      // BUSH AMBUSHERS (EnvironmentalPopulations.BUSH_AMBUSHERS): the share of
+      // bushes this mode shows a foe hiding in. The world seats the largest
+      // mode's share for everyone; a smaller share shows the bushes whose
+      // roll is under it (bushAmbushVisible) — a subset, never a reroll.
+      bushAmbushShare: 0.05,   // owner, Nov 2026: raised from 3%
       crowCountMul: 0.5,        // visibility share of generated habitat Crows
                                  // as many wild crows on easy (a quieter sky,
                                  // fewer birds casing your field)
@@ -100,7 +113,7 @@
     [HARD]: {
       id: HARD,
       label: 'Hard mode',
-      blurb: 'Greedy traders, more damage taken.',
+      blurb: 'Greedy traders, more damage taken, foes in the bushes.',
       tutorial: false,
       starterCrates: false,
       pestAmnesty: false,
@@ -120,6 +133,9 @@
       enemyDmgMul: 1,           // damage penalty belongs to the recipient
       monsterCountMul: 1,       // shared enemy population
       landEnemyCountMul: 1.5,   // half again the landcover enemies (owner, Oct 2026)
+      streetGangShown: null,    // every themed street's gang in full (StreetVariants.STREET_GANGS)
+      streetHordes: true,       // half the themed streets hold a larger horde too
+      bushAmbushShare: 0.15,    // one bush in seven hides a thief or a slime (owner, Nov 2026)
       crowCountMul: 1,          // all generated habitat Crows are visible
       trapCountMul: 25,         // hard means it — 100 read as a minefield; halved twice (Sep 2026).
                                  // Per tile it spreads 0.3..1.7x around this (Traps.tileDanger)

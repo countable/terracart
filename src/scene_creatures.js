@@ -62,7 +62,8 @@ class SceneCreatures {
     if (!entry?.creatures) return;
     if (!CreatureSpawns.canPlaceAt(this, entry, o.x, o.y, 'skeleton', { id })) return;
     CreatureSpawns.register(entry, EnemySpawns.markShared(CreatureSpawns.createOwned('bone-cache', o.id, 'skeleton', o.x, o.y, id,
-      { depth: o.depth, shiny: false, _hunting: true })));
+      { depth: o.depth, shiny: EnemySpawns.rollsElite(entry, 'skeleton', id, o.x, o.y, entry.tileEdgeM / entry.cellsPerEdge),
+        _hunting: true })));
   }
 
   // A foe that was a container until tapped: the chest's mimic
@@ -80,7 +81,7 @@ class SceneCreatures {
     if (!revealed.some(c => c.id === id)) revealed.push({ id, chestId: o.id, kind, x: o.x, y: o.y });
     if (!entry.creatures.some(c => c.id === id)) {
       CreatureSpawns.register(entry, EnemySpawns.markShared(CreatureSpawns.createOwned(kind === 'snake' ? 'pot-snake' : 'mimic', o.id, kind, o.x, o.y, id, {
-        depth: 0, shiny: false, _hunting: true,
+        depth: 0, shiny: EnemySpawns.rollsElite(entry, kind, id, o.x, o.y, entry.tileEdgeM / entry.cellsPerEdge), _hunting: true,
       })));
     }
     return true;
@@ -96,7 +97,7 @@ class SceneCreatures {
       const kind = c.kind || 'mimic';
       if (!CreatureSpawns.canPlaceAt(this, entry, c.x, c.y, kind, { id: c.id })) continue;
       CreatureSpawns.register(entry, EnemySpawns.markShared(CreatureSpawns.createOwned(kind === 'snake' ? 'pot-snake' : 'mimic', c.chestId || c.id, kind, c.x, c.y, c.id, {
-        depth: 0, shiny: false, _hunting: true,
+        depth: 0, shiny: EnemySpawns.rollsElite(entry, kind, c.id, c.x, c.y, entry.tileEdgeM / entry.cellsPerEdge), _hunting: true,
       })));
       liveIds.add(c.id);
     }
@@ -422,7 +423,9 @@ class SceneCreatures {
         || (!Combat.isEnemyKind(guard.kind) && ITEM_BY_ID[guard.kind]?.kind === 'animal');
       const creature = CreatureSpawns.createOwned('zone-formations', guard.lair || guard.id, guard.kind, guard.x, guard.y, guard.id, {
         ...guard, ...(guard.zone === 'grove' ? EnemySpawns.concealment(guard.kind, guard.id, guard.zoneVariant) : {}),
-        shiny: fauna ? faunaShiny(guard.kind, guard.id) : false, immobile: !fauna && !guard.burrowCells,
+        shiny: fauna ? faunaShiny(guard.kind, guard.id)
+          : EnemySpawns.rollsElite(entry, guard.kind, guard.id, guard.x, guard.y, cellM),
+        immobile: !fauna && !guard.burrowCells,
         ...(guard.kind === 'wurm' ? { _burrowed: true } : {}),
         lair: fauna || guard.burrowCells ? null : (guard.lair || guard.id),
         lairX: guard.homeX ?? guard.x, lairY: guard.homeY ?? guard.y,
@@ -519,7 +522,7 @@ class SceneCreatures {
     }
     this._restoreMimics(entry, tx, ty);
     NPC.shrineResidents(this, entry, tx, ty);
-    NPC.houseNeighbours(this, { offscreen: NPC.offscreenAt(this) });
+    NPC.houseNeighbours(this);
     NPC.arrivals(this, entry, tx, ty);
     stage('spawn commit residents');
 
@@ -670,6 +673,12 @@ class SceneCreatures {
     this.spawnPathVariantFauna(creatures, pathCells, N, tx, ty, cellM, genGrid, _spawnOpts, caughtSet, entry, zoneGuards);
     stage('spawn commit path fauna');
 
+    // BUSH AMBUSHERS (EnvironmentalPopulations.BUSH_AMBUSHERS): after every
+    // other draw, so no existing seat moves; each mode's share shows through
+    // EnemySpawns.surfaceActive (bushAmbushVisible).
+    this.spawnBushAmbushers(creatures, N, tx, ty, cellM, genGrid, _spawnOpts, caughtSet, entry, zoneGuards);
+    stage('spawn commit bush ambushers');
+
     // The per-player cull, AFTER every draw of the shared stream above.
     this._cullOffLiveGround(entry, tx, ty, N, cellM, genGrid, genObjects, creatures);
     stage('spawn commit live ground');
@@ -717,6 +726,7 @@ class SceneCreatures {
     const kindStr = creature.kind, at = creature._habitatSpawn;
     if ((kindStr === 'crow' || kindStr === 'raven') && pestFree && pestFree.has(at.cx, at.cy)) return false;
     if (!HabitatSpawns.reserveVisible(creature, Difficulty.get())) return false;
+    if (!StreetVariants.gangVisible(creature, Difficulty.get())) return false;
     return kindStr !== 'crow' || EnemySpawns.roll(creature.id + ':mode') < Difficulty.get().crowCountMul;
   }
 
@@ -725,6 +735,9 @@ class SceneCreatures {
     return EnvironmentalPopulations.shore(this, creatures, shore, pierCells, N, tx, ty, cellM, grid, faunaOpts, foeOpts, caughtSet, zoneCoverage, entry, authoredCreatures);
   }
 
+  spawnBushAmbushers(creatures, N, tx, ty, cellM, grid, opts, caughtSet, entry, authoredCreatures = []) {
+    return EnvironmentalPopulations.bushes(this, creatures, N, tx, ty, cellM, grid, opts, caughtSet, entry, authoredCreatures);
+  }
   spawnPathVariantFauna(creatures, allPathCells, N, tx, ty, cellM, grid, opts, caughtSet, entry, authoredCreatures = []) {
     return EnvironmentalPopulations.path(this, creatures, allPathCells, N, tx, ty, cellM, grid, opts, caughtSet, entry, authoredCreatures);
   }
@@ -759,7 +772,7 @@ class SceneCreatures {
       if (!SpawnOwnership.isProtected(plant, this.save, savedIds)) continue;
       for (const i of SpawnOwnership.tileCells(this, footprintFrame, plant, tx, ty)) held.set(i, null);
     }
-    const creatureBlockers = CreatureSpawns.passableOpts(this, entry, {}, null, tx, ty).occupied;
+    const creatureBlockers = CreatureSpawns.passableOpts(this, entry, {}, null, tx, ty, true).occupied;
     const repainted = grid !== genGrid;
     const off = (t, allowOverlap = false, cls = 'minor') => {
       const i = idxOf(t.x, t.y);
@@ -891,8 +904,6 @@ class SceneCreatures {
     }
     // Publish full prop occupancy for loot and trap placement.
     entry._spawnOpts = { roadMask: null, spawnWhy: entry.spawnWhy, gameplayTiers: entry.gameplayTiers, occupied: occupiedIdx, pois: [] };
-    // The lost miner's one seat on the level under the trailer (LostMiner.seat).
-    if (typeof LostMiner !== 'undefined') yield* LostMiner.seatSteps(this, entry, tx, ty, depth, creatures, occupiedIdx);
     const creatureOpts = CreatureSpawns.passableOpts(this, entry, entry._spawnOpts, null, tx, ty);
     const creatureOccupied = creatureOpts.occupied;
     for (const c of creatures) {
@@ -925,7 +936,7 @@ class SceneCreatures {
       monsterSeats.add(seat.id);
       if (caughtSet.has(seat.id)) continue;
       creatures.push(CreatureSpawns.createOwned('cave-finite', seat.caveArea || seat.id, seat.kind, seat.x, seat.y, seat.id, {
-        depth, shiny: false, caveArea: seat.caveArea,
+        depth, shiny: EnemySpawns.rollsElite(entry, seat.kind, seat.id, seat.x, seat.y, cellSizeM), caveArea: seat.caveArea,
         hidden: !!seat.hidden, dormant: !!seat.dormant,
         revealDistanceCells: seat.revealDistanceCells,
       }));
@@ -1283,6 +1294,22 @@ class SceneCreatures {
       traps = (yield* Traps.spawnCaveSteps(genGrid, N, tx, ty, entry.tileEdgeM, depth,
         anchors, occupiedIdx, WorldGen.floorProfile(depth).trapDensityMul ?? Traps.DUNGEON_DENSITY_MUL, entry))
         .filter(t => !heldByPlayer.has(t._iy * N + t._ix));
+    }
+    // The lost miner's one seat on the level under the trailer (LostMiner.seat).
+    // He belongs to one save and only until found, so he is seated last, on a
+    // private copy of the occupancy: his cell never shifts the shared monster,
+    // coin, trap or legacy-defeat layout every player sees on this tile.
+    if (typeof LostMiner !== 'undefined') {
+      const minerTaken = new Set(occupiedIdx);
+      const cellOf = (x, y) => {
+        const cx = Math.floor((x - tx * entry.tileEdgeM) / cellSizeM);
+        const cy = Math.floor((y - ty * entry.tileEdgeM) / cellSizeM);
+        if (cx >= 0 && cy >= 0 && cx < N && cy < N) minerTaken.add(cy * N + cx);
+      };
+      for (const c of creatures) cellOf(c.x, c.y);
+      for (const c of coinDrops) cellOf(c.x, c.y);
+      for (const t of traps) cellOf(t.x, t.y);
+      yield* LostMiner.seatSteps(this, entry, tx, ty, depth, creatures, minerTaken);
     }
     yield 'cave population ready';
     entry.cavePopulation = cavePopulation;

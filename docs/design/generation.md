@@ -17,8 +17,9 @@ access or tile lifecycle mechanics.
 ## Habitat populations
 
 - `RareEncounters` owns the additional named rare monsters independently of
-  ambient density. Rare visits roll 30%, uncommon visits 70%, and species described
-  as present roll 90% (doubled from 15/35/60; no encounter is ever certain); each
+  ambient density. Rare visits roll 60% and the rows that were
+  uncommon or present roll 90% (doubled twice from 15/35/60, capped at 90%: no
+  encounter is ever certain); each
   species has at most one seat per area visit. Dragons
   each roll independently on L7. These are per-save visit encounters and are never
   broadcast as shared world IDs. Their roster rows have no generic surface/cave pool.
@@ -29,9 +30,21 @@ access or tile lifecycle mechanics.
   retains rolls, seats, visit counters, departure progress and behavior clocks;
   reloads and tile eviction never give a second draw. Defeat/capture IDs remain final
   within the visit. Pets are exempt from encounter departure and time visibility.
-- Rare seats use the shared spawn gate, exact owner, water restrictions, occupancy
-  and Home bands. Declared rare encounters gain the existing signature tier exception
-  only beyond the final Home band. Night-only Nighthops and rainy Spectrus also need
+- Rare seats use the shared spawn gate, exact owner, water restrictions and
+  occupancy. Home bands and the Home fauna circle never hide a rare encounter
+  (`EnemySpawns.creatureHomeAllows`): it is a once-per-visit event, so the safe
+  area made it unseeable for a player who stays near Home. A seat is sought 3-8
+  cells from the entry point first, then ring by ring over the whole area across
+  the loaded 3x3 tiles, as a search budgeted per tick; only when no cell of the
+  area is eligible does the visit end without its monster.
+- Water rows (`water: true`: Dire Toad, Tidal Force, Leviathan, Locylady) seat
+  only in water, and also own the water within three cells of
+  their area. A reef, cove or causeway maps the beach or road;
+  the water beside it belongs to the plain water owner, so without that
+  shoreline reach Leviathan had no seat on the Kelowna fixtures. The spawn gate
+  still keeps every seat off open water. Fungusaur seats on land in wetland or a
+  Mushroom Grove (mapped wetland is Excluded ground, so the groves carry it) and
+  `rareBehaviour.swims` lets it cross water without being seated there. Night-only Nighthops and rainy Spectrus also need
   their live weather/time condition; those gates never reroll a visit. Hidden Dire
   Toads and Sproutlings use the ordinary adjacent-reveal mechanism.
 - Goldenberry harvesting on Berry Lane rolls a separate 15% trigger once per bush
@@ -46,8 +59,11 @@ access or tile lifecycle mechanics.
   Existing residents retain their rates. The two new enemies have no ordinary
   landcover or cave pool; all four species use normal ownership and placement gates.
 - `SpawnPipeline.ownerAt` resolves the most-specific existing owner: Nexus or
-  road coverage removes cells from basic terrain. Empty or incomplete owner
-  tables mean no ambient inhabitants, never fallback to the underlying terrain.
+  road coverage removes cells from basic terrain. One exception: a road theme
+  with no fauna rows takes the fauna rows of the land underneath, cell by cell
+  (`HabitatSpawns.densityRows`); its own enemy rows stand. Otherwise empty or
+  incomplete owner tables mean no ambient inhabitants, never fallback to the
+  underlying terrain.
   Existing Home/protected coverage and deterministic overlap decisions remain
   authoritative. A corridor owns its full area, including empty furniture gaps.
 - `HabitatSpawns.DENSITY_ROWS` declares independent fauna/enemy probabilities per
@@ -96,13 +112,27 @@ access or tile lifecycle mechanics.
   cells and remain separate feature requests, not credits against a quota.
   `entry.habitatPopulation` reports requested candidates, placements and spatial
   shortfalls. Zero eligible area produces zero requests, not a deferred allowance.
-- Hard-mode reserve candidates use the same species rates multiplied by the
-  maximum additional `landEnemyCountMul` share, placed after base candidates.
+- Reserve candidates use the same species rates multiplied by the maximum
+  additional `landEnemyCountMul` share, placed after base candidates. Easy and
+  hard both sit at 1.5× today, so both show the whole reserve.
   Finite street rows may mark specific members as mode reserves too. Every mode
   materializes the same shared bodies; `HabitatSpawns.reserveVisible` shows its
   share without rerolling identities. Counts are expected density, not an exact
   1.5× ratio in each individual tile. Nexus density singles opt into existing
   party scaling, which creates owned extras without changing their base rates.
+- Every themed street holds one gang post per owning tile
+  (`StreetVariants.STREET_GANGS`): a group drawn off the street's `rec.key`,
+  generated for everyone. `Difficulty` `streetGangShown` sets how many members
+  a mode shows (`StreetVariants.gangVisible`: hard all; easy a few from the
+  tail, often none) — hidden, never rerolled. The posts are requested after all
+  other street requests and claim no dressing cell, so base seats and scenery
+  never move; `street_population_rates.test.js` pins the baseline with them excluded.
+  Half the themed streets (`STREET_HORDE_SHARE`, off `rec.key`) also hold a
+  larger horde post mid-fragment (`StreetVariants.STREET_HORDES`, raven flocks
+  and night-only bat swarms among them), shown only where `Difficulty`
+  `streetHordes` is set (hard). A `night` row's members carry `_nightOnly`,
+  which `EnemySpawns.surfaceActive` gates on the surface night threshold.
+  Plain, unthemed roads have no street owner and get no gang.
 - `HabitatSpawns.ENEMY_PACKS` opts rats, goblin fighters, skeletons and pirates
   into spatial groups in both surface and cave ambient generation. An anchor
   is solo 35% of the time or requests 2–4 members 65% of the time. Rates remain
@@ -138,6 +168,27 @@ access or tile lifecycle mechanics.
   include tile-boundary cuts: this does not claim to stitch an entire OSM path
   across tiles. Variety's three snakes are likewise section-owned requests,
   separate from ambient density, and remain inside the winning corridor.
+  A road or path theme's ordinary animals are fauna rows of its
+  `HabitatSpawns.DENSITY_ROWS` entry (`Roads and paths:<id>`), the same table
+  every variant uses: cats on Lantern Row, dogs at a Barricade, rabbits on a
+  Greenway and Berry Trail, rabbits and dogs on Rocky, rabbits, butterflies
+  and chickens on Grassy Lane, deer and rabbits on Old Growth, crows on the
+  Haunt, chickens, rabbits and butterflies on the Way of Variety. A theme with
+  no fauna row borrows the fauna rows of the land underneath (`densityRows`);
+  one with its own keeps exactly those, so its rates sit above the land's.
+  `pathFauna` stays only for the three section- or length-counted exceptions
+  (Promenade metal slimes, Greenway deer, Park Path butterflies); add new
+  path animals as density rows, not `pathFauna` rows.
+- Bush ambushers (`EnvironmentalPopulations.BUSH_AMBUSHERS`, `bushes`) run
+  last, after path fauna and before the per-player cull, so no earlier seat
+  moves. Each wild bush (`BUSH_CROPS`, never a nest or golden bush) rolls once
+  off its id; under the largest `Difficulty` `bushAmbushShare` it seats an
+  `ambush: true` foe for everyone (`bushfoe_<bush id>`, shared), its kind
+  weighted by the bush's ground (thieves among houses and shops, slimes in the
+  open, moss slimes in woods; unlisted ground such as a grove's thicket holds
+  none). Each mode shows the bushes whose roll is under its own share
+  (`bushAmbushVisible` in `EnemySpawns.surfaceActive`), so easy's are a subset
+  of hard's. The safe area and pest amnesty hide them through `_surfaceSpawn`.
 - Runtime births share `CreatureSpawns.canPlaceAt` for terrain, optional live
   clearance and duplicate checks, then `register` for a single insertion by ID.
   Registration never rolls or relocates. Interaction, rare-visit, summon, hive,
@@ -302,6 +353,22 @@ spawn-rate roll.
   Existing grass IDs remain unchanged; a newly shared grass cell receives a
   `_grass` suffix only when its underlying plant already owns that ID.
   School fields retain common PetNip and rarer Nettle beneath the cover.
+- Major-and-Medium road verges (`WorldGen.ROAD_CLASS_MAJOR_VERGE`, never road
+  ground) carry the `BiomeProfiles.VERGE_SCATTER` rows: pickable mushrooms
+  beside MD and LG roads, berry bushes beside MD roads only. Each row rolls
+  its share per cell off its own salt in the final-grid pass; the first row to
+  fire keeps the cell, and a row's `prefix` is its saved id prefix. A verge
+  cell's road is the nearest painted `ROAD_MD`/`ROAD_LG` cell within two cells.
+  The plants take the ordinary wildplant cull and `BiomeProfiles.vergeAllows`
+  (any soft ground the biome does not block) instead of the biome's flora list.
+- Ambient forage (`BiomeProfiles.AMBIENT_FORAGE`) seats a weighted forage
+  crop on a uniform share of ordinary landcover cells (grass, commercial,
+  parks, schools, forest and similar; not residential, which its small-road
+  variants populate), each rolled off its cell
+  hash in the final-grid pass. It is ordinary ambient scatter (`wa_` ids):
+  the spawn gate keeps Excluded ground such as farmland, orchards and golf
+  bare, and Nexus and Road Variant areas replace it. Survivors pass
+  `vergeAllows`.
   Plain Small-road verges
   sample herb seats on both sides every 21 metres; PetNip is the common roll,
   Nettle the rare one. The ordinary spawn gate excludes unsafe seats, road
@@ -541,7 +608,12 @@ spawn-rate roll.
   barricades reuse the wild obstacle's art, slowing, damage and axe/fire/kit
   clearing rules; floor-tagged records survive reloads without reappearing
   after removal. Chopping a crafted barricade returns its recipe wood cost
-  without a shiny bonus.
+  without a shiny bonus. `save.barricades` holds every player-placed
+  wildplant, its `crop` naming which (`interact.js commitPlacedWildplant`).
+  The T2 Wand of Grass (`WAND_SPEC.grass_wand`, 20 charges) is the other
+  writer: held, a tap on free surface soil a hoe would take (`isTillableCell`,
+  the `minor` spawn policy, never a road band, Home or a cave) grows
+  player-owned long grass for one charge. It never regrows once picked.
 - Indoor mall POIs retain their original map cells instead of migrating to
   building frontage. `WorldGen.indoorMallPoisSteps` classifies each source
   building component independently: at least 4,000 m², at least 9 distinct
@@ -1054,8 +1126,11 @@ spawn-rate roll.
   Whether a foe is an elite is `EnemySpawns.rollsElite`: the eligible kind,
   the id's shiny roll, and never within `ELITE_STAIR_CLEAR_CELLS` of a
   generated staircase (a seat by the stairs keeps its foe, plain; no extra
-  draw). Every spawner that rolls elites asks it; a group's authored elite
-  is the exception.
+  draw). Every world enemy spawner asks it — habitat and cave populations,
+  lairs and zone guards, finite cave seats, bone caches, container foes,
+  nest and fished foes, party extras and rare encounters; a group's
+  authored elite is the exception. Deliberately plain: splits, summons and
+  illusions (copies of a foe), bounty and story foes, bosses and dev spawns.
   A RETREAT among houses
   (a bolt, Home's rout, wandering off, a pet's shove) runs the ROADSIDE:
   `roadsideRunAngle` (creature_ai.js) bends the away angle along the nearest
@@ -1073,6 +1148,10 @@ spawn-rate roll.
   Decorative palette cuts do not alter coverage, POIs, connections or finite
   finds and guards. Ancient Grove's former bramble seats remain reserved empty
   through its authored material keep chance, so gap grass cannot refill them.
+- Marine Meadow (the beach park) repeats a six-cell dune clump: long grass round
+  pale sea-flowers with a shell pair on its open side, plus gap grass drawn to
+  the clump. Its palm shrubs and driftwood stay in the POI only; background
+  palms, driftwood and barrels remain cut.
 - Mushroom groves use a Hilbert background with a 60:40 giant-to-small mushroom
   mix. Reduced material affinity distributes giant caps more evenly; the
   repeating 29-cell plan has 133 giant and 89 small mushrooms before exclusions,
@@ -1170,6 +1249,10 @@ spawn-rate roll.
   unloaded neighbours never count as boundary evidence. Ordinary hazard,
   transport, private-ground and occupancy gates still apply; tier ownership is
   unchanged. This adds no ambient vent or sinkhole inside the quarry.
+- Strip mines grow pickable mushrooms in the leftover cut: after the stone
+  rings and Sapphires, each remaining cell rolls its own salt against
+  `quarryLayouts.stripMineMushroomShare` (clipped strip mines apply it after
+  their crystal/stone/barrel bands), so no earlier material moves.
 - Rocky Road/Path also opts into the shared cave-in lifecycle: an 8% roll on
   first contact starts a 2–5-cell cluster with a five-second warning. Two clear
   sections every eight dressing samples leave room for interior collapses. Bounded
@@ -1597,28 +1680,34 @@ enough space for their four-cell wander radius. Waiting near another restored
 roof does not reserve it. Named-zone keepers and special story arrivals keep
 their authored places until eligible to move.
 
+Neighbours stay out of buildings, the player's Home and restored houses
+included: nobody is seated on a footprint or in its one-cell building moat,
+and the step test never lets a neighbour in from outside. One found there
+anyway (a footprint stamped under them, an older save) walks out along the
+shortest route through the building to the nearest cell the NPC spawn gate
+would seat them on (`NPC.tick`'s walk-out, bounded to twelve cells), and that
+cell becomes their wander centre when the old one is inside or out of reach.
+
 A restored **plain** house becomes available only after its delivery discovery
-(`Delivery.isSatisfied`). `NPC.markDelivery` records a 15-second move-in delay
-in `save.npcMoveInAfter`; old delivered houses start that delay when loaded.
-One live, unhoused, unwounded resident whom the player has spoken to may then
-move in. Conversation records eligibility in `save.npcMet`; delivery still opens
-the roof, and absent pending records cannot create a resident. Eligible neighbours
-take homes in a fixed role order: Tilly, Bryn, Maud, Edda, Orrin, Cobb, then
-ordinary residents by stable id. Distance and tile loading order do not change that priority.
-Unmet residents wait until a conversation; existing saved assignments remain
-valid without a meeting stamp. The transient
-stranger is excluded; Maud is eligible after her rescue reward; Cobb the miner
-is stamped met by the talk that finds him underground. The move prefers
-an unseen moment for at most another 15 seconds. `save.npcHomes` owns the
+(`Delivery.isSatisfied`). Nobody moves in by timer or priority: the player
+offers the roof. While a delivered, unclaimed plain house is loaded,
+`NPC.homeOffer` names the one nearest a live, unhoused, unwounded neighbour,
+and that neighbour's talk carries an "(offer home)" choice (`NPC.interact`; a
+peddler's talk adds "Trade" beside it). Taking it runs `NPC.offerHome`, which
+moves them in at once and answers in their housed voice (Tilly's own thanks,
+otherwise `NPC.MOVE_IN_LINE`). The transient stranger is never offered a roof;
+Maud is after her rescue reward. Talking still records `save.npcMet`; absent
+pending records cannot create a resident. `save.npcHomes` owns the
 one-resident-per-house assignment, identity and safe outside wander centre,
-plus the actual house position. Reloading reconstructs existing assignments
-without needing their origin tile. Seats prefer the renderer's source doorway
-when available, otherwise safe nearby cells within four cells of the house;
-movement keeps the four-cell leash and asks the live NPC spawn gate on each
-step. The player Home and specialty buildings never accept NPC assignments.
-The first plain house restored for a neighbour asks for one potato. The
-player’s first repair is their own Home and never advances that delivery order. A housed Tilly thanks the
-player on their next conversation; that conversation completes her starter lesson.
+plus the actual house position; `NPC.houseNeighbours` only replays those
+saved assignments, so reloading reconstructs a resident without needing
+their origin tile. Seats prefer the renderer's source doorway
+when available, otherwise safe nearby cells within four cells of the house; a
+house with no safe seat is not taken. Movement keeps the four-cell leash and
+asks the live NPC spawn gate on each step. The resident's portrait marks the
+house (`Render.residentPlaque`) and heads its furniture dialog.
+The player Home and specialty buildings never accept NPC assignments.
+The first plain house restored for a neighbour asks for one potato. Rebuilding the player’s own Home leaves that first delivery available.
 Trying to move Home onto an occupied NPC house is rejected with a message asking the
 player to move elsewhere; the resident and furnishings remain untouched.
 
@@ -1700,7 +1789,9 @@ Multi-cell footprints and per-tier sheet frames remain later phases.
 A new save starts without a Home. The first successful house repair records
 the wreck's id in `save.firstHomeId` and `save.starterShopId`. Its saved
 position and footprint survive tile rebuilds and reloads. Moving Home later
-changes the active `starterShopId`. The original repair remains in the
+saves the new building's id and position. The elevator follows Home and
+can return there from underground even when its surface tile is unloaded.
+The original repair remains in the
 restoration ledger. Existing saves retain their Homes. A ruined castle offers
 its restoration after the player has built their Home.
 

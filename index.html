@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-7195ac6f';
+    window.__shellVersion = 'shell-cc7d5697';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=3162d8f7" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=ee2ef26d" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -178,6 +178,47 @@
           if (!w) w = B.counts[name] = { n: 0, sum: 0, worst: 0 };
           w.n++; w.sum += n; if (n > w.worst) w.worst = n;
         },
+        // ── Power half ─────────────────────────────────────────────────
+        // Neither half above says what a session costs the battery: most of
+        // that is the screen, the GPS and the radio, which no frame time
+        // shows. This keeps the time each of those was held (state) and the
+        // traffic sent (bump), and — where the browser exposes it, Chrome on
+        // Android — the charge the phone actually lost. The clocks stop
+        // with the page: a hidden tab is not this game's drain.
+        power: { states: {}, sent: {}, battery: null, rebase: null },
+        state(name, on) {
+          let s = B.power.states[name];
+          if (!s) s = B.power.states[name] = { on: false, since: 0, ms: 0, n: 0 };
+          if (!!on === s.on) return;
+          if (on) { s.on = true; s.since = t(); s.n++; }
+          else { s.on = false; s.ms += Math.max(0, t() - s.since); }
+        },
+        bump(name) { B.power.sent[name] = (B.power.sent[name] || 0) + 1; },
+        // The report's POWER section. `fgMs` is foreground time since load.
+        powerLines(fgMs) {
+          const P = B.power, out = [], now = t();
+          const mins = (v) => (v / 60000).toFixed(1) + ' min';
+          const pct = (v) => fgMs > 0 ? ' (' + Math.min(100, v * 100 / fgMs).toFixed(0) + '%)' : '';
+          const b = P.battery;
+          if (!b) out.push('  battery: not readable on this browser (Chrome on Android only)');
+          else if (b.bat.charging) out.push('  battery: ' + Math.round(b.bat.level * 100) + '%, charging — unplug for a drain reading');
+          else {
+            const drop = (b.level0 - b.bat.level) * 100, span = now - b.t0;
+            out.push('  battery: ' + Math.round(b.level0 * 100) + '% → ' + Math.round(b.bat.level * 100) + '% over '
+              + mins(span) + ' in the foreground'
+              + (span >= 600000 && drop >= 2 ? ' (~' + (drop * 3600000 / span).toFixed(0) + '%/h)'
+                : ' — needs 10 min and a 2% drop for a rate'));
+          }
+          for (const name of Object.keys(P.states)) {
+            const s = P.states[name], held = s.ms + (s.on ? Math.max(0, now - s.since) : 0);
+            out.push('  ' + (name + ':').padEnd(22) + mins(held).padStart(10) + pct(held) + ', ' + s.n + 'x'
+              + (s.on ? ', on now' : ''));
+          }
+          const sent = Object.keys(P.sent);
+          if (sent.length && fgMs > 0) out.push('  sent: ' + sent.map((n) => P.sent[n] + ' ' + n
+            + ' (' + (P.sent[n] * 60000 / fgMs).toFixed(1) + '/min)').join(', '));
+          return out;
+        },
         frame(ms) {
           const L = B.live;
           L.n++; L.sum += ms;
@@ -213,6 +254,19 @@
           for (const e of l.getEntries()) B.long.push({ t: Math.round(e.startTime), ms: Math.round(e.duration) });
         }).observe({ entryTypes: ['longtask'] });
       } catch (_) { /* no longtask support (Safari) — the spans still land */ }
+      // The Battery Status API: level in whole percents, so only a long
+      // unplugged stretch says anything. The baseline restarts whenever the
+      // charger changes or the page comes back.
+      try {
+        if (typeof navigator !== 'undefined' && navigator.getBattery) {
+          navigator.getBattery().then((bat) => {
+            const rebase = () => { B.power.battery = { bat, level0: bat.level, t0: t() }; };
+            rebase();
+            bat.addEventListener('chargingchange', rebase);
+            B.power.rebase = rebase;
+          }).catch(() => {});
+        }
+      } catch (_) { /* no battery reading — the held-time lines still land */ }
       let _lastFrame = 0, _pageHidden = false, _pausedAt = null;
       const _syncVisibility = () => {
         const paused = _pageHidden || document.hidden;
@@ -221,6 +275,10 @@
           const elapsed = t() - _pausedAt;
           B.suspendedMs += elapsed;
           if (B._winCur) B._winCur.t0 += elapsed;
+          // Held states did not run while hidden; the charge that went
+          // meanwhile is somebody else's.
+          for (const k in B.power.states) { const s = B.power.states[k]; if (s.on) s.since += elapsed; }
+          if (B.power.rebase) B.power.rebase();
           _pausedAt = null;
         }
         _lastFrame = 0;
@@ -2150,6 +2208,10 @@
       // The histogram is the honest answer to "does it stutter": an average
       // hides the handful of 400 ms frames that are the entire complaint.
       const L = B.live;
+      // ── What it cost the battery ───────────────────────────────────
+      // Screen, GPS and radio, which the frame times below cannot show.
+      out.push('', 'POWER  (held time is foreground time; % of ' + ms(Math.max(0, performance.now() - (B.suspendedMs || 0))) + ')');
+      for (const line of B.powerLines(Math.max(0, performance.now() - (B.suspendedMs || 0)))) out.push(line);
       if (L.n > 30) {
         const E = ['  <16ms (60fps)', ' 16-33ms (30fps)', ' 33-50ms', ' 50-83ms',
                    ' 83-133ms', '133-250ms', '250-500ms', '0.5-1s', '   >1s'];
@@ -3222,44 +3284,45 @@
   </script>
   <script>window.__boot?.mark('scripts start');</script>
   <script src="vendor/phaser.js?v=3fa1b12c"></script>
+  <script src="src/phaser_canvas_texture.js?v=1d49fb75"></script>
   <script src="src/mvt.js?v=d6d1990a"></script>
-  <script src="src/enemy_roster.js?v=1a8fda91"></script>
+  <script src="src/enemy_roster.js?v=ecd06d0d"></script>
 
-  <script src="src/enemy_spawns.js?v=50646838"></script>
+  <script src="src/enemy_spawns.js?v=02998787"></script>
   <script src="src/spawn_pipeline.js?v=494353d8"></script>
-  <script src="src/creature_spawns.js?v=0ebd3c39"></script>
-  <script src="src/enemy_habitats.js?v=7cda8987"></script>
-  <script src="src/difficulty.js?v=de744d2c"></script>
-  <script src="src/util.js?v=ad636dad"></script>
+  <script src="src/creature_spawns.js?v=aa4f20cb"></script>
+  <script src="src/enemy_habitats.js?v=b02b4b19"></script>
+  <script src="src/difficulty.js?v=525ff24b"></script>
+  <script src="src/util.js?v=52df3272"></script>
   <script src="src/polygon_geometry.js?v=45c1ab56"></script>
   <script src="src/particles.js?v=139210f6"></script>
-  <script src="src/trail.js?v=512e3f80"></script>
-  <script src="src/streets.js?v=c44693b9"></script>
-  <script src="src/street_variants.js?v=4a7a218a"></script>
+  <script src="src/trail.js?v=744d9048"></script>
+  <script src="src/streets.js?v=db5bb682"></script>
+  <script src="src/street_variants.js?v=d9084d64"></script>
   <script src="src/street_signs.js?v=6f6d3978"></script>
   <script src="src/scenic.js?v=76288367"></script>
   <script src="src/zones.js?v=3cd2e130"></script>
-  <script src="src/zone_variant_data.js?v=74cfa606"></script>
+  <script src="src/zone_variant_data.js?v=377cbdf4"></script>
   <script src="src/terrain.js?v=c89a463c"></script>
   <script src="src/zone_variants.js?v=30f0e0de"></script>
-  <script src="src/shrines.js?v=938fd367"></script>
-  <script src="src/status_icons.js?v=9380616a"></script>
-  <script src="src/buffs.js?v=e60db220"></script>
+  <script src="src/shrines.js?v=1e9270dc"></script>
+  <script src="src/status_icons.js?v=01ad888b"></script>
+  <script src="src/buffs.js?v=70c28136"></script>
   <script src="src/zone_coverage.js?v=b0afa5bb"></script>
-  <script src="src/quarry_layout.js?v=bbbcbd3e"></script>
+  <script src="src/quarry_layout.js?v=ba34bbda"></script>
   <script src="src/zone_dressing.js?v=67c64262"></script>
   <script src="src/reef_layout.js?v=384032ac"></script>
-  <script src="src/sprite_layout.js?v=6b1f6e82"></script>
+  <script src="src/sprite_layout.js?v=ecedecd6"></script>
   <script src="src/placed_floor.js?v=1230ad57"></script>
   <script src="src/campfires.js?v=de1dbe54"></script>
-  <script src="src/home.js?v=0343df4f"></script>
+  <script src="src/home.js?v=96e781c9"></script>
   <script src="src/home_variant.js?v=2f3ca9e5"></script>
   <script src="src/coords.js?v=85d2df4c"></script>
   <script src="src/fog.js?v=f59fad6c"></script>
-  <script src="src/biome_profiles.js?v=a8e6249a"></script>
-  <script src="src/rare_encounters.js?v=405564e7"></script>
-  <script src="src/habitat_spawns.js?v=b09d4b29"></script>
-  <script src="src/environment_populations.js?v=edd69476"></script>
+  <script src="src/biome_profiles.js?v=21a66947"></script>
+  <script src="src/rare_encounters.js?v=176dca38"></script>
+  <script src="src/habitat_spawns.js?v=8f7b449e"></script>
+  <script src="src/environment_populations.js?v=602a6f59"></script>
   <script src="src/traps.js?v=4c90ab4d"></script>
   <script src="src/whirlwinds.js?v=a87ce5a8"></script>
   <script src="src/hazard_falls.js?v=7fa42e8f"></script>
@@ -3274,47 +3337,47 @@
   <script src="src/mushroom_gas.js?v=a576013c"></script>
   <script src="src/lairs.js?v=eff2468d"></script>
   <script src="src/dungeon_progression.js?v=0e60c9a5"></script>
-  <script src="src/elevators.js?v=e02a2b01"></script>
+  <script src="src/elevators.js?v=a85c4925"></script>
   <script src="src/arena.js?v=e1e49ed1"></script>
   <script src="src/schoolyard_game.js?v=241e1b43"></script>
   <script src="src/schoolyard_fields.js?v=4835f6a2"></script>
   <script src="src/scene_schoolyard.js?v=c9b6f61e"></script>
   <script src="src/cave_hazards.js?v=bfe02567"></script>
-  <script src="src/cave_areas.js?v=e2dba8bb"></script>
+  <script src="src/cave_areas.js?v=d5a852ec"></script>
   <script src="src/underground.js?v=16469a87"></script>
   <script src="src/underground_stories.js?v=deb09860"></script>
   <script src="src/geometry.js?v=8575e0b6"></script>
   <script src="src/gameplay_tiers.js?v=cbaf80a5"></script>
   <script src="src/generated_tile_cache.js?v=043e889f"></script>
-  <script src="src/worldgen.js?v=c0152f5a"></script>
-  <script src="src/castle_styles.js?v=759cb38f"></script>
+  <script src="src/worldgen.js?v=34854179"></script>
+  <script src="src/castle_styles.js?v=71a85747"></script>
   <script src="src/ground_materials.js?v=dc83f28d"></script>
   <script src="src/textures.js?v=d932b273"></script>
   <script src="src/floor_wall_materials.js?v=92ba21fe"></script>
   <script src="src/save.js?v=de1480c9"></script>
   <script src="src/dialog_item_art.js?v=b98d16c0"></script>
   <script src="src/selected_item_art.js?v=eda888ea"></script>
-  <script src="src/items.js?v=9df47cdd"></script>
+  <script src="src/items.js?v=935deda3"></script>
   <script src="src/inventory.js?v=f8d057a5"></script>
-  <script src="src/energy.js?v=174f4a68"></script>
+  <script src="src/energy.js?v=5863d6c4"></script>
   <script src="src/conditions.js?v=94ca613c"></script>
-  <script src="src/player_time.js?v=24ed4d4e"></script>
+  <script src="src/player_time.js?v=23530ef8"></script>
   <script src="src/potion_effects.js?v=f044e56e"></script>
   <script src="src/crops.js?v=286067fc"></script>
   <script src="src/rest.js?v=6c0c70e0"></script>
   <script src="src/delivery.js?v=42590c74"></script>
-  <script src="src/save_state.js?v=796c7d0c"></script>
-  <script src="src/gear.js?v=9d5c5e1f"></script>
+  <script src="src/save_state.js?v=abb5e359"></script>
+  <script src="src/gear.js?v=a1995325"></script>
   <script src="src/comet_ring.js?v=950e174d"></script>
   <script src="src/rewards.js?v=3ff8a6ee"></script>
   <script src="src/shops_math.js?v=dd28d4b3"></script>
   <script src="src/shops.js?v=67259eb5"></script>
   <script src="src/egg_hatch.js?v=c8e90711"></script>
-  <script src="src/chest_themes.js?v=ea9ca425"></script>
+  <script src="src/chest_themes.js?v=40f0cba4"></script>
   <script src="src/loot_contexts.js?v=2b9057c3"></script>
   <script src="src/rarity.js?v=b000d762"></script>
   <script src="src/loot.js?v=c60e52a9"></script>
-  <script src="src/macros.js?v=9edd2753"></script>
+  <script src="src/macros.js?v=1bc9670d"></script>
   <script src="src/quests.js?v=82dd27c0"></script>
   <script src="src/hidden_objects.js?v=110fc11c"></script>
   <script src="src/push_blocks.js?v=e0527454"></script>
@@ -3322,43 +3385,43 @@
   <script src="src/temple_layout.js?v=fea86f9d"></script>
   <script src="src/temple_scene.js?v=784df88d"></script>
   <script src="src/temples.js?v=566836d0"></script>
-  <script src="src/interactables.js?v=186b5d5d"></script>
+  <script src="src/interactables.js?v=7e23c51d"></script>
   <script src="src/boss_encounters.js?v=b50f6336"></script>
-  <script src="src/houses.js?v=d2058ffd"></script>
+  <script src="src/houses.js?v=3a1000f1"></script>
   <script src="src/wall_smash.js?v=c7e8cf59"></script>
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
-  <script src="src/visibility.js?v=60992b82"></script>
+  <script src="src/visibility.js?v=1575cf86"></script>
   <script src="src/spawn_ownership.js?v=cb498972"></script>
-  <script src="src/starter.js?v=14ebdd98"></script>
+  <script src="src/starter.js?v=4688d2dc"></script>
   <script src="src/ground_fire.js?v=ed5509fb"></script>
   <script src="src/combat.js?v=a8a0803b"></script>
   <script src="src/pirates.js?v=362fddf3"></script>
   <script src="src/pets.js?v=ce51b478"></script>
   <script src="src/character_portraits.js?v=e7b062b6"></script>
   <script src="src/companions.js?v=c7b70d58"></script>
-  <script src="src/creature_ai.js?v=c5d23eec"></script>
+  <script src="src/creature_ai.js?v=4e88a0c0"></script>
 
   <script src="src/wizard.js?v=649e72fb"></script>
   <script src="src/dragon_story.js?v=fdbbf931"></script>
-  <script src="src/memory_story.js?v=a170ec02"></script>
+  <script src="src/memory_story.js?v=687402eb"></script>
   <script src="src/pet_story_art.js?v=2a963a9e"></script>
   <script src="src/pet_stories.js?v=5ccaeef4"></script>
   <script src="src/story_encounters.js?v=68d554a4"></script>
   <script src="src/lost_miner.js?v=786e16a9"></script>
-  <script src="src/interact.js?v=c227626f"></script>
+  <script src="src/interact.js?v=34b00cb2"></script>
   <script src="src/play_tips.js?v=af19745b"></script>
   <script src="src/lighting_gpu.js?v=ad54fc09"></script>
   <script src="src/lighting.js?v=1cd2714a"></script>
   <script src="src/safety.js?v=7972cffc"></script>
-  <script src="src/render.js?v=d507616a"></script>
+  <script src="src/render.js?v=dee75fec"></script>
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/enemy_protocol.js?v=d431fb24"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
-  <script src="src/multiplayer.js?v=b53b709b"></script>
+  <script src="src/multiplayer.js?v=7f0c37f4"></script>
   <script src="src/weather.js?v=63c8b3d5"></script>
   <script src="src/road_surfaces.js?v=0e8913bf"></script>
-  <script src="src/street_lights.js?v=15dfa1af"></script>
-  <script src="src/road_overlay.js?v=e880837b"></script>
+  <script src="src/street_lights.js?v=6ce8bec6"></script>
+  <script src="src/road_overlay.js?v=fa10d496"></script>
   <script src="src/temple_art.js?v=8e47066c"></script>
   <script src="src/wall_materials.js?v=a9593757"></script>
   <script src="src/wall_surface_renderer.js?v=13ea907e"></script>
@@ -3373,17 +3436,17 @@
   <script src="src/authored-buildings/steam-blacksmith.js?v=4c3070b4"></script>
   <script src="src/authored-buildings/steam-wizard.js?v=6dd87779"></script>
   <script src="src/authored-buildings/city-buildings.js?v=cde9efc7"></script>
-  <script src="src/authored_roof_palette.js?v=e10b9ba0"></script>
-  <script src="src/authored_buildings.js?v=1a05d159"></script>
+  <script src="src/authored_roof_palette.js?v=ee53d5c0"></script>
+  <script src="src/authored_buildings.js?v=49b4cebb"></script>
   <script src="src/authored_building_renderer.js?v=8da48b5e"></script>
-  <script src="src/building_lowpoly.js?v=94890da4"></script>
+  <script src="src/building_lowpoly.js?v=2f746393"></script>
   <script src="src/fdr_castle_layout.js?v=d8271e83"></script>
   <script src="src/fdr_castle_geometry.js?v=621c606b"></script>
   <script src="src/fdr_castle_canvas.js?v=ef5e1f74"></script>
-  <script src="src/building_overlay.js?v=f7035152"></script>
+  <script src="src/building_overlay.js?v=ecd16a74"></script>
   <script src="src/art_atlas.js?v=bcd97f7b"></script>
   <script src="src/selected_world_atlas.js?v=82836550"></script>
-  <script src="src/assets.js?v=a1e55aac"></script>
+  <script src="src/assets.js?v=10dc883b"></script>
   <script src="src/terrain_transitions.js?v=284cccec"></script>
   <script src="src/mountain_edges.js?v=d945f4c2"></script>
   <script src="src/rogue_object_bounds.js?v=01efcee0"></script>
@@ -3391,32 +3454,32 @@
   <script src="src/street_decoration_art.js?v=7375796d"></script>
   <script src="src/rogue_objects.js?v=bb5a3ec9"></script>
   <script src="src/sandbox_destinations.js?v=49311083"></script>
-  <script src="src/sandbox.js?v=ebc1714c"></script>
+  <script src="src/sandbox.js?v=c465f53e"></script>
   <script src="src/sandbox_scenarios.js?v=277dff08"></script>
-  <script src="src/floor_sandbox.js?v=38f9ea2d"></script>
+  <script src="src/floor_sandbox.js?v=096db8be"></script>
   <script src="src/sandbox_art.js?v=ec5360fe"></script>
   <script src="src/testtools.js?v=5767ffd9"></script>
-  <script src="src/geo.js?v=63ed1fae"></script>
+  <script src="src/geo.js?v=dfe73244"></script>
   <script src="src/art_thumbs.js?v=b9b16b37"></script>
-  <script src="src/modal_shell.js?v=1b70ad4c"></script>
-  <script src="src/scene_geo.js?v=6690b7b8"></script>
-  <script src="src/npc.js?v=4693ff3b"></script>
+  <script src="src/modal_shell.js?v=b5a99969"></script>
+  <script src="src/scene_geo.js?v=6947857c"></script>
+  <script src="src/npc.js?v=66ac38c6"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
-  <script src="src/scene_creatures.js?v=efe019bc"></script>
+  <script src="src/scene_creatures.js?v=c8873858"></script>
   <script src="src/scene_fire.js?v=ee713499"></script>
-  <script src="src/scene_shops.js?v=b7251e92"></script>
+  <script src="src/scene_shops.js?v=d5ce86ae"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_modules.js?v=e8e1834b"></script>
   <script src="src/compass_hud.js?v=53065f56"></script>
-  <script src="src/scene_create.js?v=1e2416e3"></script>
-  <script src="src/scene_elevators.js?v=e30289a1"></script>
+  <script src="src/scene_create.js?v=847f2bb2"></script>
+  <script src="src/scene_elevators.js?v=98303ed6"></script>
   <script src="src/scene_arena.js?v=f444910f"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>
-  <script src="src/scene_consumables.js?v=186737ec"></script>
+  <script src="src/scene_consumables.js?v=55ff94d4"></script>
   <script src="src/scene_pets.js?v=db2fac4b"></script>
-  <script src="src/scene_venues.js?v=753de0b3"></script>
+  <script src="src/scene_venues.js?v=86202b94"></script>
   <script src="src/scene_furniture.js?v=4ab27686"></script>
-  <script src="src/scene_streets.js?v=cea1509f"></script>
+  <script src="src/scene_streets.js?v=f0e5c296"></script>
   <script src="src/scene_boss.js?v=6bf1d37f"></script>
   <script>window.__boot?.mark('scripts parsed');</script>
   <script>
@@ -3487,7 +3550,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=3162d8f7';
+      const APP_SRC = 'src/app.js?v=ee2ef26d';
       // How long the gate waits for that first fix before giving up and
       // booting at the default origin. A cold GPS start can take far longer
       // than this indoors, so app.js keeps its capture-then-reload path as a

@@ -213,7 +213,11 @@ the overlay each frame so collected, covered and out-of-view marks disappear.
 `ObstacleStep.profile` with positive lift for step-over props; all other objects are standing props.
 Do not infer a category from image size, shadows, or whether an object is lit.
 Saplings and tree stumps are standing props despite their small size; stumps
-counterrotate with the compass and use upright ground-contact seating. `ObstacleStep` measures
+counterrotate with the compass and use upright ground-contact seating. A felled
+tree's stump is its own trunk: `treeStumpLook` picks a `tree_stumps.png` frame
+(maple, pine or dead snag, recoloured from the pine sheet's stump) drawn at the
+tree's `TREE_ART_SCALE` with its crown tint; street scenery stumps keep the decor
+art. `ObstacleStep` measures
 support continuously from world coordinates, so stopping on a prop keeps the
 player raised; this is not a timed jump. Connected support masks stay in world
 coordinates when the artwork counterrotates.
@@ -224,8 +228,8 @@ flat rugs are ground decals and mid pieces use `ObstacleStep.PROFILES.furniture`
 for continuous support. Basins are walkable ground decals with no step lift;
 they draw under the player, whose submersion crop hides only the lower body.
 `RENDER_SPEC.furniture` seats each piece from its trimmed bounds at
-`FURNITURE_SCALE` (1: approved 24px art cells map to 32px runtime cells;
-24×32 beds/bookcases can extend above the cell).
+`FURNITURE_SCALE` (0.7: pieces leave floor showing round them in their cell;
+tall beds and bookcases still rise a little above it). Seating, emitters and planter crops all read that one scale.
 Upright furniture uses the shared contact seating: medium hoppable pieces pin
 one-third of their opaque sprite height above the bottom to the cell centre.
 Art taller than one cell instead pins five source pixels above its opaque bottom. Flat rugs and
@@ -367,7 +371,11 @@ Building interiors use 32px swatches from the PP Interiors Pack's `all floors.pn
 and masonry for civic buildings. Forts and Home keep the procedural plank floor
 (`biome11_0`); Home's is the same tile at `HomeArea.HOUSE.floorTexScale`
 (`patternFor('home')`). The patterns
-remain anchored to world coordinates and clipped to each footprint.
+remain anchored to world coordinates and clipped to each footprint, except
+Home's: its planks anchor to the cell lattice, shifted by
+`HomeArea.HOUSE.floorTexOffsetPx` so a row of board joints lies on each cell
+line, and its cells are ruled with a solid line (`HomeArea.HOUSE.floorGrid`)
+rather than the ground's dashes, which broke into stray ticks against the seams.
 `drawInteriorFloorTexture` repeats unshaded 32×16 source courses at half size
 (16×8 at the 32px runtime cell), keeping floor motifs in proportion to furniture.
 Nearest sampling preserves crisp edges. The wood and masonry swatches skip the
@@ -492,8 +500,11 @@ The overlay replaces the host shell with Home's open-roof, per-wall geometry;
 courtyards are excluded from both the floor and the lit interior. This changes
 rendering only: shop rewards retain their existing interior/frontage positions.
 
-Every surface castle opens an interior when the player's feet enter its source
-footprint, before or after claim. The keep, exterior towers and their flags
+Every restored surface castle opens an interior when the player's feet enter
+its source footprint, before or after claim. A castle still in ruins
+(`Houses.isCastleWreck`) never does: it keeps its rubble floor, which would
+otherwise swap with the carpeted room every time GPS jitter crossed the
+footprint edge. The keep, exterior towers and their flags
 are absent indoors; low perimeter walls use the castle family's stone palette.
 The floor keeps its paving beneath a clipped patterned carpet: burgundy/gold
 diamonds for Citadel, terracotta bands for Bastion, and teal checks for Archive.
@@ -995,12 +1006,38 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   Authored building preparation shares each native mesh across roof palettes
   and recolors each distinct RGB only once per palette. Emblem atlases keep
   their original pixel art in a compact 128×32 texture with matching UVs.
-  Normal scene startup passes `{review:false}` to skip flat-shop review
-  variants; review tools can call the default `prepare` later to add them.
+  Normal scene startup passes `{review:false, defer:true}`: it skips flat-shop
+  review variants and only registers the models. Each model bakes on its first
+  ask (`modelFor`, about 40 ms in desktop Chrome), which is the one pixel read a
+  rebuild may make, once per material and palette per session. The game never
+  warms every registered model: that held roughly 140 MB of materials and roof
+  copies the map mostly never showed, and an iPhone 12 tab was killed (Safari
+  reloaded it) when a restore pushed it over its memory limit.
+  `AuthoredBuildings.warm` remains for tools. Review tools call the default
+  `prepare`, which bakes everything before returning and can add the review
+  variants later.
+- Phaser canvas textures keep no JS-heap copy of their pixels
+  (`src/phaser_canvas_texture.js`, loaded straight after Phaser). Phaser 3.87
+  reads a canvas texture back on creation and on `update`/`draw`/`clear`, and
+  kept that ImageData only for `getPixel`. That copy roughly equalled all
+  canvas-texture memory. The patch drops it, makes `update` a plain upload, and
+  has `getPixel` read its one pixel. Keep game code off a texture's
+  `data`/`pixels`/`imageData`: read the canvas context instead.
+  Measured at phone size (390×844, DPR 3) on the live map: heap 304→140 MB,
+  canvases 112→41 MB, GPU textures 178→109 MB.
   `test/authored-startup.cjs` checks geometry and pixels against an optional
   `BASELINE_DIR` containing the previous authored-building/palette sources.
 - Respect `FPS_LIMIT` and its elapsed-time cadence adapter. The default stays
   30 fps for battery life; `?fps=0` follows the display, including 120 Hz.
+  A lower rate goes through the adapter's `loop.setStepFps`, which can slow
+  the capped loop but never raise it: a story dialog (`_storyPause`) steps at
+  `STORY_PAUSE_FPS` because the held, dimmed map has nothing to show faster.
+  Power outside the loop follows the same idea of doing nothing for nobody:
+  `WakeIdle` (`scene_geo.js`) holds the screen wake lock only while the
+  player touches the screen or the body travels, so an abandoned phone
+  reaches its own screen timeout and the hidden page pauses the loop and
+  GPS; a standing player's presence frame is a 15 s heartbeat, and facing
+  alone is resent only past `FACING_SEND_DOT` (`multiplayer.js`).
   Wall-clock housekeeping must not count game steps. Feed Phaser's measured
   display interval to the adaptive tile-slice budget so a long slice cannot
   hide an 8.3 ms refresh as a 16.7 ms frame. Per-frame tile scans use
@@ -1011,10 +1048,14 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   use a derived plate-only index with the same chunk bounds and ordering as
   the object query, and read pressed state on every visit.
   The load profile's frame histogram covers foreground time from page load,
-  including startup. Boot summary durations stop at the first playable mark;
-  later GPS relocations and scene restarts remain in the full timeline, and
-  background ring totals cover the entire recording. Visibility and page-cache
-  suspensions reset its baseline;
+  including startup. Boot summary durations stop at the first playable mark.
+  Later GPS relocations and scene restarts remain in the full timeline, and
+  background ring totals cover the entire recording. Its POWER section reports what frame times cannot: held
+  foreground time per `__boot.state` name (wake lock, GPS watch, story
+  cadence), relay frames per `__boot.bump`, and the charge lost where the
+  Battery Status API exists (Chrome on Android). Hidden time is excluded and
+  the battery baseline restarts on resume or a charger change; a drain rate
+  needs ten unplugged minutes. Visibility and page-cache suspensions reset its baseline;
   visible stalls remain recorded. An unattributed gap means no named span was
   open, not proof of renderer work. Still-frame timing compares body position,
   camera peek and heading after the update; it does not imply animations stop.
@@ -1063,6 +1104,20 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   slices, then swaps both atomically; each pass reuses its full-size scratch
   layers between rebuilds. Measured: one read-back per building per crossing
   was the walking stutter on iPhone.
+  Low-poly building meshes are kept from one rebuild to the next:
+  `BuildingLowPoly.add` signs each placement (lot shape, recipe, roof variant,
+  doorway wall and the door-reach streets, all relative to the lot) and
+  `begin` hands the previous build's placements back, so a building still in
+  the window is re-seated at its new frame position instead of re-cloning
+  its faces, and `update` slides its existing projection when the heading has
+  not turned. Anything in the signature that changes places it afresh; a
+  build that omits a building drops it. The mesh render pass runs for every
+  building every frame, so it allocates nothing per face (vertex tints are
+  kept on the face until its light or alpha changes) and submits nothing for
+  a mesh whose projected box (`_cull`, kept by `update`) lies outside the
+  camera viewport; the window holds several times the buildings the turned
+  map shows. Measured on recorded tiles: the mesh pass was three quarters of
+  Phaser's render time before the cull.
   Castle material meshes retain local triangles, UVs and decorations across
   camera translations. Each draw gets fresh projection state and is culled
   against the current view. Cache keys include footprint, family, restoration
@@ -1301,10 +1356,17 @@ the reach rim within the existing player-light radius.
 - Streets restore metre intervals along each transportation line, keyed by
   `Streets.lineKey(feature, lineIdx)`, clipped to tile spans. Keep reach tied
   to the player and visuals keyed by `Streets.epoch`; do not add per-cell road
-  state. `Trail.repairEnabled(save)` gates the entire reach/dwell sweep until
-  the first road-tap decision is accepted; disabled sweeps clear sight history,
-  so startup, GPS fixes and body movement cannot repair before consent.
-  Existing restoration progress retains the legacy automatic behavior.
+  state. Without the Engineer's Ring a street restores only by tap, one
+  `Streets.TAP_SECTION_M` rung per tap (`_roadSectionAt` / `_tapRoadSection`,
+  sharing the sweep's line catalogue `_streetLinesOf` and restore-and-bank
+  path `_restoreStreetRuns`). The reach/dwell sweep and walk-by lamp visits
+  run only while `Gear.roadAutoRepair(save)` holds, and the sweep also waits
+  for `Trail.repairEnabled(save)` (the first road-tap decision); disabled
+  sweeps clear sight history, so startup, GPS fixes and body movement cannot
+  repair on their own. Walking paths are pre-repaired: every
+  `Streets.restoredList` caller passes `Streets.isWalkingPath(tags)` (a lamp
+  its `path`) as `pre`, which answers the whole line restored, and
+  `_visitStreetLamps` lights path lamps without the ring.
   The reach sweep rejects tile squares outside the padded reach, then
   caches eligible line records, bounds and tile spans on each tile entry. A new
   entry or replacement `layers` array invalidates the geometry, so a cell move
@@ -1497,7 +1559,8 @@ the reach rim within the existing player-light radius.
   fire pedestals, green orbs, paired candles and standing flames by route theme, with native Rogue lit/unlit
   assets as the fallback. Themed silhouettes bake an unlit texture once at load:
   lantern glass and orbs darken, and candle/brazier flames disappear while their
-  supports remain. Both states share frame dimensions and ground-contact bounds.
+  supports remain. Flame pixels flanked on their row by the vessel become cold
+  ash rather than air, so an empty bowl never shows a hole. Both states share frame dimensions and ground-contact bounds.
   Only restored lamps visited within the last 24 real hours emit light. `RENDER_SPEC._streetlamp`
   and `Lighting.collectLamps` share this table's scale and emitter offsets. Their source pixels and contact seating stay in
   the normal object renderer; there is no alternate foundation painter
@@ -1578,13 +1641,15 @@ existing palisade. Home, shop inventory, ownership, tiers and wizard story gates
 continue using their existing saved identities. The full mapping is maintained
 in [low-poly building styles](../art/lowpoly-building-styles.md).
 
-Source images load through `ASSETS`. `AuthoredBuildings.prepare` bakes shared
-materials and roof palettes at scene startup. Each source atlas is read and
-indexed once per preparation batch; its roof colors reuse that index, and the
-scratch arrays are released after preparation. `test/authored-startup.cjs`
+Source images load through `ASSETS`. `AuthoredBuildings.prepare` registers the
+models and bakes shared materials and roof palettes; the game bakes each model
+on first ask instead (see the performance notes above). In a full
+preparation batch each source atlas is read and indexed once; its roof colors
+reuse that index, and the scratch arrays are released after preparation. A
+model baked on its own reads its source itself. `test/authored-startup.cjs`
 checks runtime pixels, geometry and plaque parity against a source baseline,
 and reports source reads and preparation timings separately. Cell rebuilds
-clone cached faces and skin the procedural lot-outline shape with them: walls on the lot ring, the
+clone cached faces (once per building while it stays in the window) and skin the procedural lot-outline shape with them: walls on the lot ring, the
 roof over the lot (`BuildingLowPoly.authoredOutline`, details in the styles
 doc). A shell fit inside a lot leaves its plank floor showing as a deck, so
 only wizard towers and the fort hall keep whole fitted shells. The depth

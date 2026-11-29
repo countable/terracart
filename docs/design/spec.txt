@@ -117,9 +117,9 @@ ONBOARDING (the first session)
    neighbour. Her story is spoken on a tap. Everyone else comes back as memories are recovered:
    the story neighbours at their role's memory threshold, ordinary residents
    on evenly spaced pins around the starting GPS location, arriving off screen
-   (`NPC.arrivals`, `NPC.tickArrivals`). Restoring a plain house and completing
-   its delivery lets an available neighbour move in after a short delay, then
-   wander near that house's entrance. Nexus keepers never left.
+   (`NPC.arrivals`, `NPC.tickArrivals`). After delivering to a restored plain
+   house, the player can offer it to a neighbour in conversation. The new
+   resident wanders near the entrance. Nexus keepers never left.
    CLAUDE.md ("Dialogs, feedback and teaching") owns the rule.
  - HOW-TO-PLAY CARD: shown once over the LIVE map on first arrival (after that
    reload), covering movement, reach, the farming loop, energy and home-only
@@ -182,19 +182,11 @@ OPENING PROGRESSION: a deliberate first walk
  3. REBUILD YOUR HOME. Point to a nearby wreck with enough accessible
     supplies to repair it. The first repaired wreck always becomes the
     player's Home and completes the Spirit's guidance.
- 4. ONE POTATO AND A HOME FOR TILLY. A later wreck can become a plain house
-    for a neighbour. The first such house asks for exactly one potato. The
-    player meets Tilly, harvests the potato and makes that delivery. The ordinary housing delay and assignment then apply.
-    Housing uses a fixed priority: Tilly, Bryn, Maud, Edda, Orrin, then ordinary
-    neighbours by stable identity. Unmet people wait; distance cannot let a
-    later neighbour jump ahead of an eligible Tilly. Existing assignments
-    remain valid. Speak to Tilly after she moves in to hear her grateful
-    acknowledgement; that conversation completes this lesson.
- 5. THE CHICKEN WANDERS IN. Only after the tutorial ends, bring the starting
+ 4. THE CHICKEN WANDERS IN. Only after the tutorial ends, bring the starting
     chicken into view from outside the screen. Leave the player to discover
     feeding and catching through the existing animal interactions. Catching
     it is optional and never gates exploration or the first road reward.
- 6. FIRST ROAD REPAIR REWARD: CHOOSE A WEAPON. The player's first earned road
+ 5. FIRST ROAD REPAIR REWARD: CHOOSE A WEAPON. The player's first earned road
     milestone offers exactly three fixed choices: a starting Sword, Bow or
     Staff, at the starting tier (Wood). Grant only the selected weapon and
     autoequip it through the normal equipment flow. The second road prize
@@ -210,7 +202,7 @@ OPENING PROGRESSION: a deliberate first walk
     inventory refreshes and reloads; normal explicit equip and new-weapon
     autoequip still work. This lets a player approach and catch a slime without
     killing it. Unequipping does not make enemies passive.
- 7. A THIEF IN THE NEXT WRECK. Place an authored thief encounter in a wreck
+ 6. A THIEF IN THE NEXT WRECK. Place an authored thief encounter in a wreck
     just outside the enemy-safe region, on a reachable onward route. The wreck
     respects both the 250 m starter-anchor exclusion and Easy’s 350 m guard
     exclusion around the starting GPS location. Keep it out
@@ -219,15 +211,19 @@ OPENING PROGRESSION: a deliberate first walk
     ordinary thief's theft and combat behaviour; entering the wreck remains
     an exploration choice, not another tutorial task.
 
+ TILLY'S HOME. Once the player has a Home, a later wreck can become a plain
+ house for a neighbour. The first such house asks for one potato. After
+ delivering it, the player can speak to Tilly and offer her the house. She
+ moves in and thanks them. The player can do this before or after seeing
+ the chicken, choosing a weapon or encountering the thief.
+
  Sequencing and implementation contract:
  - Use saved action milestones and one pending introduction at a time, rather
    than elapsed-time scripts. Advance from actual collection, planting,
-   watering, restoration, potato delivery and Tilly conversation events. Acknowledgement may
+   watering and restoration. Acknowledgement may
    finish before the next instruction appears.
  - Players may act ahead. Recognize completed actions when their lesson comes
-   up instead of requiring a second crop, wreck or road repair. First-meeting
-   flags and the fixed housing order keep Tilly first without a separate
-   conversation-based housing exception.
+   up instead of requiring a second crop, wreck or road repair.
  - Separate hiding guidance from finishing it. Dismissing a bubble must not
    strand the chicken or subsequent encounters. Hard mode and explicitly
    skipped tutorials bypass the lessons and release the later introductions.
@@ -242,7 +238,7 @@ OPENING PROGRESSION: a deliberate first walk
    the existing authored encounter and spawn rules for the thief. Extend
    these systems instead of running a second tutorial alongside them.
 
- Verification: walk a fresh save through all seven beats;
+ Verification: walk a fresh save through the six beats and offer Tilly a home;
  repeat with early road repair, actions done ahead, dismissed/skipped guidance,
  a reload before Tilly's conversation and during the weapon choice, and tile
  rebuilds after each arrival. Check all three weapon choices autoequip, manual
@@ -702,10 +698,22 @@ TREASURE MARKS (X on the ground)
 ================================================================================
 STREET RESTORATION (the road band itself)
 ================================================================================
- - THE ROAD BAND IS DILAPIDATED BY DEFAULT and the player rebuilds it. Wherever
-   a stretch has sat inside the player's lit reach CONTINUOUSLY for a short
-   dwell (`app.js` `PATH_STONE_DWELL_MS`) it turns to clean cobble, forever,
-   saved. Footpaths restore too. Rail and parking aisles never
+ - THE ROAD BAND IS DILAPIDATED BY DEFAULT and the player rebuilds it BY
+   TAPPING it: each tap mends the fixed `Streets.TAP_SECTION_M` (100 m) rung
+   of its line under the tap point (`Streets.sectionAt`, clipped to the tile
+   square), lights that section's lamps and banks the metres in full
+   (`_tapRoadSection`). A tap on a section already mended relights its lamps
+   for their fade credit — some bonus distance, nothing for a lamp relit a
+   moment ago. Only the ENGINEER'S RING (`engineer_ring`, the road ladder's
+   own gift at `Trail.ENGINEER_RING_RUNG`, offered at every later free rung
+   until carried) brings back AUTOMATIC repair: carried, a stretch that has
+   sat inside the lit reach CONTINUOUSLY for a short dwell
+   (`PATH_STONE_DWELL_MS`) turns to clean cobble by itself, and lamps relight
+   as the feet pass (`Gear.roadAutoRepair`). WALKING PATHS (footways,
+   cycleways, paths — `Streets.isWalkingPath`) are never dilapidated: they
+   are drawn mended from the start, owe no repair and earn no restore metres,
+   and their lamps light (and pay their visit credit) whenever the feet pass,
+   ring or no ring (`Streets.restoredList`'s `pre`). Rail and parking aisles never
    (`WorldGen.isParkingAisle` — an aisle is not a street).
  - A STRETCH IS METRES, NOT CELLS: an interval of arclength along ONE LINE of
    one way, keyed by `Streets.lineKey` (never the feature alone — merged
@@ -713,7 +721,7 @@ STREET RESTORATION (the road band itself)
    (`Streets.tileSpans`) so a way crossing a seam is never paid twice. The
    terrain grid under-reports roads, so a per-cell rule could never match what
    the player sees. CLAUDE.md ("Lighting and streets") owns the invariants.
- - THE SWEEP (`app.js` `_sweepStreets`) scans what is in reach from the
+ - THE SWEEP (ring only; `_sweepStreets`) scans what is in reach from the
    player's reach cell (never the camera anchor) and ripens what has been in
    sight for the whole dwell (`Streets.createSight`). Sight is CONTINUOUS:
    clipping the bubble in passing restarts the clock. The auto-walk home, a
@@ -864,7 +872,12 @@ ECONOMY (buying & selling)
    them dormant. The choice survives reloads; clearing the guards opens them. Other castle
    variants have no guards; house and fort garrisons retain their usual rules.
    Claiming mans the turrets (COMBAT), lights the castle, and opens a castellan
-   favour (rest or a coin tax) on the Houses.CASTLE_SERVICE_MS timer.
+   feast on the Houses.CASTLE_SERVICE_MS timer: a full energy bar, then a
+   minute too full to eat (Energy.FEAST_COOLDOWN_MS on the bite gate).
+ - TAX: restored places pay the player once per UTC day (Houses.TAX_GOLD,
+   Houses.collectTax). A restored house (not Home) pays a coin when the feet
+   walk through it; a claimed castle pays its take when its gate is tapped.
+   The coins fly from the building to the player with a "+N tax" pop.
  - WIZARD TOWER: spends MEMORIES (`save.memories` — see SHINY VARIANTS &
    DISCOVERY) on rungs of power (`src/wizard.js` `Wizard.TRACKS`). Each visit
    offers two tracks, seeded so re-opening shows the same pair:
@@ -937,9 +950,14 @@ GEAR: RELICS & ARMOR
    Underground the body always mines its way over. Walking WITH the GPS is
    free — that's you actually walking. Stick walking costs energy per cell and
    BOOTS set its speed and cost (`items.js` `steerSpeedMul`,
-   `steerEnergyCost`); buffs such as Dragon Powder, the Speed potion, coffee
-   and a bike rack lend it pace (`Buffs.KINDS`). At 0 energy the stick stops;
-   the GPS still moves you.
+   `steerEnergyCost`); buffs such as Dragon Powder, the Speed potion, coffee,
+   a bike rack and a Grassy Lane wheelbarrow shrine (`shrines.js`
+   `BARROW_SPEED_MUL`) lend it pace (`Buffs.KINDS`); the speed factors (bike,
+   barrow, a ridden horse) do not stack, the fastest counts. At 0 energy the
+   stick stops; the GPS still moves you.
+   Walked off the fix, the player's own attacks land a third softer
+   (`Combat.OFF_GPS_ATTACK_MUL`, `app.js` `_attackMul`) — unless they ride a
+   horse (`isRiding`), which fights at full strength anywhere.
    Straying is shaped by a ring around your real position: inside it the
    stick is nearly free; outside it you pay full price and the character
    darkens with a pulsing halo. At 0 energy the tint and halo turn red.

@@ -2,19 +2,22 @@
 (function (root) {
   'use strict';
   const rows = [];
-  // Per-visit odds (owner, Nov 2026: every rate doubled from .15/.35/.6). A
-  // rare encounter is never certain, so the former .6 rows stop at .9.
-  const add = (kind, owners, extra = {}) => rows.push(Object.freeze({ kind, owners, chance: .3, ...extra }));
+  // Per-visit odds (owner, Nov 2026: doubled from .15/.35/.6, then doubled
+  // again from .3/.7/.9). A rare encounter is never certain, so every row
+  // stops at CHANCE_CAP.
+  const CHANCE_CAP = .9;
+  const add = (kind, owners, extra = {}) => rows.push(Object.freeze({ kind, owners, ...extra, chance: Math.min(CHANCE_CAP, extra.chance ?? .6) }));
   add('thorn_ball', ['Roads and paths:berry'], { trigger: true });
   add('dire_toad', ['Roads and paths:causeway'], { water: true });
   add('sproutling', ['Roads and paths:overgrown']);
   add('wolfling', ['Nexus:meadow']);
   add('butterfairy', ['Terrain:SCHOOL'], { chance: .9 });
   add('nighthop', ['tar'], { night: true });
-  add('fungusaur', ['Terrain:WETLAND']);
+  // Mapped wetland is Excluded ground, so the mushroom groves carry it.
+  add('fungusaur', ['Terrain:WETLAND', 'Nexus:mushroom_grove']);
   add('corrupticore', ['Terrain:RESIDENTIAL']);
   add('tidal_force', ['Nexus:mystic_reef'], { water: true });
-  add('leviathan', ['Nexus:pirate_cove'], { water: true, chance: .7 });
+  add('leviathan', ['Nexus:pirate_cove'], { water: true, chance: .9 });
   add('lichling', ['stones'], { chance: .9 });
   add('velox', ['Terrain:FOREST', 'Nexus:ancient_grove']);
   add('watcher', ['Roads and paths:promenade']);
@@ -25,13 +28,13 @@
   add('roc', ['Nexus:marine_meadow']);
   add('judge', ['tar']);
   for (const [kind, floors, chance, water] of [
-    ['giant_rat', [1], .9], ['locylady', [1], .7, true], ['beheld', [5]],
-    ['cockathrice', [4]], ['craggan', [6]], ['shadow_scorpion', [3], .7],
-    ['gargirl', [3]], ['infernal', [6]], ['stirgling', [4, 5], .7],
+    ['giant_rat', [1], .9], ['locylady', [1], .9, true], ['beheld', [5]],
+    ['cockathrice', [4]], ['craggan', [6]], ['shadow_scorpion', [3], .9],
+    ['gargirl', [3]], ['infernal', [6]], ['stirgling', [4, 5], .9],
     ['ifrit', [6]], ['darkling', [2]], ['spook', [1], .9], ['nocturnus', [2]],
     ['grey_mage', [5]], ['portacular', [2]], ['black_dragon', [7]],
     ['blue_dragon', [7]], ['white_dragon', [7]], ['yellow_dragon', [7]],
-  ]) add(kind, [], { floors, chance: chance ?? .3, water: !!water });
+  ]) add(kind, [], { floors, chance: chance ?? .6, water: !!water });
   const ROWS = Object.freeze(rows), BY_KIND = Object.fromEntries(rows.map(r => [r.kind, r]));
   const familyVariants = {
     tar: ['flint_field', 'broken_depot', 'seep', 'work_yard', 'black_ring'],
@@ -97,17 +100,38 @@
     // eligibility rather than waiting for the old body's inactive stamp.
     return !isEncounter(creature) || eligible(scene, creature);
   }
+  // A water rare's habitat zone (a reef, a cove, a causeway) maps the beach
+  // or the road; the water beside it belongs to the plain water owner. So a
+  // water row also owns water within SHORE_REACH_CELLS of its area: the
+  // shoreline it swims. The spawn gate still keeps it off open water.
+  const SHORE_REACH_CELLS = 3;
+  const isWaterAt = target => target.entry.grid?.[target.cy * target.entry.cellsPerEdge + target.cx] === root.WorldGen.T.WATER;
+  function inArea(at, row, target) { return !!target && target.key === at.key && matches(row, target); }
+  function besideArea(scene, at, row, x, y) {
+    for (let dy = -SHORE_REACH_CELLS; dy <= SHORE_REACH_CELLS; dy++) for (let dx = -SHORE_REACH_CELLS; dx <= SHORE_REACH_CELLS; dx++)
+      if ((dx || dy) && inArea(at, row, locate(scene, x + dx * at.cellM, y + dy * at.cellM))) return true;
+    return false;
+  }
+  // `placeable` runs the spawn gate between the cheap own-area test and the
+  // shoreline scan, so open water never pays for the neighbourhood search.
+  function seatTarget(scene, at, row, x, y, placeable) {
+    const target = locate(scene, x, y);
+    if (!target) return null;
+    if (inArea(at, row, target)) return placeable(target) ? target : null;
+    if (!row.water || !isWaterAt(target) || !placeable(target)) return null;
+    return besideArea(scene, at, row, x, y) ? target : null;
+  }
   function materialize(scene, at, area, seat) {
     if (seat.finished || (scene.save.caught || []).includes(seat.id)) return;
-    const target = locate(scene, seat.x, seat.y);
-    if (!target || target.key !== at.key) return;
+    const row = BY_KIND[seat.kind];
+    const target = seatTarget(scene, at, row, seat.x, seat.y, () => true);
+    if (!target) return;
     const creatures = target.entry.creatures ||= [];
     for (const [body, entry] of scene._rareBodies || []) if (body.id === seat.id && scene._rareLoadedEntries?.has(entry) && entry.creatures?.includes(body)) return;
     for (const entry of root.WorldGen.tileCacheFor(at.depth).values()) {
       const existing = (entry.creatures || []).find(c => c.id === seat.id);
       if (existing) { (scene._rareBodies ||= new Map()).set(existing, entry); return; }
     }
-    const row = BY_KIND[seat.kind];
     if (!environment(scene, row)) return;
     // Restoring the same seat never finds a substitute or rolls again.
     const overrides = { waterOnly: !!row.water };
@@ -119,6 +143,8 @@
     if (root.EnemyRoster.get(seat.kind)?.rareBehaviour?.hiddenUntilAdjacent) extra.hidden = true;
     if (!at.depth) extra._surfaceSpawn = { x: seat.x, y: seat.y, tx: target.tx, ty: target.ty };
     else extra._cave = true;
+    // The world's elite roll, off the seat's stable id (EnemySpawns.rollsElite).
+    if (extra.shiny === undefined) extra.shiny = root.EnemySpawns.rollsElite(target.entry, seat.kind, seat.id, seat.x, seat.y, at.cellM);
     const c = root.CreatureSpawns.createOwned('rare-encounters', at.key, seat.kind, seat.x, seat.y, seat.id, extra);
     if (root.CreatureSpawns.register(target.entry, c)) { root.EnemySpawns.surfaceActive(scene, c); (scene._rareBodies ||= new Map()).set(c, target.entry); }
   }
@@ -135,11 +161,9 @@
     const maxRing = Math.max(lx + N, 2 * N - 1 - lx, ly + N, 2 * N - 1 - ly);
     const fits = (dx, dy) => {
       const x = (ox + dx + .5) * at.cellM, y = (oy + dy + .5) * at.cellM;
-      const target = locate(scene, x, y);
-      if (!target || target.key !== at.key || !matches(row, target)) return null;
-      if (!root.CreatureSpawns.canPlaceAt(scene, target.entry, x, y, row.kind,
-        { id, clearance: at.cellM, blocks: c => blocksSeat(scene, c), overrides: { waterOnly: !!row.water } })) return null;
-      return { id, kind: row.kind, x, y, behaviour: {} };
+      const placeable = target => root.CreatureSpawns.canPlaceAt(scene, target.entry, x, y, row.kind,
+        { id, clearance: at.cellM, blocks: c => blocksSeat(scene, c), overrides: { waterOnly: !!row.water } });
+      return seatTarget(scene, at, row, x, y, placeable) ? { id, kind: row.kind, x, y, behaviour: {} } : null;
     };
     // One string hash per encounter, then an integer mix per cell: a string
     // hash per cell dominated a whole-area scan.

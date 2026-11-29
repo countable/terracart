@@ -31,10 +31,13 @@
     // trapCountMul: the base rate in traps.js (10..18/tile) reads as too rare
     // to ever meet in practice, so BOTH modes scale up from it — easy 10x,
     // hard 100x — rather than easy being 1x. crowCountMul: easy halves the
-    // base wild crow count outright.
+    // base wild crow count outright. landEnemyCountMul: easy matches hard's
+    // landcover enemy count (owner, Nov 2026).
+    const exceptions = new Set(['trapCountMul', 'crowCountMul', 'landEnemyCountMul']);
     for (const [k, v] of Object.entries(e)) {
-      if (/Mul$/.test(k) && k !== 'trapCountMul' && k !== 'crowCountMul') assert.eq(v, 1, `easy.${k} is 1`);
+      if (/Mul$/.test(k) && !exceptions.has(k)) assert.eq(v, 1, `easy.${k} is 1`);
     }
+    assert.eq(e.landEnemyCountMul, Difficulty.PROFILES.hard.landEnemyCountMul, 'easy shows as many landcover enemies as hard');
     assert.eq(e.trapCountMul, 10, 'easy still multiplies the base trap rate, just less than hard');
     assert.eq(e.crowCountMul, 0.5, 'easy halves the base wild crow count');
     assert.truthy(e.tutorial && e.starterCrates && e.pestAmnesty, 'the guided opening is on');

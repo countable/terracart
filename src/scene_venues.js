@@ -717,7 +717,9 @@ class SceneVenues {
       return;
     }
     if (ITEM_BY_ID[sel.id]?.progressionOnly) {
-      this.showMessageModal({ kind: 'story', art: 'progression_portal', title: 'A journey still ahead', body: 'Keep this relic. There are places only it can open.' });
+      // A progression ring (the Engineer's Ring) opens no place; it does a job.
+      const body = UNIQUE_JEWELRY[sel.id] ? 'Keep this ring. The roads still need it.' : 'Keep this relic. There are places only it can open.';
+      this.showMessageModal({ kind: 'story', art: 'progression_portal', title: 'A journey still ahead', body });
       return;
     }
     const unitPrice = trailerSellPrice(itemValue(sel.id));
@@ -1209,6 +1211,7 @@ class SceneVenues {
     if (!adopted) this._stampHomeFootprint(site);
     this._starterTrailerObj = null;
     this.ensureStarterTrailerObject();
+    this.ensureHomeElevatorObject();
     Furniture.recompute(this);
   }
 
@@ -1223,12 +1226,13 @@ class SceneVenues {
     this.save.homePlacementHeading = heading;
     this._homePosMemo = null;
     if (existing) {
-      this.save.starterShopId = existing.id;
-      this.save.starterTrailer = existing._homeFootprint
-        ? { id: existing.id, x: existing.x, y: existing.y, tier: existing.tier, adopted: true } : null;
+      const { id, x, y, tier, address } = existing;
+      this.save.starterShopId = id;
+      this.save.starterTrailer = { id, x, y, tier, address, adopted: true };
       this._starterTrailerObj = null;
       this.ensureStarterTrailerObject();
     } else this._makeStarterTrailer(wagon.x, wagon.y);
+    this.ensureHomeElevatorObject();
     Furniture.recompute(this);
     return true;
   }
@@ -1550,9 +1554,12 @@ class SceneVenues {
     const inspect = (entry, entryTx, entryTy) => {
       // Castle occupancy follows the real footprint, independently of claim
       // state, renderer, camera position or the availability of tower art.
+      // A castle still in ruins (Houses.isCastleWreck) has no inside to open:
+      // it keeps its rubble until restored.
       for (const shape of entry?.buildingShapes || []) {
         if (shape.tier !== WorldGen.T.BUILDING_LARGE || shape.templeZone || shape.cleared
           || !shape.key || !shape.ring || shape.ring.length < 6) continue;
+        if (Houses.isCastleWreck(this.save, { kind: 'tower', castle: shape.key })) continue;
         const edge = entry.tileEdgeM || this.tileEdgeM;
         const ox = entryTx * edge, oy = entryTy * edge;
         if (!Number.isFinite(ox) || !Number.isFinite(oy)) continue;

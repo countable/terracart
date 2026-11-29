@@ -332,6 +332,16 @@
     },
   };
 
+  const BUSHES = {
+    name: 'BUSHES', label: 'BUSH AMBUSH', w: 10, h: 11, fill: T.FOREST,
+    ambientFlora: false, spawn: { dx: 6, dy: 8 },
+    subLabels: [{ label: 'EMPTY BUSH', dx: 1, dy: 3 }, { label: 'MOSS SLIME', dx: 6, dy: 3 }],
+    populate(s) {
+      s.wildplant('shrub', 1, 4, { _sandboxProbe: 'empty-bush' });
+      s.wildplant('shrub', 6, 4, { _sandboxProbe: 'ambush-bush' });
+    },
+  };
+
   // ── RECREATION — PARK + PLAYGROUND + PITCH. Park / playground / pitch chests
   //    all share the one rounded pad. Shrubs, longgrass, a cat & dog,
   //    a CROW pest (scarecrow seeded nearby), and a second wild butterfly.
@@ -457,7 +467,7 @@
     },
     populate(s) {
       s.object('grove_shrine', 5, 3, { name: 'Sandbox Grove Shrine' });
-      // The ten shrine kinds (src/shrines.js), down the east edge.
+      // Every shrine kind (src/shrines.js), down the east edge.
       Shrines.KIND_IDS.forEach((k, i) => s.object('grove_shrine', 10, 2 * i, { shrineKind: k }));
       s.object('infoboard', 1, 9, { name: 'Sandbox History Board' });
       s.house(5, 10, 0, T.BUILDING_LARGE, { _sandboxTemple: true });
@@ -470,13 +480,18 @@
 
   // Beside the farm: ordinary targets and fuel exercise the shipping combat,
   // potion-recipient and spreading-fire paths without distant world rolls.
+  const wandStation = { label: 'WAND PRACTICE', dx: 7, dy: 8 };
+  const wandPlotWidth = 2;
   const PRACTICE = {
     name: 'PRACTICE', label: 'SPELLS · POTIONS · FIRE', w: 14, h: 14, fill: T.GRASS,
     // Keep combat clear of the major-road buffers above and below the yard.
     spawn: { dx: 6, dy: 7 },
     ambientFlora: false,
     subLabels: [{ label: 'POTION TARGETS', dx: 3, dy: 4 },
-      { label: 'FIRE PRACTICE', dx: 10, dy: 4 }],
+      { label: 'FIRE PRACTICE', dx: 10, dy: 4 }, wandStation],
+    paint(p) {
+      p.rect(wandStation.dx + 1, wandStation.dy, wandPlotWidth, 1, T.FARMLAND);
+    },
     populate(s) {
       s.creature('plant', 2, 6, 1);
       s.creature('plant', 4, 6, 2);
@@ -602,7 +617,7 @@
     { roadAfter: { type: T.ROAD, class: 'minor', name: 'Oak Road', thick: 1, variant: 'hedgerow' }, scenes: [FOREST, ORCHARD, ROCK, FLINT_FIELD] },
     { roadAfter: { type: T.PATH, class: 'path', name: 'Main Street', thick: 2, variant: 'lantern' }, scenes: [BARNYARD, PADDOCK, BEACH, MARSH] },
     { roadAfter: { type: T.ROAD, class: 'minor', name: 'Mill Lane', thick: 1, variant: 'burned' }, scenes: [PLAZA, FARMLAND, PRACTICE, SERVICES] },
-    { roadAfter: { type: T.ROAD, class: 'minor', name: 'Garden Row', thick: 1, variant: 'toadstool' }, scenes: [RESIDENTIAL, CIVIC, SMALLHOUSE, FORAGE] },
+    { roadAfter: { type: T.ROAD, class: 'minor', name: 'Garden Row', thick: 1, variant: 'toadstool' }, scenes: [RESIDENTIAL, CIVIC, SMALLHOUSE, FORAGE, BUSHES] },
     { roadAfter: null, scenes: [RECREATION, CASTLE, HAZARDS] },
     { roadAfter: null, scenes: [SHOWCASE, ZONES, RESTORATION, QUARRY] },
     { roadAfter: null, scenes: [COMBAT, HIVES] },
@@ -1283,6 +1298,24 @@
     entry.streetMarks = dressing.marks;
   }
 
+  function seatBushAmbush(entry, c) {
+    const bushes = entry.wildplants.filter(p => p._sandboxProbe === 'ambush-bush' || p._sandboxProbe === 'empty-bush');
+    // Choose repeatable identities for both outcomes, then let the normal
+    // population pass choose and seat the foe on the authored forest ground.
+    for (const bush of bushes) {
+      const base = bush.id, occupied = bush._sandboxProbe === 'ambush-bush';
+      for (let n = 0; n < 2048; n++) {
+        bush.id = base + '_' + n;
+        if (!EnvironmentalPopulations.isAmbushBush(bush)) continue;
+        const hasFoe = !!EnvironmentalPopulations.bushAmbusherKind(bush.id, BUSHES.fill);
+        if (hasFoe === occupied && (!occupied || EnvironmentalPopulations.bushAmbushVisible(
+          { _bushAmbush: bush.id }, Difficulty.PROFILES.easy))) break;
+      }
+    }
+    EnvironmentalPopulations.bushes(c, entry.creatures, c.cellsPerEdge, c.tx, c.ty, c.cellM,
+      entry.grid, entry._spawnOpts, new Set(), { ...entry, wildplants: bushes });
+  }
+
   function finalizeSandbox(originIX, originIY, entry, c) {
     const transport = buildTransport(originIX, originIY, c);
     entry.layers = transport.layers;
@@ -1354,6 +1387,7 @@
 
     c.zone = entry.zone; c.streetArea = entry.streetArea;
     scatterSandboxFlora(originIX, originIY, c);
+    seatBushAmbush(entry, c);
   }
 
   function buildForTest(options) {
@@ -1434,7 +1468,8 @@
 
     // A named scene link makes a focused browser check repeatable.
     const params = new URLSearchParams(location.search);
-    const destination = resolveDestination(params.get('sandboxZone') || params.get('sandboxScene'));
+    const destinationKey = params.get('sandboxZone') || params.get('sandboxScene');
+    const destination = resolveDestination(destinationKey);
     const playerCellIX = gridOriginIX + destination.lx;
     const playerCellIY = gridOriginIY + destination.ly;
     const targetWorldX = centreTX * tileEdgeM + (playerCellIX + 0.5) * cellM;
@@ -1489,6 +1524,9 @@
       scene.save.inv = scene.save.inv.filter(stack => !ITEM_BY_ID[stack.id]?.uniqueJewelry
         && !CARRIED_ITEM_SPEC[stack.id]?.projectileReduction);
       scene.buildInventoryDOM?.();
+    }
+    if (SandboxDestinations.find(destinationKey)?.id === 'wands') {
+      seedWandPractice(scene, centreEntry, playerCellIX, playerCellIY);
     }
 
     // Seed runtime state that lives outside the tile entry — planted crops,
@@ -1960,6 +1998,23 @@
       const hours = elapsedHours[tree._sandboxFruitState];
       if (hours !== undefined) Crops.markFruitPicked(save, tree.id, now - hours * 60 * 60 * 1000);
     }
+  }
+
+  function seedWandPractice(scene, entry, ix, iy) {
+    const save = scene.save;
+    const grassWand = 'grass_wand';
+    const sownIds = new Set();
+    for (let dx = 1; dx <= wandPlotWidth; dx++) {
+      sownIds.add(WorldGen.cellId('sown_' + WAND_SPEC[grassWand].sows, entry.tx, entry.ty, ix + dx, iy));
+    }
+    save.barricades = (save.barricades || []).filter(plant => !sownIds.has(plant.id));
+    entry.wildplants = entry.wildplants.filter(plant => !sownIds.has(plant.id));
+    delete save.wandCharges;
+    save.selSlot = save.inv.findIndex(stack => stack.id === grassWand);
+    save.invCat = invCatForItem(grassWand);
+    const position = scene.invDisplayEntriesForCat(save.invCat).findIndex(slot => slot.idx === save.selSlot);
+    save.invPage = Math.floor(position / 5);
+    scene.buildInventoryDOM();
   }
 
   function seedMechanicsState(scene, entry) {

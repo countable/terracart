@@ -696,8 +696,10 @@
           : root.Underground.gem(depth,`${id}|${c.u},${c.v}`);
         if(mineral) put(c,'mineralrock',mineral);
       }
-      if(!mine) for(const c of order(usable.filter(c=>free(c)&&!court(c)), 'enemies').slice(0,depth+1))
-        seats.push({...c,kind:['cave_slime','bat','spider'][seats.length]});
+      // depth+1 seats cycle the three kinds: floor 3 asks for a fourth.
+      const kinds=['cave_slime','bat','spider'];
+      if(!mine) order(usable.filter(c=>free(c)&&!court(c)), 'enemies').slice(0,depth+1)
+        .forEach((c,n)=>seats.push({...c,kind:kinds[n%kinds.length]}));
     }
     if (SEATS[kind]) seatEncounters(ctx, out, area, usable, dry, kind, seedId, depth);
     else { addEncounters(ctx, out, area, usable, dry, seats);

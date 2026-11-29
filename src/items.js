@@ -15,6 +15,7 @@
 //   PRICES, BUY_LIST, STARTING_MONEY
 //   NON_TILLABLE, isTillable, isTillableCell   (which ground takes a hoe)
 //   INV_CATS, INV_CAT_BY_KEY, invCatForItem    (the inventory's type tabs)
+//   WAND_SPEC, wandChargesLeft, wandReadyIn, spendWandCharge (a wand's charges)
 
 // Crops sheet (the crop atlas, 9 cols x 16 rows of 16x16 cells).
 // Each crop = 1 row. In-world growth: col 0 (sprout) → col 4 (harvestable).
@@ -521,7 +522,9 @@ const BAR_IDS = Object.freeze([1, 2, 3, 4, 5, 6, 7].map(barForTier));
 function furnitureTierFrames(row) {
   return Object.fromEntries(Array.from({ length: 7 }, (_, index) => [index + 1, 16 + row * 7 + index]));
 }
-const FURNITURE_SCALE = 1;
+// Furniture draws at this fraction of its art's cell size (seat, light and
+// planter offsets all read it), leaving floor around each piece.
+const FURNITURE_SCALE = 0.7;
 const FURNITURE = {
   bed_quilted: { frame: 1, tierSheetFrame: furnitureTierFrames(0), flip: true, height: "mid", ability: "sleep", light: null, luxury: null },
   washtub: { seatFoot: 2 / 3, frame: 2, tierSheetFrame: furnitureTierFrames(1), flip: true, height: "basin", ability: "wash", light: null, luxury: null },
@@ -574,6 +577,63 @@ const SERPENT_IDOLS = (typeof EnemyRoster !== 'undefined' ? EnemyRoster.SERPENT_
   boss: 'serpent', bossTier: t.tier, material: t.material, dropWeight: SERPENT_IDOL_DROP_WEIGHT, findOnly: true }));
 // The idol that raises a serpent of `tier` (the Wood idol for an unknown tier).
 function serpentIdolId(tier) { return (SERPENT_IDOLS.find(i => i.bossTier === tier) || SERPENT_IDOLS[0])?.id; }
+
+// ── THE WANDS ──────────────────────────────────────────────────────────────
+// A wand is a kept relic with CHARGES: each use spends one, and the last one
+// starts its rest — `cooldownMs` (a tome's hour, WAND_COOLDOWN_MS) — after
+// which every charge is back at once. A half-used wand keeps what it has
+// left. The ledger is save.wandCharges[id] = { used, readyAt }, one per wand
+// kind however many copies are carried.
+//   `sows`: held, a tap on free ground grows that wildplant crop as a
+//     player-owned piece (interact.js 'wand-sow'; it never regrows once
+//     picked). The Wand of Grass, T2.
+//   `of`: the Cast button works scroll `of`'s own effect without spending a
+//     scroll (scene_consumables.js _castWand), and the wand's tier is that
+//     scroll's plus one. Only scrolls no tome already channels get a wand:
+//     the raven and thunder are the tomes'. The Treasure Map is a chart,
+//     not a spell, so it has none.
+// `frame` is the wand's cell of Icons/Items/Wands.png.
+const WAND_COOLDOWN_MS = 60 * 60 * 1000;
+const WAND_SPEC = Object.freeze({
+  grass_wand: Object.freeze({ name: 'Wand of Grass', charges: 20, sows: 'longgrass', tier: 2, frame: 0,
+    blurb: 'Touch it to bare ground and long grass springs up. Spent, it rests a while before it wakes again.' }),
+  wind_wand: Object.freeze({ name: 'Wand of Wind', charges: 5, of: 'wind_scroll', frame: 1,
+    blurb: 'A gale coiled in pale wood. Each flick hurls the nearest foes away.' }),
+  fear_wand: Object.freeze({ name: 'Wand of Fear', charges: 5, of: 'fear_scroll', frame: 2,
+    blurb: 'Its dark tip makes every watching foe remember it is mortal.' }),
+  fireball_wand: Object.freeze({ name: 'Wand of Fireballs', charges: 5, of: 'fireball_scroll', frame: 3,
+    blurb: 'The ember at its tip never quite cools. Point it, and it blooms.' }),
+  bones_wand: Object.freeze({ name: 'Wand of Bones', charges: 5, of: 'bones_scroll', frame: 4,
+    blurb: 'Old bones answer its call and rise to fight beside you.' }),
+  wraith_wand: Object.freeze({ name: 'Wand of the Wraith', charges: 5, of: 'wraith_scroll', frame: 5,
+    blurb: 'A cold shade waits in the wood, eager to hunt.' }),
+  moonbeam_wand: Object.freeze({ name: 'Wand of Moonbeam', charges: 5, of: 'moonbeam_scroll', frame: 6,
+    blurb: 'Moonlight gathers along its shaft and runs out the way you face.' }),
+});
+function wandCooldownMs(id) { return WAND_SPEC[id]?.cooldownMs ?? WAND_COOLDOWN_MS; }
+// The rest still to run on wand `id` (ms), 0 when it holds charges.
+function wandReadyIn(save, id, now = Date.now()) {
+  const rec = save?.wandCharges?.[id];
+  return rec && rec.readyAt > now ? rec.readyAt - now : 0;
+}
+function wandChargesLeft(save, id, now = Date.now()) {
+  const spec = WAND_SPEC[id];
+  if (!spec) return 0;
+  const rec = save?.wandCharges?.[id];
+  if (!rec) return spec.charges;
+  if (rec.readyAt > 0) return rec.readyAt > now ? 0 : spec.charges;
+  return Math.max(0, spec.charges - Math.max(0, rec.used | 0));
+}
+// Spend one charge; false (nothing written) when the wand is resting. The
+// last charge starts the rest.
+function spendWandCharge(save, id, now = Date.now()) {
+  const left = wandChargesLeft(save, id, now);
+  if (!(left > 0)) return false;
+  const spec = WAND_SPEC[id], ledger = save.wandCharges ||= {};
+  const used = spec.charges - left + 1;
+  ledger[id] = used >= spec.charges ? { used, readyAt: now + wandCooldownMs(id) } : { used };
+  return true;
+}
 
 const MINERAL_ICON_SHEET = {
   ...Object.fromEntries(Object.keys(FURNITURE).map(id => [id, { sheet: 'furniture_icons', get frame() { return furnitureFrame(id); } }])),
@@ -669,6 +729,9 @@ const MINERAL_ICON_SHEET = {
   renovation_permit: { sheet: 'icon_book', frame: 48 },
   // The Magic Hammer — the RPG pack's glowing hammer (Icons/Items/MagicHammer.png, see SOURCES.md).
   magic_hammer:    { sheet: 'icon_magic_hammer', frame: 0 },
+  // The wands — one strip of the RPG pack's wands (Icons/Items/Wands.png, see
+  // SOURCES.md); each WAND_SPEC row names its frame.
+  ...Object.fromEntries(Object.entries(WAND_SPEC).map(([id, w]) => [id, { sheet: 'icon_wands', frame: w.frame }])),
   pet_collar: { sheet: 'icon_amulets', frame: 0 },
   pet_guard_collar: { sheet: 'icon_amulets', frame: 1 },
   pet_fang_charm: { sheet: 'icon_amulets', frame: 2 },
@@ -734,6 +797,8 @@ const MINERAL_ICON_SHEET = {
   // Gathering (7) and Perception (10) share theirs; the tier badge tells them.
   comet_ring:        { sheet: 'icon_rings',   frame: 14 },
   meteor_ring:       { sheet: 'icon_rings',   frame: 17 },
+  // The plain steel band with its blue stone (Rings.png row 0).
+  engineer_ring:     { sheet: 'icon_rings',   frame: 2 },
   regeneration_amulet:      { sheet: 'icon_amulets', frame: 10 },
   vigor_amulet:      { sheet: 'icon_amulets', frame: 17 },
   sleep_powder:  { sheet: 'icon_potions', frame: 3 }, // scoop of violet dream dust
@@ -986,7 +1051,7 @@ const BASE_TIER = {
   poison_flask: 2,
   // Unique jewelry is intrinsically magical, never a metal rung.
   portal_stone: 3, depth_key: 4, commerce_key: 1,
-  stealth_ring: 2, perception_ring: 2, coin_ring: 2, invisibility_ring: 4, ember_ring: 3, vampire_ring: 4, xray_ring: 3, meteor_ring: 3, comet_ring: 6, regeneration_amulet: 3, vigor_amulet: 5,
+  stealth_ring: 2, perception_ring: 2, coin_ring: 2, invisibility_ring: 4, ember_ring: 3, vampire_ring: 4, xray_ring: 3, meteor_ring: 3, comet_ring: 6, engineer_ring: 3, regeneration_amulet: 3, vigor_amulet: 5,
   // Tomes: a tome's tier is one above the potion it channels (the books
   // group's top-tier pick makes each tier's chest hand its own tome).
   tome_reach: 3, tome_raven: 4, tome_thunder: 5, tome_fire_wall: 4,
@@ -1053,6 +1118,9 @@ const CARRIED_ITEM_SPEC = {
   marketeers_guild_badge: { guildRole: 'shop', guildDiscount: 0.1 },
   traders_guild_badge: { guildRole: 'trader', guildDiscount: 0.1 },
 };
+// A wand's tier: its scroll's plus one, or the row's own (WAND_SPEC above).
+for (const [id, w] of Object.entries(WAND_SPEC)) BASE_TIER[id] = w.of ? BASE_TIER[w.of] + 1 : w.tier;
+
 const ITEMS = [
   { id: "bed_quilted", name: "Quilted Cot", kind: 'furniture', baseTier: 1 },
   { id: "washtub", name: "Washing Tub", kind: 'furniture', baseTier: 1 },
@@ -1080,6 +1148,8 @@ const ITEMS = [
   { id: 'smiths_guild_badge', name: 'Smiths’ Guild Badge', kind: 'unique_relic' },
   { id: 'marketeers_guild_badge', name: 'Shopkeepers’ Guild Badge', kind: 'unique_relic' },
   { id: 'traders_guild_badge', name: 'Traders’ Guild Badge', kind: 'unique_relic' },
+  // The wands: kept, never spent — their charges are WAND_SPEC's (wandChargesLeft).
+  ...Object.entries(WAND_SPEC).map(([id, w]) => ({ id, name: w.name, kind: 'unique_relic', wand: true })),
   { id: 'toxic_seed', name: 'Toxic Seed', kind: 'seed', plants: 'creeping_vine', grows: 'creeping_vine', baseTier: 2 },
   ...Object.keys(CROP_ROW).map(c => ({
     id: `${c}_seed`, name: `${CROP_NAMES[c]} Seed`, kind: 'seed', grows: c,
@@ -1257,6 +1327,10 @@ const ITEMS = [
   { id: 'xray_ring',         name: 'X-Ray Ring',            kind: 'unique_relic', uniqueJewelry: true },
   { id: 'meteor_ring',       name: 'Meteor Ring',           kind: 'unique_relic', uniqueJewelry: true },
   { id: 'comet_ring',        name: 'Comet Ring',            kind: 'unique_relic', uniqueJewelry: true },
+  // The Engineer's Ring: the road trail's own gift (trail.js fixedPrize), never
+  // a chest or shop roll. Carried, streets mend themselves as you linger by
+  // them and lamps relight as you pass (UNIQUE_JEWELRY roadAutoRepair).
+  { id: 'engineer_ring',     name: "Engineer's Ring",       kind: 'unique_relic', uniqueJewelry: true, progressionOnly: true },
   { id: 'regeneration_amulet',      name: 'Amulet of Regeneration', kind: 'unique_relic', uniqueJewelry: true },
   { id: 'vigor_amulet',      name: 'Amulet of Vigour',        kind: 'unique_relic', uniqueJewelry: true },
   // Rope: use it (Use button with it selected) and the dialog asks which way —
@@ -1841,12 +1915,16 @@ const CONSUMABLE_SPEC = {
   },
   torch: {
     durationMs: 3 * _CONSUMABLE_MINUTE_MS, radiusMul: 2, buff: 'torch',
+    // Lighting one — first or another — brings every running item cooldown
+    // closer by the larger of these: cooldownCutMs, or cooldownCutFrac of
+    // what that timer has left (PlayerTime.shortenItemCooldowns).
+    cooldownCutMs: 5000, cooldownCutFrac: 0.05,
     verb: 'Light', title: 'Light the Torch?', art: 'torch_light',
     get: scene => scene.isTorchActive()
       ? 'Fresh flame feeds the light already around you.'
       : 'Firelight opens the dark around you.',
     used: { title: scene => (scene.isTorchActive() ? '🔥 You light another Torch' : '🔥 You light the Torch'),
-      body: 'The flame takes with a soft roar. Shadows retreat beyond the reach of your footsteps.' },
+      body: 'The flame takes with a soft roar. Shadows retreat beyond the reach of your footsteps. Your resting belongings stir sooner.' },
   },
   evertorch: {
     durationMs: 120 * _CONSUMABLE_MINUTE_MS, radiusMul: 2, buff: 'evertorch',
@@ -1918,6 +1996,20 @@ for (const [id, row] of Object.entries(CONSUMABLE_SPEC)) {
   row.immediate = true;
   row.disabled = scene => !!scene._tomeWait?.(id);
   row.label = scene => { const w = scene._tomeWait?.(id); return w ? `Read · ${shortDuration(w.ms)}` : 'Read'; };
+}
+
+// The scroll wands' Cast button: a tap casts outright, no confirm, like a
+// tome's Read; while the wand rests the button greys and counts it down.
+for (const [id, w] of Object.entries(WAND_SPEC)) {
+  if (!w.of) continue;
+  CONSUMABLE_SPEC[id] = { wand: w.of, verb: 'Cast', title: `Cast the ${w.name}?`, immediate: true,
+    get: w.blurb,
+    usable: scene => scene.wandUsable(id),
+    disabled: scene => !scene.wandUsable(id),
+    label: scene => {
+      const wait = wandReadyIn(scene.save, id);
+      return wait > 0 ? `Cast · ${shortDuration(wait)}` : `Cast · ${wandChargesLeft(scene.save, id)}`;
+    } };
 }
 
 // Compatibility names keep existing consumers concise while the table remains
@@ -2051,7 +2143,7 @@ const PRICES = {
                        //      effect, not the tier: the T2 butterfly is 100 too)
   frost_powder:  100,  // T3 — every enemy in reach chilled (slowed) for 30 s
   // Initial entries are replaced by fixed-tier equipment values after gearPrice is defined.
-  stealth_ring: 0, perception_ring: 0, coin_ring: 0, invisibility_ring: 0, ember_ring: 0, vampire_ring: 0, xray_ring: 0, meteor_ring: 0, comet_ring: 0, regeneration_amulet: 0, vigor_amulet: 0,
+  stealth_ring: 0, perception_ring: 0, coin_ring: 0, invisibility_ring: 0, ember_ring: 0, vampire_ring: 0, xray_ring: 0, meteor_ring: 0, comet_ring: 0, engineer_ring: 0, regeneration_amulet: 0, vigor_amulet: 0,
   rope:          15,   // T2 — one climb up or down a level, in place (cheaper than a sapphire's brief round trip); crafted from 5 long grass, so not a money pump
   trap_disarm_kit:      20,   // T2 — permanently removes a trap; situational, not a staple
   magic_trap:    40,   // T3 — one tier-3 shot and a staff beat's hold on one foe
@@ -2230,6 +2322,7 @@ const ITEM_EFFECTS = {
   pet_rest_charm: 'A quiet warmth helps a tired companion recover.',
   field_scope: 'Distant branches sharpen into view through its worn brass tube.',
   compass: 'A red needle turns toward treasure still hidden beneath the ground.',
+  ...Object.fromEntries(Object.entries(WAND_SPEC).map(([id, w]) => [id, w.blurb])),
   orb: CONSUMABLE_SPEC.orb.get,
   goblet: 'A little warmth gathers in its bowl after every sip.',
   lucky_key: 'Fortune seems to turn with this little golden key.',
@@ -2300,6 +2393,7 @@ const ITEM_EFFECTS = {
   meteor_ring: 'A stone that fell burning rides at your heels and never touches you. The faster you run, the wider and hotter it burns, though what it lights soon gutters. Outrun the wind and it snuffs the flame for a while.',
   comet_ring: 'Fire rides at your heels and never touches you. The faster you run, the wider and hotter it burns. Outrun the wind and it snuffs the flame for a while.',
   invisibility_ring: 'The eye forgets the hand it almost saw.',
+  engineer_ring: 'Streets knit themselves back together while you linger beside them, and their lamps rekindle as you pass.',
   regeneration_amulet: 'A slow warmth mends what the day takes.',
   vigor_amulet: 'A quickened warmth mends what the day takes.',
   sunflower: 'Its petals hold a warmth that gold seems to answer.',
@@ -3125,6 +3219,10 @@ const UNIQUE_JEWELRY = Object.freeze({
   // is worn until it is taken off (jewelryWorn).
   meteor_ring: Object.freeze({ equippable: true, cometAura: Object.freeze({ ...COMET_AURA, burnDurationMul: 1 / 3 }) }),
   comet_ring: Object.freeze({ equippable: true, cometAura: Object.freeze({ ...COMET_AURA, burnDurationMul: 1 }) }),
+  // ROAD AUTO-REPAIR: without it a street mends only where it is tapped, one
+  // section at a time (scene_streets.js _tapRoadSection); carried, the reach
+  // sweep and the walk-by lamp visits run as well (Gear.roadAutoRepair).
+  engineer_ring: Object.freeze({ roadAutoRepair: true }),
   regeneration_amulet: Object.freeze({ regenMs: 4000 }),
   vigor_amulet: Object.freeze({ regenMs: 2000 }),
 });

@@ -1,7 +1,7 @@
 // Cross-system first-session contract. UI shells are captured at their public
 // callbacks; quests, inventory, delivery, housing and introduction gates are real.
 (() => {
-  test('opening flow: potato delivery, Tilly gratitude, chicken entrance and weapon choice release the onward thief in order', () => {
+  test('opening flow: one Home repair opens the chicken, weapon and thief before Tilly has a house', () => {
     const mode = Difficulty.mode(), cache = WorldGen.tileCacheFor(0), previous = [...cache];
     const visit = NPCBenefits.visit;
     Difficulty.setMode('easy'); cache.clear(); NPCBenefits.visit = () => null;
@@ -63,22 +63,7 @@
       assert.eq(s.homeWorldPos(), home);
       assert.truthy(Quests.starterAllDone(s.save), 'repairing your Home finishes guidance');
       assert.eq(Delivery.houseOrder(s.save, home), -1);
-      assert.truthy(Houses.restoreAs(s.save, house, 'plain'));
-      assert.eq(Delivery.wantedProduce(s.save, house).join(','), 'potato');
-      NPC.interact(s, tilly, 0, 0); message.onDismiss();
-      assert.truthy(s.save.npcMet[tilly.id]);
-      assert.eq(NPC.houseNeighbours(s, { now: Date.now() + NPC.MOVE_IN_DELAY_MS }), 0,
-        'meeting and restoring cannot bypass the potato');
-      Inventory.add(s.save, 'potato', 1); // The one harvested crop; growth timing has separate crop tests.
-      s.presentDeliveryOffer(0, 0, house); offer.onAccept();
-      assert.eq(Inventory.count(s.save, 'potato'), 0);
-      assert.truthy(Delivery.isSatisfied(s.save, house));
-      assert.eq(s.save.deliveryCount, 1);
-      assert.eq(NPC.houseNeighbours(s, { now: s.save.npcMoveInAfter[house.id] }), 1);
-      assert.eq(NPC.residentOf(s.save, house).id, tilly.id);
-      NPC.interact(s, tilly, 0, 0);
-      assert.truthy(message.body.includes('Thank you, Hood'));
-      message.onDismiss();
+      assert.eq(Houses.restoredCount(s.save), 1);
       Starter.placeHomeGreeter(s, entry, 0, 0);
       const chicken = entry.creatures.find(c => c.kind === 'chicken');
       assert.truthy(chicken);
@@ -104,6 +89,28 @@
       const guards = Lairs.garrisonFor(entry, onward, { tileEdgeM: edge,
         spawnOpts: entry._spawnOpts, caughtSet: new Set(s.save.caught) });
       assert.eq(guards.length, 1); assert.eq(guards[0].kind, 'thief');
+
+      assert.truthy(Houses.restoreAs(s.save, house, 'plain'));
+      assert.eq(Delivery.wantedProduce(s.save, house).join(','), 'potato');
+      NPC.interact(s, tilly, 0, 0);
+      assert.falsy(message.actions, 'no roof to offer before the potato');
+      message.onDismiss();
+      assert.truthy(s.save.npcMet[tilly.id]);
+      assert.eq(NPC.houseNeighbours(s), 0, 'meeting and restoring cannot bypass the potato');
+      Inventory.add(s.save, 'potato', 1); // The one harvested crop; growth timing has separate crop tests.
+      s.presentDeliveryOffer(0, 0, house); offer.onAccept();
+      assert.eq(Inventory.count(s.save, 'potato'), 0);
+      assert.truthy(Delivery.isSatisfied(s.save, house));
+      assert.eq(s.save.deliveryCount, 1);
+      assert.eq(NPC.houseNeighbours(s), 0, 'delivery alone moves nobody in');
+      assert.falsy(NPC.residentOf(s.save, house));
+      NPC.interact(s, tilly, 0, 0);
+      const cta = message.actions?.find(a => a.label === NPC.OFFER_HOME_LABEL);
+      assert.truthy(cta, 'the talk offers the delivered roof');
+      message.onDismiss(); cta.onClick();
+      assert.eq(NPC.residentOf(s.save, house).id, tilly.id);
+      assert.truthy(message.body.includes('Thank you, Hood'));
+      message.onDismiss();
     } finally {
       cache.clear(); for (const [key, value] of previous) cache.set(key, value);
       NPCBenefits.visit = visit; Difficulty.setMode(mode);

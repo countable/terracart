@@ -231,9 +231,25 @@ mechanics.
   the row's `tome` column (`_readTome`); an "every foe in sight" spell is a
   `CAST_ROWS` row (`_castOnFoes`); the slot guard is `_selectedConsumable`,
   the spend `_spendScroll` / `_consumeSelected`. Never a hand-written handler.
+- A WAND is an `items.js` `WAND_SPEC` row: a kept unique relic with charges.
+  Each use spends one (`spendWandCharge`); the last starts its rest
+  (`WAND_COOLDOWN_MS`, a tome's hour), after which every charge returns at
+  once, and a half-used wand keeps its count. The ledger is
+  `save.wandCharges[id]`; a torch shortens a rest and the Potion of Time ends
+  it. A scroll wand (`of`) has five charges, its scroll's tier plus one, and
+  its Cast row (`CONSUMABLE_SPEC[id].wand`) casts that scroll through the
+  scroll's own lane with nothing spent (`_castWand`; a method-only scroll
+  names its core in `WAND_CASTS`). A cast that finds no target keeps the
+  charge. Scrolls a tome channels (raven, thunder) get no wand, and neither
+  does the Treasure Map. Mute blocks wands like scrolls.
 - Lantern (saved item id `evertorch`) is a T6 timed supply: two hours of blue light, with expiry
   saved through `Buffs.evertorch`. Another extends that expiry. Ordinary
   Torches keep their short, scene-local timer; either flame ignites melee foes.
+  Lighting a Torch (first or another) brings every running item cooldown —
+  the bite, each resting tome or wand, the throw recovery — closer by the larger of
+  5 s or 5% of that timer's own wait (`CONSUMABLE_SPEC.torch`
+  `cooldownCutMs` / `cooldownCutFrac`, applied by
+  `PlayerTime.shortenItemCooldowns` in `_useTimedBuff`).
   A Starflower held up (`CONSUMABLE_SPEC.starflower`, the `starlight` buff) is a
   torch with the torch's duration and reach derived off its row, in a softer,
   colder light; it has no flame and ignites nothing.
@@ -331,6 +347,9 @@ mechanics.
   target standing IN a CONCEALING cell (a bush, a hedge, a mid-to-large tree)
   while the viewer is not directly adjacent — except within HEARING
   (`Visibility.HEAR_CELLS`, 2 cells), where a foe notices what it cannot see.
+  LONG GRASS (`Visibility.grassHide`, the `GRASS_HIDE` bit) is stronger: a
+  body standing in it is FULL-hidden from any foe outside that same cell, with
+  no hearing exception (`grassHiddenFrom`); picked grass hides no one.
   Ordinary rocks give no cover. The same rules hide actors from the player
   (`Visibility.hidden`: anything behind partial cover, or concealed in a cell
   more than one away, is undrawn and cannot be targeted; scenery goes only
@@ -349,10 +368,14 @@ mechanics.
   a burst of leaves), and return to the same hide once they give up. A bush or
   hedge with any live foe on its cell wiggles on `LURK_BUSH_BEAT` (render.js
   `Render.foeCells`), the nest bush's wiggle on a quicker beat.
+  BUSH AMBUSHERS: a share of the world's wild bushes hold one
+  (`Difficulty` `bushAmbushShare`: easy 5%, hard 15%; placement in
+  [generation](generation.md)). They are ordinary ambushers whose home is
+  their bush, so `lurkSpot` picks it and they return to it.
   THE SNAKE'S HIDE: a row whose `ambush` is `{ hide: 'grass' }` lurks in a
   LONG-GRASS cell instead (`Visibility.grassHide`, the grid's `GRASS_HIDE`
   bit; `concealingCellNear`'s `hide` argument, `ambushHide`). Long grass
-  conceals nobody, so the snake stays drawn and only the grass's shiver over
+  hides nothing from the player, so the snake stays drawn and only the grass's shiver over
   it (`Render.lurkBush`) gives it away; its slow pursuit (under a walk) and
   poisoning bite (its row's `condition`) are the row's, as are its size (the
   coil fills its frame, so the row's `artScale` trims it below its sheet's gremling) and

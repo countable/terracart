@@ -396,6 +396,11 @@ const FPS_LIMIT = (() => { const v = urlNumParam('fps'); return v == null ? FPS_
 // DOM/story backstops keep a wall-clock cadence when ?fps=0 follows a 90 or
 // 120 Hz display. Counting steps made this four times more frequent at 120 Hz.
 const HOUSEKEEPING_POLL_MS = 1000 / 3;
+// The loop's cadence while a story dialog holds the world (_storyPause): foes
+// stand still and the map sits dimmed behind the card, so a third of the
+// steps draws the same picture. Sprite cycles and the light clock tick at
+// 10 Hz anyway. The cap returns on the first step after the card closes.
+const STORY_PAUSE_FPS = 10;
 // THE STORY HOLD (_storyHeld): how long the player goes without a tap
 // (walking does not count) before held story panels come up on their own.
 const STORY_IDLE_MS = 3000;
@@ -406,14 +411,22 @@ function installFrameCadence(loop) {
   if (!loop.hasFpsLimit) return;       // ?fps=0 retains Phaser's uncapped loop
   const originalStep = loop.stepLimitFPS;
   const originalReset = loop.resetDelta;
-  let phase = 0;
+  const baseInterval = loop._limitRate;
+  let phase = 0, interval = baseInterval;
   loop.smoothStep = false;
   loop.resetDelta = function () {
     phase = 0;                         // boot, focus and resume discard old debt
     return originalReset.apply(this, arguments);
   };
+  // Slow the cadence below the cap (never above it) while the map has nothing
+  // to show at full rate; 0 or a rate past the cap restores the cap. Safe to
+  // call from inside a step: the gate below restores this interval, not the
+  // one it started with.
+  loop.setStepFps = function (fps) {
+    interval = fps > 0 ? Math.max(baseInterval, 1000 / fps) : baseInterval;
+    this._limitRate = interval;
+  };
   loop.stepLimitFPS = function (time) {
-    const interval = this._limitRate;
     phase += Math.max(0, time - this.lastTime);
     const due = phase + 1e-7 >= interval;
     if (due) phase = Math.max(0, phase - Math.floor((phase + 1e-7) / interval) * interval);
@@ -1226,15 +1239,17 @@ const REST_SETTLE_S = 10;
 // The trade-off: a fire also repels slimes nearby, so it makes a safe, slow
 // recovery spot out in the wild. See the fire-warmth block in update().
 const FIRE_FULL_REST_S = 360;
-// A CLAIMED castle no longer trades relics — it's the player's own — and
-// instead its castellan offers ONE favour per Houses.CASTLE_SERVICE_MS, twelve
-// hours (save.castleServiceClaimed[key] holds when it was last used):
-// REST, a flat lump of CASTLE_REST_ENERGY handed over on arrival rather than a
-// rest rate like the ones above (the castle is somewhere you travel to, so
-// the payoff should land the moment you get there), or COLLECT, a flat tax
-// take in gold. Small enough either way that it can't replace food or
-// sleeping at Home — twice a day is a courtesy for the walk, not an income.
-const CASTLE_REST_ENERGY = 35;   // a flat 35⚡ (was a tenth of the bar until Sep 2026)
+// A CLAIMED castle no longer trades relics — it's the player's own. Its
+// castellan lays on ONE feast per Houses.CASTLE_SERVICE_MS, twelve hours
+// (save.castleServiceClaimed[key] holds when it was last laid): the bar
+// filled outright, and the player too full to eat for Energy.FEAST_COOLDOWN_MS
+// (scene_shops.js _castleFeast). The castle's TAX is separate — a daily
+// Houses.TAX_GOLD take paid on the tap, flown in by _flyTaxCoins.
+// How tax coins fly from a building to the player (_flyTaxCoins): how many
+// at most, the fan they lift off in, the arc, the flight, and where on the
+// body they land (px above the feet).
+const TAX_COIN_FLIGHT = { maxCoins: 10, spreadPx: 18, arcPx: 14, flightMs: 520, staggerMs: 70,
+  chestPx: 14, depth: 95 };
 // What a house says when the feet walk through it (_houseMutter). Each line
 // fits MAP_MSG_MAX.
 const HOUSE_WRECK_MUTTERS = ["It's a fixer upper.", 'I would fix that.', 'Needs a little TLC.'];
@@ -1640,6 +1655,8 @@ const ICON_SHEETS = {
   icon_wraith_scroll: { url: 'assets/Icons/Items/WraithScroll.png', cols: 1, srcW: 16, srcH: 16 },
   icon_sugar_potion:     { url: 'assets/Icons/Items/Honey.png',                      cols: 1,  srcW: 16,  srcH: 16 },
   icon_magic_hammer: { url: 'assets/Icons/Items/MagicHammer.png',             cols: 1,  srcW: 16,  srcH: 16 },
+  // The wands, one 16px cell each (items.js WAND_SPEC `frame`).
+  icon_wands:    { url: 'assets/Icons/Items/Wands.png',                     cols: 7,  srcW: 112, srcH: 16 },
   icon_book:     { url: 'assets/Icons/RPG icons/Extras/Books.png',           cols: 15, srcW: 240, srcH: 64 },
   // Potion of Reach — single 16×16 glowing-flask icon (hand-drawn).
   icon_potion:   { url: 'assets/Icons/Items/Potion_light.png?v=1',           cols: 1,  srcW: 16,  srcH: 16 },
@@ -1689,7 +1706,7 @@ if (typeof RogueObjects !== 'undefined') RogueObjects.installIcons(ICON_SHEETS);
 // BEGIN GENERATED DOM ICON ATLAS
 // Regenerate with node tools/build-dom-icon-atlas.cjs; original sheets remain the art source.
 const DOM_ICON_ATLAS = {
-  "url": "assets/Icons/dom-atlas.png?v=3739dbb8",
+  "url": "assets/Icons/dom-atlas.png?v=7f02d05a",
   "width": 1024,
   "height": 1196,
   "rects": {
@@ -1747,110 +1764,112 @@ const DOM_ICON_ATLAS = {
     "assets/Icons/Items/ThunderScroll.png": [704, 96, 16, 16],
     "assets/Icons/Items/Torch.png": [720, 96, 16, 16],
     "assets/Icons/Items/TrapDisarmKit.png": [736, 96, 16, 16],
-    "assets/Icons/Items/WindScroll.png": [752, 96, 16, 16],
-    "assets/Icons/Items/WraithScroll.png": [768, 96, 16, 16],
-    "assets/Icons/Items/compass.png": [784, 96, 16, 16],
-    "assets/Icons/Items/field_scope.png": [800, 96, 16, 16],
-    "assets/Icons/Items/goblet.png": [816, 96, 16, 16],
-    "assets/Icons/Items/gold_shield.png": [832, 96, 16, 16],
-    "assets/Icons/Items/lucky_key.png": [848, 96, 16, 16],
-    "assets/Icons/Items/marketeers_guild_badge.png": [864, 96, 16, 16],
-    "assets/Icons/Items/metal_shield.png": [880, 96, 16, 16],
-    "assets/Icons/Items/orb.png": [896, 96, 16, 16],
-    "assets/Icons/Items/smiths_guild_badge.png": [912, 96, 16, 16],
-    "assets/Icons/Items/traders_guild_badge.png": [928, 96, 16, 16],
-    "assets/Icons/Items/wood_shield.png": [944, 96, 16, 16],
-    "assets/Icons/RPG icons/Extras/Amulet.png": [0, 208, 96, 64],
-    "assets/Icons/RPG icons/Extras/Bags.png": [96, 208, 112, 16],
-    "assets/Icons/RPG icons/Extras/Bars and ores.png": [208, 208, 256, 64],
-    "assets/Icons/RPG icons/Extras/Books.png": [464, 208, 240, 64],
-    "assets/Icons/RPG icons/Extras/Bug net.png": [704, 208, 16, 16],
-    "assets/Icons/RPG icons/Extras/Chicken feather.png": [720, 208, 144, 32],
-    "assets/Icons/RPG icons/Extras/Coal.png": [864, 208, 32, 32],
-    "assets/Icons/RPG icons/Extras/Gemstones.png": [896, 208, 112, 64],
-    "assets/Icons/RPG icons/Extras/Rings.png": [0, 272, 96, 64],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Axe.png": [96, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Boots.png": [128, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Bow.png": [160, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Bug net.png": [192, 272, 16, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Chestplate.png": [208, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Fishing Rod.png": [240, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Helmet.png": [272, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Hoe.png": [304, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Leggings.png": [336, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Pickaxe.png": [368, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Staff.png": [400, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Sword.png": [432, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Watering can.png": [464, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Axe.png": [496, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Boots.png": [528, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Bow.png": [560, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Chestplate.png": [592, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Fishing Rod.png": [624, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Helmet.png": [656, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Hoe.png": [688, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Leggings.png": [720, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Pickaxe.png": [752, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Staff.png": [784, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Sword.png": [816, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Axe.png": [848, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Boots.png": [880, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Bow.png": [912, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Chestplate.png": [944, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Fishing Rod.png": [976, 272, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Helmet.png": [0, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Hoe.png": [32, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Leggings.png": [64, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Pickaxe.png": [96, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Staff.png": [128, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Sword.png": [160, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Axe.png": [192, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Boots.png": [224, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Bow.png": [256, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Chestplate.png": [288, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Fishing Rod.png": [320, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Helmet.png": [352, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Hoe.png": [384, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Leggings.png": [416, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Pickaxe.png": [448, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Staff.png": [480, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Sword.png": [512, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Axe.png": [544, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Boots.png": [576, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Bow.png": [608, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Chestplate.png": [640, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Fishing Rod.png": [672, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Helmet.png": [704, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Hoe.png": [736, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Leggings.png": [768, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Pickaxe.png": [800, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Staff.png": [832, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Sword.png": [864, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Axe.png": [896, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Boots.png": [928, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Bow.png": [960, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Chestplate.png": [992, 336, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Fishing Rod.png": [0, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Helmet.png": [32, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Hoe.png": [64, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Leggings.png": [96, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Pickaxe.png": [128, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Staff.png": [160, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Sword.png": [192, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Axe.png": [224, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Boots.png": [256, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Bow.png": [288, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Chestplate.png": [320, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Fishing Rod.png": [352, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Helmet.png": [384, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Hoe.png": [416, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Leggings.png": [448, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Pickaxe.png": [480, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Staff.png": [512, 352, 32, 16],
-    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Sword.png": [544, 352, 32, 16],
-    "assets/Icons/SelectedItems/items.png": [576, 352, 128, 112],
-    "assets/Objects/Approved/barricade.png": [704, 352, 24, 24],
-    "assets/Objects/Approved/crops.png": [728, 352, 144, 256],
+    "assets/Icons/Items/Wands.png": [752, 96, 112, 16],
+    "assets/Icons/Items/WindScroll.png": [864, 96, 16, 16],
+    "assets/Icons/Items/WraithScroll.png": [880, 96, 16, 16],
+    "assets/Icons/Items/commerce_key.png": [896, 96, 16, 16],
+    "assets/Icons/Items/compass.png": [912, 96, 16, 16],
+    "assets/Icons/Items/field_scope.png": [928, 96, 16, 16],
+    "assets/Icons/Items/goblet.png": [944, 96, 16, 16],
+    "assets/Icons/Items/gold_shield.png": [960, 96, 16, 16],
+    "assets/Icons/Items/lucky_key.png": [976, 96, 16, 16],
+    "assets/Icons/Items/marketeers_guild_badge.png": [992, 96, 16, 16],
+    "assets/Icons/Items/metal_shield.png": [1008, 96, 16, 16],
+    "assets/Icons/Items/orb.png": [0, 208, 16, 16],
+    "assets/Icons/Items/smiths_guild_badge.png": [16, 208, 16, 16],
+    "assets/Icons/Items/traders_guild_badge.png": [32, 208, 16, 16],
+    "assets/Icons/Items/wood_shield.png": [48, 208, 16, 16],
+    "assets/Icons/RPG icons/Extras/Amulet.png": [64, 208, 96, 64],
+    "assets/Icons/RPG icons/Extras/Bags.png": [160, 208, 112, 16],
+    "assets/Icons/RPG icons/Extras/Bars and ores.png": [272, 208, 256, 64],
+    "assets/Icons/RPG icons/Extras/Books.png": [528, 208, 240, 64],
+    "assets/Icons/RPG icons/Extras/Bug net.png": [768, 208, 16, 16],
+    "assets/Icons/RPG icons/Extras/Chicken feather.png": [784, 208, 144, 32],
+    "assets/Icons/RPG icons/Extras/Coal.png": [928, 208, 32, 32],
+    "assets/Icons/RPG icons/Extras/Gemstones.png": [0, 272, 112, 64],
+    "assets/Icons/RPG icons/Extras/Rings.png": [112, 272, 96, 64],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Axe.png": [208, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Boots.png": [240, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Bow.png": [272, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Bug net.png": [304, 272, 16, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Chestplate.png": [320, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Fishing Rod.png": [352, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Helmet.png": [384, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Hoe.png": [416, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Leggings.png": [448, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Pickaxe.png": [480, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Staff.png": [512, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Sword.png": [544, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Watering can.png": [576, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Axe.png": [608, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Boots.png": [640, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Bow.png": [672, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Chestplate.png": [704, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Fishing Rod.png": [736, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Helmet.png": [768, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Hoe.png": [800, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Leggings.png": [832, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Pickaxe.png": [864, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Staff.png": [896, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Sword.png": [928, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Axe.png": [960, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Boots.png": [992, 272, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Bow.png": [0, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Chestplate.png": [32, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Fishing Rod.png": [64, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Helmet.png": [96, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Hoe.png": [128, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Leggings.png": [160, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Pickaxe.png": [192, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Staff.png": [224, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Sword.png": [256, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Axe.png": [288, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Boots.png": [320, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Bow.png": [352, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Chestplate.png": [384, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Fishing Rod.png": [416, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Helmet.png": [448, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Hoe.png": [480, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Leggings.png": [512, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Pickaxe.png": [544, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Staff.png": [576, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Sword.png": [608, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Axe.png": [640, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Boots.png": [672, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Bow.png": [704, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Chestplate.png": [736, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Fishing Rod.png": [768, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Helmet.png": [800, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Hoe.png": [832, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Leggings.png": [864, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Pickaxe.png": [896, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Staff.png": [928, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Sword.png": [960, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Axe.png": [992, 336, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Boots.png": [0, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Bow.png": [32, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Chestplate.png": [64, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Fishing Rod.png": [96, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Helmet.png": [128, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Hoe.png": [160, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Leggings.png": [192, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Pickaxe.png": [224, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Staff.png": [256, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Sword.png": [288, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Axe.png": [320, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Boots.png": [352, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Bow.png": [384, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Chestplate.png": [416, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Fishing Rod.png": [448, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Helmet.png": [480, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Hoe.png": [512, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Leggings.png": [544, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Pickaxe.png": [576, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Staff.png": [608, 352, 32, 16],
+    "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Sword.png": [640, 352, 32, 16],
+    "assets/Icons/SelectedItems/items.png": [672, 352, 128, 112],
+    "assets/Objects/Approved/barricade.png": [800, 352, 24, 24],
+    "assets/Objects/Approved/crops.png": [824, 352, 144, 256],
     "assets/Objects/Approved/props.png": [0, 608, 352, 192],
     "assets/Objects/Approved/springcrops.png": [352, 608, 224, 128],
     "assets/Objects/Furniture/furniture-icons-16.png": [576, 608, 64, 432],
@@ -3422,6 +3441,11 @@ class MapScene extends Phaser.Scene {
     // (wanderCreatures). Read once per frame, before any damage lane.
     this._storyPause = this._storyDialogOpen();
     Conditions.setDialogShield(this.save, this._storyPause);
+    if (this._storyCadence !== this._storyPause) {
+      this._storyCadence = this._storyPause;
+      this.game?.loop?.setStepFps?.(this._storyPause ? STORY_PAUSE_FPS : 0);
+      window.__boot?.state?.('story cadence', this._storyPause);
+    }
     // Keep body.modal-open honest. The MutationObserver in
     // _installModalPadGate misses an overlay that is REMOVED from the document
     // (the story and safety cards are), and a latched class hides the entire
@@ -5490,6 +5514,9 @@ class MapScene extends Phaser.Scene {
   // castle turret's kill leaves the coin and nothing else.
   resolveDefeat(victim, source = 'player') {
     if (victim._rareIllusion) { this._damageEnemy(victim, 1, source); return; }
+    // Every defeat path (a pet's bite, a peer's kill, the player's blow) meets
+    // the boss-piece gate here: a serpent head is beaten, never caught.
+    if (this._bossPieceFelled?.(victim, source)) return;
     const save = this.save;
     save.caught = save.caught || [];
     if (save.caught.includes(victim.id)) return;
@@ -5730,9 +5757,13 @@ class MapScene extends Phaser.Scene {
 
   // Clear the wheel WITHOUT refunding energy. Used by the completion path and
   // test helpers — the work actually finished, so the up-front spend was earned.
-  // Always releases a fleeing catch target so it resumes normal wandering.
+  // Always releases a fleeing catch target so it resumes normal wandering —
+  // from WHERE THE WHEEL LEFT IT: the flee wrote its x/y directly, so the hop
+  // it was in when the catch began is dropped (Combat.cancelCreatureAction),
+  // or wanderCreatures' step lerp would pull it back along that stale hop.
   cancelWorkProgress() {
-    if (this._workProgress?.flee) this._workProgress.flee._beingCaught = false;
+    const fled = this._workProgress?.flee;
+    if (fled) { fled._beingCaught = false; Combat.cancelCreatureAction(fled); }
     this._workProgress = null;
     this._workActionLabel?.setVisible(false);
     this._workProgressGfx?.clear();
@@ -5850,9 +5881,10 @@ class MapScene extends Phaser.Scene {
       let dx = c.x - px, dy = c.y - py;
       let dist = Math.hypot(dx, dy);
       if (dist < 0.001) { dx = 1; dy = 0; dist = 1; }   // degenerate — pick a heading
-      // Butterflies bolt 2.7× faster than other fauna while the net wheel runs.
+      // Butterflies bolt 2.7× faster than other fauna while the net wheel runs
+      // — every colour variant (SpriteLayout.baseKind), not just the azure one.
       // Shiny animals use their reduced escape bonus while being caught.
-      const isButterfly = c.kind === 'butterfly';
+      const isButterfly = SpriteLayout.baseKind(c.kind) === 'butterfly';
       const shinyFast = Combat.shinySpeedMul(c, true);
       // An ENEMY flees no faster than its own roster walk (a rooted plant,
       // speed 0, cannot run at all); an animal, its CREATURE_BEHAVIOUR top.
@@ -7106,10 +7138,12 @@ class MapScene extends Phaser.Scene {
   }
   // The multiplier on the player's OWN attacks (melee wheel, bow, staff):
   // Dragon Powder doubles them, being off the GPS takes a third off
-  // (Combat.OFF_GPS_ATTACK_MUL). One answer both attack paths read.
+  // (Combat.OFF_GPS_ATTACK_MUL) unless the player rides a horse (isRiding —
+  // a mounted rider fights at full strength anywhere). One answer both
+  // attack paths read.
   _attackMul() {
     return (this.isDragonActive() ? CONSUMABLE_SPEC.dragon_powder.damageMul : 1)
-      * (this._offGps() ? Combat.OFF_GPS_ATTACK_MUL : 1);
+      * (this._offGps() && !isRiding(this.save) ? Combat.OFF_GPS_ATTACK_MUL : 1);
   }
   // The FLAT damage a hit of the player's own carries on top, after
   // _attackMul — its own attack type's training ('melee' a blow, 'ranged' an
@@ -7149,9 +7183,12 @@ class MapScene extends Phaser.Scene {
     // factor; a horse and a rack do not stack, the faster one counts. Only the
     // horse charges for it: its energyMul rides the boots' costTier to
     // steerEnergyCost.
+    // A WHEELBARROW shrine's push (Shrines.BARROW_SPEED_MUL, boon `barrow`)
+    // joins them on the same terms.
     const bike = (this.save.bikeUntil ?? 0) > Date.now() ? BIKE_RACK_SPEED_MUL : 1;
+    const barrow = Shrines.leverActive(this.save, 'barrow') ? Shrines.BARROW_SPEED_MUL : 1;
     const riding = isRiding(this.save);
-    const boost = Math.max(bike, riding ? HORSE_RIDE.speedMul : 1);
+    const boost = Math.max(bike, barrow, riding ? HORSE_RIDE.speedMul : 1);
     const costMul = riding ? HORSE_RIDE.energyMul : 1;
     return { boots: { tier: speedTier, costTier, boost, costMul } };
   }
@@ -8526,6 +8563,43 @@ class MapScene extends Phaser.Scene {
     if (!this.add) return null;
     const at = this._energyPopAt(ix, iy);
     return this._toast(text, { tier: 'cell', color, ...at });
+  }
+
+  // TAX DELIVERY (Houses.collectTax has already paid the purse; this is only
+  // the show). Up to TAX_COIN_FLIGHT.maxCoins coins lift off the building's
+  // drawn body — `fromWM` (world metres), raised `liftPx` — and arc to the
+  // player, chasing the body each frame so a walk away doesn't strand them;
+  // when the last one lands, "+N tax" pops on the head. Coins stay at their
+  // native size (Render.COIN_DROP_PX), like the ground piles. No scene,
+  // texture or motion budget: just the pop.
+  _flyTaxCoins(fromWM, amount, liftPx = CELL_PX) {
+    if (!(amount > 0)) return;
+    const pop = () => this._popEnergy(amount, { text: `+${amount} tax`, color: UI_GOLD });
+    const F = TAX_COIN_FLIGHT;
+    const s0 = fromWM && this.add && this.tweens && this.textures?.exists?.('coin_drop') && !this._reducedMotion
+      ? this.worldMetersToScreen(fromWM.x, fromWM.y) : null;
+    if (!s0 || !isFinite(s0.x) || !isFinite(s0.y)) { pop(); return; }
+    const n = Math.min(amount, F.maxCoins);
+    let landed = 0;
+    for (let i = 0; i < n; i++) {
+      // A small fan, so ten coins read as ten and not one.
+      const x0 = Math.round(s0.x + (n > 1 ? (i / (n - 1) - 0.5) * F.spreadPx : 0));
+      const y0 = Math.round(s0.y - liftPx);
+      const img = this.add.image(x0, y0, 'coin_drop').setOrigin(0.5, 0.5).setDepth(F.depth);
+      img.setScale(Render.COIN_DROP_PX / (img.width || Render.COIN_DROP_PX));
+      const t = { k: 0 };
+      this.tweens.add({
+        targets: t, k: 1, duration: F.flightMs, delay: i * F.staggerMs, ease: 'Sine.InOut',
+        onUpdate: () => {
+          const ps = this.playerScreen?.();
+          if (!ps || !isFinite(ps.x)) return;
+          const tx = ps.x, ty = ps.y - F.chestPx;
+          img.setPosition(Math.round(x0 + (tx - x0) * t.k),
+            Math.round(y0 + (ty - y0) * t.k - F.arcPx * Math.sin(Math.PI * t.k)));
+        },
+        onComplete: () => { img.destroy(); if (++landed === n) pop(); },
+      });
+    }
   }
 
   // Small green "+N⚡" on the player when energy is RECOVERED (passive rest,
@@ -10090,6 +10164,10 @@ class MapScene extends Phaser.Scene {
     // (Shops.roleLabel — a Shop card for its line); a rank card wears its
     // badge. restoreAs re-checks the catalogue at accept.
     const siteOffer = Houses.wreckOffer(this.save, house);
+    // A SHINING WRECK (Houses.wreckOffer, Render.buildingShines) says so on
+    // both screens, and the Restored! card names what it delivered (`done`).
+    const siteBlurb = siteOffer
+      ? `<span style="color:${UI_GOLD}">✨ This wreck shines.</span> ${siteOffer.blurb}` : null;
     const options = Houses.buildOptions(this.save, house);
     const types = Houses.buildTypes(this.save, house);
     const typeByKey = (key) => types.find((t) => t.key === key) || null;
@@ -10133,7 +10211,7 @@ class MapScene extends Phaser.Scene {
     const showTypes = (choice = null) => this.showOfferModal({
       kind: 'build',
       title: 'Building type',
-      blurb: siteOffer?.blurb,
+      blurb: siteBlurb || undefined,
       choices: types.map((t) => {
         const row = t.ranks[0], sole = soleRank(t);
         const c = sole ? costFor(sole) : null;
@@ -10195,7 +10273,7 @@ class MapScene extends Phaser.Scene {
         acceptLabel: 'Restore',
         cancelLabel: 'Back',
         onCancel: () => showTypes(typeKey),
-        blurb: [siteOffer?.blurb, hasHammer
+        blurb: [siteBlurb, hasHammer
           ? `${this.iconSpanHTML(Houses.HAMMER_ID)} With the ${hammer?.name || 'Magic Hammer'} it gleams: folk deal kindly, archers strike hard.`
           : null].filter(Boolean).join('<br>') || undefined,
         secondary: hammerSecondary((key) => options.find((r) => r.key === key), (key) => restore(key, true)),
@@ -10260,9 +10338,10 @@ class MapScene extends Phaser.Scene {
           iconHTML: '',
           art: row.art,
           header: 'Restored!',
-          name: row.playerHome ? 'You restored your Home' : `You restored a ${hammer ? 'shiny ' : ''}${name}`,
+          name: `You restored ${row.playerHome ? 'your' : 'a'} ${hammer || siteOffer ? 'shiny ' : ''}${name}`,
           tier,
           sub: (hammer ? 'The walls gleam under the hammer’s work. ' : '')
+            + (siteOffer?.done ? `<span style="color:${UI_GOLD}">✨ ${siteOffer.done}</span> ` : '')
             + (!row.playerHome && order === 0 ? "The family stares at the repaired building, amazed. How did you finish so quickly?" : blurb),
           color: UI_GREEN, accent: UI_GREEN,
           onDismiss: row.role === 'wizard'
@@ -10276,7 +10355,7 @@ class MapScene extends Phaser.Scene {
       const home = options[0], cost = costFor(home);
       this.showOfferModal({
         kind: 'build', title: 'Rebuild your Home', get: 'A roof of your own',
-        blurb: siteOffer?.blurb, cost: costLine(cost), canAfford: affords(cost),
+        blurb: siteBlurb || undefined, cost: costLine(cost), canAfford: affords(cost),
         acceptLabel: 'Rebuild Home', cancelLabel: 'Later',
         onAccept: () => restore(home.key, false),
       });
@@ -11752,7 +11831,10 @@ class MapScene extends Phaser.Scene {
         if (it) {
           const borrowed = Macros.scholarLoaned(this.save, sel.id);
           const nameTxt = (sel.count != null ? `${it.name} ×${sel.count}` : it.name)
-            + (borrowed ? ` · ${borrowed} on loan` : '');
+            + (borrowed ? ` · ${borrowed} on loan` : '')
+            + (WAND_SPEC[sel.id] ? ` · ${wandReadyIn(this.save, sel.id) > 0
+              ? `rests ${shortDuration(wandReadyIn(this.save, sel.id))}`
+              : `${wandChargesLeft(this.save, sel.id)}/${WAND_SPEC[sel.id].charges} charges`}` : '');
           const effect = (typeof ITEM_EFFECTS !== 'undefined') ? ITEM_EFFECTS[sel.id] : null;
           const nameSpan = document.createElement('div');
           nameSpan.className = 'inventory-selected-name';
@@ -12000,7 +12082,7 @@ class MapScene extends Phaser.Scene {
   _paintEatCooldownBar(btn, leftMs) {
     const bar = btn.querySelector('.eat-cd');
     if (!bar) return;
-    const done = 1 - clamp01(leftMs / Energy.EAT_COOLDOWN_MS);
+    const done = 1 - clamp01(leftMs / Energy.eatCooldownSpan(this.save));
     // Hidden outright when there is nothing to count: a permanently full bar
     // under a ready button is just a green line with no meaning.
     bar.style.width = leftMs > 0 ? `${done * 100}%` : '0';

@@ -276,10 +276,20 @@
     const at = creature?._surfaceSpawn;
     const feature = anchoredHome(creature);
     if (!at && !feature) return true;
+    // A bush ambusher past this mode's share (EnvironmentalPopulations
+    // bushAmbushVisible) is not here for this player: hidden, never rerolled.
+    if (!(root.EnvironmentalPopulations?.bushAmbushVisible?.(creature, root.Difficulty?.get?.()) ?? true)) {
+      creature._surfaceInactive = true;
+      return false;
+    }
     let active = true;
     const anchor = homeAnchor(scene);
     if (feature) {
       active = homeEligible(scene, creature);
+      // A night-only street resident (StreetVariants.STREET_HORDES `night`:
+      // the bat swarm) keeps the surface's own night threshold.
+      if (active && creature._nightOnly)
+        active = !!root.Lighting && root.Lighting.daylight(scene, Date.now()) < SURFACE_NIGHT_DAYLIGHT;
       creature._surfaceInactive = !active;
       return active;
     }

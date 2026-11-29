@@ -18,7 +18,11 @@
   // Prop reservations prevent two objects sharing a seat; they do not make
   // that seat impassable to a creature. Keep actual movement blockers and
   // explicit creature reservations separate from the prop occupancy ledger.
-  function passableOpts(scene, entry, opts = {}, creatureCells = null, tx = null, ty = null) {
+  // `live` adds the player's own surface stone fences. Only runtime checks
+  // (the spawn gate and the live-ground cull) pass it: a save's fences must
+  // never shape a generation pass, which every player shares, and they stand
+  // on the surface only (caves reuse the same absolute cell frame).
+  function passableOpts(scene, entry, opts = {}, creatureCells = null, tx = null, ty = null, live = false) {
     const occupied = new Set(creatureCells || []);
     const N = entry?.cellsPerEdge || scene?.cellsPerTile;
     const edge = entry?.tileEdgeM || scene?.tileEdgeM || N * scene?.cellM;
@@ -32,7 +36,8 @@
       };
       for (const object of entry?.objects || entry?.genObjects || [])
         if (root.PushBlocks?.isBlock(object)) addPoint(object.x, object.y);
-      if (tx != null && scene?.placedRockSet?.size && scene.cellsPerTile > 0
+      if (live && tx != null && scene?.placedRockSet?.size && scene.cellsPerTile > 0
+          && (!root.PlacedFloor || root.PlacedFloor.isSurface(scene.depth))
           && typeof absCellCenterMeters === 'function') {
         for (const key of scene.placedRockSet) {
           const parts = key.split('_').map(Number);
@@ -77,7 +82,7 @@
     if (kind !== 'npc') {
       const row = root.EnemyRoster?.get(kind);
       const waterOnly = !!(row?.movement?.waterOnly || row?.rareBehaviour?.waterSpawn || row?.rareBehaviour?.amphibious);
-      opts = passableOpts(scene, entry, { ...opts, waterOnly }, overrides?.creatureCells, tx, ty);
+      opts = passableOpts(scene, entry, { ...opts, waterOnly }, overrides?.creatureCells, tx, ty, true);
     }
     if (grid) return root.WorldGen.isSpawnCell(grid, N, N, cx, cy, opts, creatureSpawnClass(kind));
 
@@ -163,7 +168,7 @@
     // Citadel is an audit alias: Lairs always uses building-garrisons, one population.
     ['feature', ['building-garrisons', 'citadel-guards', 'road-lairs', 'tar-guards',
       'gate-guards', 'habitat-lairs', 'zone-formations', 'cave-finite',
-      'dragon-roost', 'bone-gallery', 'serpent', 'shore-fauna', 'path-fauna', 'street-residents']],
+      'dragon-roost', 'bone-gallery', 'serpent', 'shore-fauna', 'path-fauna', 'street-residents', 'bush-ambush']],
     ['trigger', ['rare-encounters', 'mushroom-hive', 'honey-bees', 'nest', 'mimic', 'pot-snake',
       'bone-cache', 'headstone', 'haunting', 'fishing-slime', 'crop-pests']],
     ['contract', ['guild-bounty', 'debt-collector', 'temple-trials']],

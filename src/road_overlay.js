@@ -769,17 +769,16 @@
       lip: css(toward(stone, dark ? 0 : 255, LABEL_LIP_LIFT)),
     });
   }
-  // Many themes share the same sparse stone layout. Read its pixels and
-  // measure contrast once, rather than flushing a canvas for every palette.
-  const roadPixelSources = new WeakMap();
-  function roadPixelSource(canvas) {
-    let source = roadPixelSources.get(canvas);
-    if (!source) {
-      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-      source = {pixels, ...stoneLuminance(pixels.data)};
-      roadPixelSources.set(canvas, source);
+  // A base tile's pixels and stone luminance, keyed by its canvas. Emptied
+  // with the tiles themselves (prepareMaterials).
+  let basePixelCache = new Map();
+  function basePixels(base) {
+    let read = basePixelCache.get(base);
+    if (!read) {
+      const data = base.getContext('2d').getImageData(0, 0, base.width, base.height).data;
+      basePixelCache.set(base, read = { data, luminance: stoneLuminance(data) });
     }
-    return source;
+    return read;
   }
   function recolorRoadTile(variant,restored) {
     const base=baseRoadTile(variant,restored);
@@ -787,11 +786,13 @@
     if (!base) return null;
     const c=document.createElement('canvas');c.width=base.width;c.height=base.height;
     const g=c.getContext('2d');
-    const source=roadPixelSource(base);
+    // Most themes share one base tile, and every theme matches the same
+    // Promenade reference: read each base canvas back once per bake
+    // (basePixels), not once per theme.
+    const read=basePixels(base),reference=baseRoadTile('promenade',restored);
     const pixels=g.createImageData(c.width,c.height),data=pixels.data;
-    data.set(source.pixels.data);
-    const reference=baseRoadTile('promenade',restored);
-    const contrast=roadPixelSource(reference);
+    data.set(read.data);
+    const source=read.luminance,contrast=basePixels(reference).luminance;
     const target=themeColor(variant,restored);
     // A mixed theme picks each stone's colour off its sparse-layout slot
     // (the nearest stone centre, sparseRoadTile's 16-row staggered grid).
@@ -847,10 +848,13 @@
   function prepareMaterials() {
     for (const key of Object.keys(selectedRoadCanvases)) delete selectedRoadCanvases[key];
     for (const key of Object.keys(themedRoadCanvases)) delete themedRoadCanvases[key];
+    basePixelCache = new Map();
     for (const variant of Object.keys(ROAD_THEME_COLORS)) {
       selectedRoadTile(variant, false);
       selectedRoadTile(variant, true);
     }
+    // The readbacks served this bake; a theme asked for later reads its own.
+    basePixelCache = new Map();
   }
 
   // Shared preview swatch uses the same authored tiles and palette as the game.
@@ -2115,7 +2119,7 @@
       const surface = global.RoadSurfaces?.familyFor(f.tags);
       if (surface && typeof Streets !== 'undefined') {
         const length = Streets.lineLengthM(line, mvtToM);
-        const repaired = Streets.intersect(Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i)) || [], [[0, length]]);
+        const repaired = Streets.intersect(Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i), Streets.isWalkingPath(f.tags)) || [], [[0, length]]);
         for (const [a, b] of Streets.subtract([[0, length]], repaired)) {
           emitSurfaceInterval(scene, g, r, proj, widthPx, surface, false, a, b, false,
             (run, start, end) => addRun(widthPx, color, run, false, null, false, start, end, surface));
@@ -2150,7 +2154,7 @@
       // band (its faint stones and joint tint) beneath them, so a repair's
       // joints show the ground, not a translucent bed under the new stones.
       const repaired = g._pass && !isRail && styles && scene.save
-        ? Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i)) : null;
+        ? Streets.restoredList(scene.save, r.tileKey, Streets.lineKey(f, i), Streets.isWalkingPath(f.tags)) : null;
       for (const [a, b] of repaired || []) {
         const sub = Streets.subLineM(line, mvtToM, a, b);
         if (!sub || sub.length < 2) continue;
@@ -2199,7 +2203,7 @@
       for (const r of transportLines(tiles)) {
         const { f, line, i, mvtToM, originMx, originMy, tileKey, entry, fi } = r;
         if (!RAIL_CLASSES.has((f.tags && f.tags.class) || '')) {
-          const list = S.restoredList(scene.save, tileKey, S.lineKey(f, i));
+          const list = S.restoredList(scene.save, tileKey, S.lineKey(f, i), S.isWalkingPath(f.tags));
           if (list && list.length) {
             const widthPx = widthPxFor(scene, f.tags);
             const color = restoredColorFor(f.tags);

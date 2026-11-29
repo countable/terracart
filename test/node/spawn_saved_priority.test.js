@@ -70,7 +70,7 @@
 
   test('saved spawn: frozen Home reconciles all its claims in one tile scan', () => {
     const placed = Array.from({ length: 12 }, (_, i) => ({ k: 'rock', id: `saved_${i}`, ...at(20 + i, 30) }));
-    const s = scene({ starterHome: { placed, done: true } });
+    const s = scene({ starterHome: { v: 2, placed, done: true } });
     const entry = { cellsPerEdge: N, grid: new Uint8Array(N * N), objects: [], wildplants: [] };
     const real = SpawnOwnership.reconcileEntry;
     const scans = [];
@@ -219,7 +219,7 @@
   test('saved spawn: frozen Home ID moves deterministically around a later planting', () => {
     const rec = { k: 'rock', id: 'starter_rock_saved', ...at(30, 30) };
     const ft = { kind: 'tree', id: 'my_sapling', ...at(30, 30), planted_t: 1 };
-    const save = { starterHome: { placed: [rec], done: true, tries: 2 }, fruittrees: [ft] };
+    const save = { starterHome: { v: 2, placed: [rec], done: true, tries: 2 }, fruittrees: [ft] };
     const s = scene(save);
     const e = { cellsPerEdge: N, grid: new Uint8Array(N * N), objects: [], wildplants: [] };
     s._provisionStarterHome(e, 0, 0, 30, 30, new Set());

@@ -105,4 +105,15 @@
     assert.eq(housed.pages[1], '1 Torch each day. Visit or talk to collect.');
     assert.eq(NPCBenefits.GIFTS.miner.id, 'torch');
   });
+  // Regression: he belongs to one save, so seating him first moved the
+  // shared monster/coin/trap/legacy-defeat seats on that tile for that player
+  // only. He is seated last, on a private copy of the occupancy.
+  test('lost miner: seated after the shared cave population, on a private occupancy copy', () => {
+    const at = SCENE_SRC.indexOf('LostMiner.seatSteps(');
+    assert.gt(at, -1, 'the cave pass seats the miner');
+    assert.eq(SCENE_SRC.indexOf('LostMiner.seatSteps(', at + 1), -1, 'in one place');
+    assert.lt(SCENE_SRC.indexOf('Traps.spawnCaveSteps('), at, 'after traps, coins and monsters are drawn');
+    assert.truthy(/LostMiner\.seatSteps\(this, entry, tx, ty, depth, creatures, minerTaken\)/.test(SCENE_SRC),
+      'his cell is reserved only in his own copy');
+  });
 })();
