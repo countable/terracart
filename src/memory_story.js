@@ -649,10 +649,10 @@ const MemoryStory = (() => {
     if (visit.kind === 'empty') return [EMPTY];
     if (visit.kind === 'intro') return INTRO;
     if (visit.kind === 'reveal') return REVEAL;
-    const beats = visit.beats || (visit.beat ? [visit.beat] : []);
+    const beats = visit.beats || [];
     const pages = beats.flatMap(id => ACT2.find(beat => beat.id === id)?.pages || []);
     if (visit.kind === 'return') return [FIRST_RETURN, ...pages];
-    if ((visit.kind === 'milestone' || visit.kind === 'act2') && pages.length) return pages;
+    if (visit.kind === 'milestone' && pages.length) return pages;
     if (save.memoryStory?.act3Started) return [{ art: 'wizard_dragon', title: 'The fire below',
       body: typeof DragonStory !== 'undefined' && DragonStory.unlocked(save)
         ? 'You feel your fire returning as the wizard says you are beginning to resemble yourself. He turns towards the distant stars.'
@@ -681,7 +681,7 @@ const MemoryStory = (() => {
       onDone: () => {
         if (visit.kind === 'intro') s.introDone = true;
         if (visit.kind === 'reveal') { s.revealed = true; s.act3Started = true; }
-        for (const id of visit.beats || (visit.beat ? [visit.beat] : [])) {
+        for (const id of visit.beats || []) {
           if (ACT2.some(beat => beat.id === id) && !s.act2Seen.includes(id)) s.act2Seen.push(id);
         }
         s.visits = (visit.count ?? s.visits) + 1;

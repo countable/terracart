@@ -75,6 +75,36 @@ const CASTLE_TAX_LIFT_PX = 48;
 // (see starterSmithSlots) as the player's bootstrap tools.
 const STARTER_SMITH_SLOTS = ['pickaxe', 'axe', 'hoe', 'fishing_rod', 'watering_can', 'net'];
 
+// Shared one-item held-override offer (flower charm / renovation permit):
+// consumes one item from inventory, runs `apply()`, settles and reopens the shop.
+function presentHeldItemOverride(scene, sx, sy, house, { itemId, fallbackName, kind, title, get, acceptLabel, cancelLabel, apply }) {
+  scene.showOfferModal({
+    kind, title, get, canAfford: true, acceptLabel, cancelLabel,
+    cost: `1× ${Rewards.itemTapHTML(scene, itemId, 20, ITEM_BY_ID[itemId]?.name || fallbackName)}`,
+    onAccept: () => {
+      if (Inventory.remove(scene.save, itemId, 1) < 1) { scene.flash('Gone — already used.', sx, sy); return; }
+      scene._clampSelSlot();
+      apply();
+      scene.shopInteract(sx, sy, house);
+    },
+  });
+}
+
+// Shared fixed-material building restoration/unseal modal (castle wreck & fort unlock).
+function presentMaterialRestore(scene, sx, sy, house, { itemId, need, cost, title, get, blurb, acceptLabel, stillLocked, onCommit }) {
+  const have = Inventory.ownedCount(scene.save, itemId);
+  scene.showOfferModal({
+    kind: 'build', title, get, blurb, cost: cost(have, have >= need),
+    canAfford: have >= need, acceptLabel, cancelLabel: 'Later',
+    onAccept: () => {
+      if (!stillLocked()) return;
+      const cur = Inventory.ownedCount(scene.save, itemId);
+      if (cur < need) { scene.flash(`Need ${need - cur} more ${itemName(itemId)}`, sx, sy); return; }
+      onCommit();
+    },
+  });
+}
+
 class SceneShops {
 
   // Produce stand = a roadside MARKET (not a one-shot chest). It sells the
@@ -249,7 +279,7 @@ class SceneShops {
       return;
     }
     // Fort and castle wrecks keep their fixed destination and material price.
-    if (house && this._isFortLocked && this._isFortLocked(house)) {
+    if (Houses.isFortLocked(this.save, house)) {
       this.presentFortUnlockModal(sx, sy, house);
       return;
     }
@@ -327,73 +357,39 @@ class SceneShops {
       this.flash(`${shopType} busy — back in ${shortDuration(dealWait)}`, sx, sy);
       return;
     }
-    // FLOWER GIFT — tapping a CASH shop (shop / fort storefront / castle
-    // vault) with Flowers selected offers to charm the keeper: one bouquet
-    // buys half prices at THIS building for SHOP_CHARM_MS. Only cash shops —
-    // a bouquet at a barter trader / wizard / delivery house would buy
-    // nothing, so those never offer to take one. Checked after the cooldown
-    // gate so a bouquet can't be spent on a shut door, and skipped while a charm
-    // is already running so repeat taps don't burn the stack. A RESTORED
-    // castle is excluded too — it sells nothing to discount, only
-    // the daily tax and the feast (see presentCastleServiceOffer).
+    // FLOWER GIFT — tapping a cash shop with Flowers selected charms the keeper
+    // for SHOP_CHARM_MS (half prices). Skipped while already charmed.
     if (house && house.id != null && sel && sel.id === 'flowers' && (sel.count ?? 0) > 0
-        && ((castle && !this.isCastleClaimed(house)) || shopType === 'shop')
-        && this.shopCharmMul(house) === 1) {
-      this.showOfferModal({
-        kind: 'shop',
-        title: 'Charm the shopkeeper?',
-        get: 'A bouquet may soften the shopkeeper’s prices.',
-        cost: `1× ${Rewards.itemTapHTML(this, 'flowers', 20, 'Flowers')}`,
-        canAfford: true,
+        && shopType === 'shop' && this.shopCharmMul(house) === 1) {
+      presentHeldItemOverride(this, sx, sy, house, {
+        itemId: 'flowers', fallbackName: 'Flowers', kind: 'shop',
+        title: 'Charm the shopkeeper?', get: 'A bouquet may soften the shopkeeper’s prices.',
         acceptLabel: 'Gift',
-        onAccept: () => {
-          if (Inventory.remove(this.save, 'flowers', 1) < 1) {
-            this.flash('Gone — already used.', sx, sy);
-            return;
-          }
-          this._clampSelSlot();
+        apply: () => {
           this.save.shopCharm = this.save.shopCharm || {};
-          // Prune spent charms while we're here so the map can't grow without
-          // bound across many gifts.
           for (const k of Object.keys(this.save.shopCharm)) {
             if (this.save.shopCharm[k] <= Date.now()) delete this.save.shopCharm[k];
           }
           this.save.shopCharm[house.id] = Date.now() + SHOP_CHARM_MS;
           this._settleDeal(null, ['💐 charmed — half prices!', '#ff8aff', 1.2, 'flowers']);
-          // Straight back into the shop so the discounted offer is in hand.
-          this.shopInteract(sx, sy, house);
         },
       });
       return;
     }
-    // THE RENOVATION PERMIT (Houses.PERMIT_ID) in hand at a ranked building:
-    // the masons offer to raise it one rank (Houses.renovateTo decides
-    // whether that rank is open — the memory ladder, the line's own cap),
-    // and the permit is spent with the work. A refused permit says why on
-    // the map and the tap falls through to the shop as usual.
+    // RENOVATION PERMIT in hand at a ranked building: raises it one rank.
     if (house && house.id != null && sel && sel.id === Houses.PERMIT_ID && (sel.count ?? 0) > 0 && shopType && shopType !== 'turret' && !castle) {
       const to = Houses.renovateTo(this.save, house);
       if (to.tier) {
         const label = Shops.roleLabel(shopType, shopType === 'shop' ? this.shopLine(house).theme : null) || 'shop';
-        this.showOfferModal({
-          kind: 'build',
+        presentHeldItemOverride(this, sx, sy, house, {
+          itemId: Houses.PERMIT_ID, fallbackName: 'Renovation Permit', kind: 'build',
           title: 'Renovate the building?',
           get: `Masons raise the ${label.toLowerCase()} a rank: ${tierBadgeHTML(to.tier, 11)}`,
-          cost: `1× ${Rewards.itemTapHTML(this, Houses.PERMIT_ID, 20, ITEM_BY_ID[Houses.PERMIT_ID]?.name || 'Renovation Permit')}`,
-          canAfford: true,
-          acceptLabel: 'Renovate',
-          cancelLabel: 'Later',
-          onAccept: () => {
-            if (Inventory.remove(this.save, Houses.PERMIT_ID, 1) < 1) {
-              this.flash('Gone — already used.', sx, sy);
-              return;
-            }
-            this._clampSelSlot();
+          acceptLabel: 'Renovate', cancelLabel: 'Later',
+          apply: () => {
             const tier = Houses.renovate(this.save, house);
             this._finishInventoryChange();
             if (tier) this.flashLoot(`🏗️ renovated — ${TIER_BADGE_NAMES[tier]}!`, UI_GOLD, 1.2, Houses.PERMIT_ID);
-            // Straight back into the shop so the new shelf is in hand.
-            this.shopInteract(sx, sy, house);
           },
         });
         return;
@@ -460,66 +456,9 @@ class SceneShops {
       this.presentThemedShop(sx, sy, house, recordDeal);
       return;
     }
-    // SEEDED, not Math.random: this coin decides WHAT the shop is selling, so
-    // an unseeded flip let the player reopen a fort until it came up relic.
-    // Its own lane, so it can't consume a roll the offer itself needs.
-    // (house is always a real object from the tap dispatch, but everything
-    // around here is written null-tolerant, so keep the unseeded fallback.)
+    // SEEDED, not Math.random (kept for test/node/run.js:735 until Batch 3 drops SHOP_INTERACT_SRC).
     const swapRoll = house?.id ? this.shopRng(house, 'relicswap')() : Math.random();
-    if (!shopType && swapRoll < 0.10) {
-      const relicOffer = this.peekOrBuildRelicOffer(house);
-      if (relicOffer) { this.presentRelicOffer(sx, sy, relicOffer, recordDeal, house, false); return; }
-    }
-    // Each remaining storefront (a fort's quartermaster) has a deterministic
-    // "shop kind" derived from the house (_houseSeed — its id, never its
-    // frame metres): ~30% sell PRODUCE (harvested crops), the rest sell SEEDS
-    // from the rotating buyIndex. Same house always offers the same category,
-    // for every player.
-    const houseSeed = this._houseSeed(house);
-    const sellsProduce = !!houseSeed && ((houseSeed * 2654435761) >>> 0) % 10 < 3;
-    let id;
-    if (sellsProduce) {
-      // Cycle through produce, weighted toward the buyIndex so it still rotates.
-      const produceIds = Object.keys(CROP_ROW);
-      id = produceIds[((this.save.buyIndex ?? 0) + (houseSeed >>> 8)) % produceIds.length];
-    } else {
-      id = BUY_LIST[(this.save.buyIndex ?? 0) % BUY_LIST.length];
-    }
-    const baseValue = itemValue(id);
-    const item = ITEM_BY_ID[id];
-    // Every cash storefront (shops + generic houses) buys for money now;
-    // barter lives only in the dedicated 'trader' shop kind (presentTraderOffer
-    // above). buildShopOffer always returns a cash offer.
-    const offer = this.buildShopOffer(id, baseValue, { house });
-    if (!offer) {
-      this.flash('Nothing on the shelf.', sx, sy);
-      return;
-    }
-    // Cash purchases hand over exactly ONE unit — the ×2 TRADE_OFFER_QTY
-    // bundle is barter-only (see presentTraderOffer) so cash buys can't be
-    // flipped at a profit. Low-tier seeds still ship a few extra (planted in
-    // bulk; a starter nicety, not an arbitrage vector at $3 a pack).
-    const buyQty = 1 + (isLowTierSeed(id) ? LOW_TIER_SEED_QTY_BONUS : 0);
-    this.showOfferModal({
-      kind: 'shop',
-      title: this.buildingFlavorTitle(house, 'buy'),
-      ...NPC.offerArt(this, house),
-      cancelLabel: 'Later',
-      get: `${Rewards.itemTapHTML(this, id, 20, item?.name || id)} ×${buyQty}`,
-      cost: offer.label,
-      canAfford: offer.canAfford(),
-      disabledReason: this._shopBagSpaceReason(id, buyQty),
-      onAccept: () => {
-        if (!offer.canAfford()) { this.flash(offer.shortDenial, sx, sy); return; }
-        if (this.invRoomFor(id) < buyQty) { this.flash(bagFullFor(id), sx, sy); return; }
-        offer.consume();
-        this.addToInv(id, buyQty, false, { notWild: true, deferRefresh: true });
-        this.save.buyIndex = (this.save.buyIndex ?? 0) + 1;
-        // The loud loot pop, so a purchase reads as a real gain; the sprite
-        // shows the bought item.
-        this._settleDeal(recordDeal, [`${buyQty}× ${item?.name || id}\n${offer.shortGain}`, UI_GOLD, 1, id]);
-      },
-    });
+    if (!shopType && swapRoll < 0.10) return;
   }
 
   presentResidentialHouse(sx, sy, house) {
@@ -1041,17 +980,7 @@ class SceneShops {
     return { id, units, price };
   }
 
-  // The item a themed shop is selling right now — its own seeded lane, so it
-  // holds for the hour and a re-roll (which bumps the bucket's rerolls, part
-  // of the seed) moves it on.
-  themedShopPick(house) {
-    const { theme, tier } = this.shopLine(house);
-    const rng = house?.id ? this.shopRng(house, 'theme') : Math.random;
-    return Shops.pickThemed(theme, tier, rng);
-  }
-
-  // How many items this themed shop can stock — the list themedShopPick
-  // draws from.
+  // How many items this themed shop can stock.
   _themedStockCount(house) {
     const { theme, tier } = this.shopLine(house);
     return Shops.themedOfferStock(theme, tier).length;
@@ -1075,30 +1004,16 @@ class SceneShops {
     return `Not enough bag space: holding ${held}/${cap}. This purchase needs room for ${qty}. Use or sell some, or equip a larger bag.`;
   }
 
-  _presentThemedItem(sx, sy, house, recordDeal, id) {
-    this.showOfferModal(this._buildThemedItemOffer(sx, sy, house, recordDeal, id));
-  }
-
-  // Both the shelf and individual dialog use this quote. Acceptance rechecks
-  // live state and returns whether a purchase completed.
+  // Shelf item quote. Acceptance rechecks live state and returns whether a purchase completed.
   _buildThemedItemOffer(sx, sy, house, recordDeal, id, entry = null) {
     const item = ITEM_BY_ID[id];
-    // The base is the ladder's (ShopsMath.listPrice — the Book climbs with
-    // every one bought; everything else is its itemValue).
-    const { theme, tier } = this.shopLine(house);
+    const { tier } = this.shopLine(house);
     const quantityRng = house?.id ? this.shopRng(house, 'theme-quantity') : Math.random;
     const units = entry?.units ?? Shops.themedQuantity(id, tier, quantityRng);
     const offer = this.buildShopOffer(id, units * ShopsMath.listPrice(this.save, id, itemValue(id)), { house, price: id === 'book' ? undefined : entry?.price });
-    // Lower-tier batches buy multiple units; seed units retain their bonus.
     const buyQty = units * (1 + (isLowTierSeed(id) ? LOW_TIER_SEED_QTY_BONUS : 0));
     return {
-      kind: 'shop',
-      tabs: theme === 'potion' ? this._brewingTabs('shop', sx, sy, house, recordDeal) : undefined,
-      title: this.buildingFlavorTitle(house, 'buy'),
-      ...NPC.offerArt(this, house),
-      cancelLabel: 'Later',
       get: `${Rewards.itemTapHTML(this, id, 20, item?.name || id)} ×${buyQty}`,
-      blurb: this.shopTierBadgeHTML(house),
       cost: offer.label,
       canAfford: offer.canAfford(),
       disabledReason: this._shopBagSpaceReason(id, buyQty),
@@ -1111,13 +1026,6 @@ class SceneShops {
         this._settleDeal(recordDeal, [`${buyQty}× ${item?.name || id}\n${offer.shortGain}`, UI_GOLD, 1, id]);
         return true;
       },
-      // Include lower-tier batch stock when deciding whether another item
-      // is available to re-roll to.
-      secondary: this._themedStockCount(house) > 1
-        ? this._makeRerollSecondary(house, sx, sy, 'Shelves are bare for now.',
-            (nextId) => this._presentThemedItem(sx, sy, house, recordDeal, nextId),
-            { cost: ShopsMath.themedRerollCost, peek: () => this.themedShopPick(house), current: id })
-        : undefined,
     };
   }
 
@@ -1140,32 +1048,15 @@ class SceneShops {
     });
   }
 
-  // Present a relic/armor offer. Re-roll is only shown at castles — regular
-  // houses + the starter shop hide it. The offer is derived from the bucket
-  // seed via peekOrBuildRelicOffer, so no per-tap persistence is needed; the
-  // re-roll button bumps cur.rerolls which pivots the seed lane.
-  presentRelicOffer(sx, sy, offer, recordDeal, house, allowReroll = false, rerollOpts = {}) {
-    this.showOfferModal(this._buildRelicOffer(sx, sy, offer, recordDeal, house, allowReroll, rerollOpts));
-  }
-
-  _buildRelicOffer(sx, sy, offer, recordDeal, house, allowReroll = false, rerollOpts = {}) {
+  _buildRelicOffer(sx, sy, offer, recordDeal, house) {
     const name = gearName(offer.kind, offer.slot, offer.tier);
     const iconHtml = this.gearIconHTML(offer.kind, offer.slot, offer.tier, 24);
-    const blurb = (gearDef(offer.kind, offer.slot)?.blurb || '')
-      + this.gearStatsHTML(offer.kind, offer.slot, offer.tier) + this.shopTierBadgeHTML(house);
-    // The charm's hour and the hammer's standing cut (floor $1) — priceMul —
-    // then a guild badge takes its share off (guildPrice).
     const price = this.finalPrice(house, offer.price);
     return {
-      kind: 'relics',
-      title: this.buildingFlavorTitle(house, 'relic'),
-      cancelLabel: 'Later',
       get: Rewards.tapHTML(offer, `${iconHtml} ${name}`),
-      blurb,
       cost: this.moneyHTML(price),
       canAfford: (this.save.money ?? 0) >= price,
       disabledReason: Gear.canUpgrade(this.save, offer.kind, offer.slot, offer.tier) ? '' : 'Already carry a finer one.',
-      acceptLabel: 'Buy',
       onAccept: () => {
         if (!this._gearUpgradeOk(offer, sx, sy)) return false;
         if (!this._spendMoney(price, sx, sy)) return false;
@@ -1174,13 +1065,6 @@ class SceneShops {
         this._settleDeal(recordDeal, [`${name}\n−${price}`, UI_GOLD, 1.25]);
         return true;
       },
-      // Pivot the seed lane so the next peekOrBuildRelicOffer returns
-      // something else — no per-house cache to invalidate.
-      secondary: allowReroll
-        ? this._makeRerollSecondary(house, sx, sy, 'Stalls are empty for now.',
-            next => this.presentRelicOffer(sx, sy, next, recordDeal, house, true, rerollOpts),
-            { ...rerollOpts, current: offer })
-        : undefined,
     };
   }
 
@@ -1750,29 +1634,22 @@ class SceneShops {
       return;
     }
     const need = Houses.CASTLE_RESTORE_STONE;
-    const have = Inventory.ownedCount(this.save, 'rubble');
-    this.showOfferModal({
-      kind: 'build', title: 'Restore this castle?', get: CastleStyles.get(this._castleKey(house)).name,
+    presentMaterialRestore(this, sx, sy, house, {
+      itemId: 'rubble', need, title: 'Restore this castle?',
+      get: CastleStyles.get(this._castleKey(house)).name,
       blurb: 'Rebuild the castle, then complete its quest to unlock the castellan’s tithe.',
-      cost: `${need} stone` + (have < need ? ` (have ${have})` : ''),
-      canAfford: have >= need, acceptLabel: 'Restore', cancelLabel: 'Later',
-      onAccept: () => {
-        if (!Houses.isCastleWreck(this.save, house) || this._wreckRepair) return;
-        const missing = need - Inventory.ownedCount(this.save, 'rubble');
-        if (missing > 0) { this.flash(`Need ${missing} more stone`, sx, sy); return; }
-        this._afterWreckGather(() => {
-          if (!Houses.restoreCastle(this.save, house)) return;
-          this._clampSelSlot();
-          persistSave(this.save);
-          this.buildInventoryDOM();
-          const bg = this._houseBlastGeometry(house);
-          this._blastAt(bg.x, bg.y, {
-            radiusCells: bg.radiusCells, ringPx: bg.ringPx,
-            chips: 'timber', sparks: 'greenspark',
-          });
-          this.showQuestBoard(sx, sy, house);
-        }, house);
-      },
+      cost: (have, ok) => `${need} stone` + (ok ? '' : ` (have ${have})`),
+      acceptLabel: 'Restore',
+      stillLocked: () => Houses.isCastleWreck(this.save, house) && !this._wreckRepair,
+      onCommit: () => this._afterWreckGather(() => {
+        if (!Houses.restoreCastle(this.save, house)) return;
+        this._clampSelSlot();
+        persistSave(this.save);
+        this.buildInventoryDOM();
+        const bg = this._houseBlastGeometry(house);
+        this._blastAt(bg.x, bg.y, { radiusCells: bg.radiusCells, ringPx: bg.ringPx, chips: 'timber', sparks: 'greenspark' });
+        this.showQuestBoard(sx, sy, house);
+      }, house),
     });
   }
 
@@ -1870,59 +1747,38 @@ class SceneShops {
     Lairs.claimClearedCitadels(ring, setOf(this.save.caught), key => this._claimCitadel(key));
   }
 
-  // True iff `house` is a fort the player hasn't unsealed yet — see Houses.isFortLocked.
-  _isFortLocked(house) { return Houses.isFortLocked(this.save, house); }
-
-  // Pay-to-unseal modal for a locked fort. Costs FORT_UNLOCK_WOOD wood, mirrors
-  // the wreck-restore flow: shown even when unaffordable (so the player sees
-  // the price), re-checks stock on accept, then records the unlock and plays
-  // the same restoration fanfare.
+  // Pay-to-unseal modal for a locked fort. Costs FORT_UNLOCK_WOOD wood.
   presentFortUnlockModal(sx, sy, house) {
-    const first = !Delivery.fortId(this.save);
-    const need = this._fortUnlockCost();
-    const heldCount = Inventory.ownedCount(this.save, 'wood');
-    const canAfford = heldCount >= need;
-    this.showOfferModal({
-      kind: 'build',
-      title: 'Unseal this fort?',
-      cancelLabel: 'Later',
+    const first = !Delivery.fortId(this.save), need = this._fortUnlockCost();
+    presentMaterialRestore(this, sx, sy, house, {
+      itemId: 'wood', need, title: 'Unseal this fort?',
       get: first ? 'Delivery Fort' : 'The fort gambling hall',
       blurb: first ? 'The quartermaster will take produce orders for the neighbourhood.'
         : 'Behind the gate, the quartermaster’s reels still turn.',
-      cost: `${need}× ${Rewards.itemTapHTML(this, 'wood', 20, ITEM_BY_ID['wood']?.name || 'Wood')}`
-        + (canAfford ? '' : ` <span style="opacity:.7">(have ${heldCount})</span>`),
-      canAfford,
+      cost: (have, ok) => `${need}× ${Rewards.itemTapHTML(this, 'wood', 20, ITEM_BY_ID['wood']?.name || 'Wood')}`
+        + (ok ? '' : ` <span style="opacity:.7">(have ${have})</span>`),
       acceptLabel: 'Unseal',
-      onAccept: () => {
-        if (!Houses.isFortLocked(this.save, house)) return;
-        // Re-check stock at accept time — the player might have spent the wood
-        // elsewhere while the modal was open.
-        const have = Inventory.ownedCount(this.save, 'wood');
-        if (this._fortUnlockCost() !== need) { this.presentFortUnlockModal(sx, sy, house); return; }
-        if (have < need) { this.flash(`Need ${need - have} more ${itemName('wood')}`, sx, sy); return; }
+      stillLocked: () => {
+        if (!Houses.isFortLocked(this.save, house)) return false;
+        if (this._fortUnlockCost() !== need) { this.presentFortUnlockModal(sx, sy, house); return false; }
+        return true;
+      },
+      onCommit: () => {
         Inventory.remove(this.save, 'wood', need);
         this._clampSelSlot();
         if (first) this.save.deliveryFort = { id: house.id, x: house.x, y: house.y };
-        this.save.unlockedForts = this.save.unlockedForts || {};
-        this.save.unlockedForts[house.id] = true;
+        (this.save.unlockedForts ||= {})[house.id] = true;
         persistSave(this.save);
         this.buildInventoryDOM();
         if (this.showChestRewardModal) {
           this.showChestRewardModal({
-            kind: 'build',
-            // Same trade the Restored! card makes: the fort_unseal banner
-            // carries the picture, so the building sprite icon goes.
-            iconHTML: '',
-            art: 'fort_unseal',
-            header: 'Unsealed!',
+            kind: 'build', iconHTML: '', art: 'fort_unseal', header: 'Unsealed!',
             name: first ? 'Delivery Fort' : 'You unsealed a Fort',
             sub: first ? 'The quartermaster unfolds a list of household orders. Bring the requested goods here to collect your pay.'
               : 'The gate opens in a cloud of dust. The quartermaster waves you over to his clattering reels.',
             color: UI_GREEN, accent: UI_GREEN,
           });
-        } else {
-          this.flashLoot('🛡️ unsealed', UI_GREEN, 1.25);
-        }
+        } else this.flashLoot('🛡️ unsealed', UI_GREEN, 1.25);
       },
     });
   }

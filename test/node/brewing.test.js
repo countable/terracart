@@ -10,7 +10,6 @@ const BREW = (0, eval)('({\n' + [
   lift('_brewingTabs(active, sx, sy, house, recordDeal) {'),
   lift('presentBrewOffer(sx, sy, house, recordDeal, targetId = null) {'),
   lift('_settleDeal(recordDeal, loot) {'),
-  lift('_presentThemedItem(sx, sy, house, recordDeal, id) {'),
   lift('_buildThemedItemOffer(sx, sy, house, recordDeal, id, entry = null) {'),
   lift('_presentRecipePicker(sx, sy, { recipes, targetId, present, onCraft, empty, validate, topAction, ...modal }) {'),
   lift('_presentRecipeOffer(sx, sy, { recipe, produce, refuse, canAfford = true, ...modal }) {'),
@@ -97,22 +96,16 @@ test('brewing: the grid includes only discovered recipes and browsing spends not
   assert.eq(JSON.stringify(s.save), before);
 });
 
-test('brewing: Magic Shop purchases expose the Brew tab while other shops do not', () => {
+test('brewing: Magic Shop exposes the Brew action while other shops do not', () => {
+  const shelf = lift('presentThemedShop(sx, sy, house, recordDeal) {');
+  assert.truthy(/if \(theme === 'potion'\) \{\s*\n\s*const brew = mkBtn\('Brew', false\);\s*\n\s*brew\.addEventListener\('click', \(\) => \{ wrap\.remove\(\); this\.presentBrewOffer\(sx, sy, house, recordDeal\); \}\);/.test(shelf),
+    'only the potion shelf opens brewing');
   const s = scene();
-  Object.assign(s, {
-    shopLine: h => ({ theme: h.theme, tier: h.tier }),
-    shopRng: () => () => 0.5,
-    buildShopOffer: () => ({ label: '5 coins', canAfford: () => true }),
-    buildingFlavorTitle: () => '', shopTierBadgeHTML: () => '',
-    _shopBagSpaceReason: () => undefined, _themedStockCount: () => 1,
-  });
-  s._presentThemedItem(12, 34, house, () => s.deals++, 'antidote');
-  assert.eq(last(s).tabs.map(t => t.label).join(','), 'Shop,Brew');
-  assert.truthy(last(s).tabs[0].active);
-  last(s).tabs[1].onSelect();
-  assert.truthy(last(s).tabs[1].active);
-  s._presentThemedItem(12, 34, { ...house, theme: 'food' }, () => {}, 'potato');
-  assert.eq(last(s).tabs, undefined);
+  const tabs = s._brewingTabs('brew', 12, 34, house, () => s.deals++);
+  assert.eq(tabs.map(t => t.label).join(','), 'Shop,Brew');
+  assert.truthy(tabs[1].active);
+  tabs[0].onSelect();
+  assert.truthy(last(s).shopPage);
 });
 
 test('brewing: a brew consumes all ingredients and exact coins, then repeats the selected recipe', () => {

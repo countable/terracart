@@ -168,12 +168,13 @@
     // A placed campfire (burned from a coal). Breathes.
     fire_rock: { radiusCells: 1.25, colour: 0xff7d36, peak: 0.65, flicker: 0.035 },
     ground_fire: { radiusCells: 1.5, colour: 0xff852b, peak: 0.75, flicker: 0.12 },
-    // The Comet Ring's fire round the player's feet (comet_ring.js —
-    // scene._cometAura, the tick's state): a campfire's warmth as wide as the
-    // aura burns plus COMET_LIGHT_PAD_CELLS (the entry's `r`), as bright as
-    // it is stoked (`g`), breathing like the fire it is, dimmed by the sun
-    // like the hand torch. The row's radius is the widest it can throw.
-    comet_aura: { radiusCells: () => UNIQUE_JEWELRY.comet_ring.cometAura.maxRadiusCells + COMET_LIGHT_PAD_CELLS,
+    // The Comet Ring's fire round the player's feet: a campfire's warmth as
+    // wide as the aura burns plus COMET_LIGHT_PAD_CELLS, breathing like a fire,
+    // dimmed by the sun like the hand torch.
+    comet_aura: { radiusCells: () => {
+                    const s = UNIQUE_JEWELRY.comet_ring.cometAura;
+                    return (s.radiusCells ?? s.maxRadiusCells) + COMET_LIGHT_PAD_CELLS;
+                  },
                   colour: 0xff9a3c, peak: 0.85, flicker: 0.18 },
     fire:     { radiusCells: () => (typeof FIRE_REST_R !== 'undefined' ? FIRE_REST_R : 3),
                 colour: 0xff9a3c, peak: 1.00, flicker: 0.18 },
@@ -524,85 +525,6 @@
   const LOW_ENERGY_TINT = 0xff4d4d;
   const LOW_ENERGY_A = 0.30;
   const LOW_ENERGY_FRAC = 0.30;
-
-  // Below this energy fraction the tint stops being a flat wash and starts
-  // THROBBING — and every OTHER light joins in (criticalLights, below): the
-  // whole map turns red and stutters on the heartbeat. A static red at 5%
-  // energy reads no more urgent than the same static red at 18%, so the
-  // second stage is an escalation of the SAME cue, not a separate one: it
-  // only ever engages once lowEnergyFrac has already crossed a third of the
-  // way to its own ceiling (frac 0.30 → 0.20 of the 0.30 → 0 band).
-  const CRITICAL_ENERGY_FRAC = 0.20;
-  const CRITICAL_W = 1 - CRITICAL_ENERGY_FRAC / LOW_ENERGY_FRAC; // 1/3
-
-  // A hurried heartbeat: quicker than POI_PULSE_PERIOD_S's calm 4.5s
-  // breathing, because this is an alarm, not ambience. Two decaying spikes a
-  // period (lub, then a smaller dub) rather than a sine, so it reads as a
-  // pulse — an EKG blip — instead of a wobble.
-  const HEARTBEAT_PERIOD_MS = 850;
-  const HEARTBEAT_AMPLITUDE = 0.6;
-
-  // The heartbeat's shape at phase 0..1 of one period: a sharp near-instant
-  // rise and an exponential fall, twice a period at two different
-  // strengths — lub at phase 0, a smaller dub 30% of the way through.
-  function heartbeatShape(phase) {
-    const p = phase - Math.floor(phase);
-    const lub = Math.exp(-p * 22);
-    const dubPhase = p - 0.30;
-    const dub = dubPhase >= 0 ? 0.55 * Math.exp(-dubPhase * 22) : 0;
-    return Math.max(lub, dub);
-  }
-
-  // 1 at rest; rises toward 1 + HEARTBEAT_AMPLITUDE on each beat, once the
-  // player is critically low (past CRITICAL_W) and `now` is a real clock
-  // reading. `now == null` — profile() called with none, as every existing
-  // derivation test does — means "don't animate": the ceiling alone, exactly
-  // as before, so the pulse never disturbs a clock-free assertion.
-  function heartbeatMul(w, now) {
-    if (now == null || w < CRITICAL_W) return 1;
-    const phase = (now % HEARTBEAT_PERIOD_MS) / HEARTBEAT_PERIOD_MS;
-    return 1 + HEARTBEAT_AMPLITUDE * heartbeatShape(phase);
-  }
-
-  // Past CRITICAL_W every light source — fires, Home, lamps, POIs, bolts,
-  // blasts — is pulled CRITICAL_LIGHT_MIX of the way to LOW_ENERGY_TINT and
-  // STUTTERS: its strength dips by up to CRITICAL_LIGHT_DIP on each lub and
-  // dub of the same heartbeat the player's own plateau throbs on, so the
-  // world's light and the player's pulse beat together. One cue, one clock:
-  // it reads lowEnergyFrac (so a Potion of Reach silences it too) and
-  // heartbeatShape, never a second threshold. The tint is a FIXED mix, not
-  // pulsed, because a light's colour keys a baked cookie
-  // (ensureKindCookie) — a per-frame colour would bake one every tick;
-  // the beat lives in the alpha instead. null when not critical.
-  // `now == null` means "don't animate", as heartbeatMul.
-  //
-  // The lights also burn LOWER, not just redder: CRITICAL_LIGHT_DIM is a
-  // steady cut the stutter dips further from. And the player's OWN light —
-  // most of what there is to see in a cave — is pushed to at least
-  // CRITICAL_PLAYER_TINT_A of the red (critPaintProfile), throbbing on the
-  // beat: lowEnergyFrac's ramp alone puts only a tenth of the red on it at
-  // 20%, which read as nothing underground.
-  // PAINT ONLY, all of it: brightnessAt keeps the plain profile, so what a
-  // ghost counts as light does not change when the player is hurt.
-  const CRITICAL_LIGHT_MIX = 0.95;
-  const CRITICAL_LIGHT_DIM = 0.6;
-  const CRITICAL_LIGHT_DIP = 0.55;
-  const CRITICAL_PLAYER_TINT_A = 0.6;
-  function criticalLights(scene, now) {
-    if (lowEnergyFrac(scene) < CRITICAL_W) return null;
-    const beat = now == null ? 0
-      : heartbeatShape((now % HEARTBEAT_PERIOD_MS) / HEARTBEAT_PERIOD_MS);
-    return { mix: CRITICAL_LIGHT_MIX, a: CRITICAL_LIGHT_DIM * (1 - CRITICAL_LIGHT_DIP * beat) };
-  }
-  // The profile draw() paints with: `prof` itself, or — critically low — the
-  // same with the plateau's red raised to CRITICAL_PLAYER_TINT_A at least, on
-  // the heartbeat. Never handed to brightnessAt (see above).
-  function critPaintProfile(scene, prof, crit, now) {
-    if (!crit) return prof;
-    const w = lowEnergyFrac(scene);
-    const a = Math.max(LOW_ENERGY_A * w, CRITICAL_PLAYER_TINT_A) * heartbeatMul(w, now);
-    return Object.assign({}, prof, { litColour: mixToWhite(LOW_ENERGY_TINT, Math.min(1, a)) });
-  }
   // Temperature changes the colour of this existing lightmap rather than
   // adding a second screen pass. Underground and mild weather return the
   // original profile byte-for-byte; frameKey sees the changed colours.
@@ -673,15 +595,14 @@
   //   lit        the cookie INSIDE the plateau — scaled by the plateau's own
   //              knob: ambient + lit/PLATEAU_OUTPUT_K == 1 - litDim(depth)
   //              (1 on the surface)
-  //   litColour  white, or the low-energy red — throbbing past CRITICAL_W
-  //              when `nowIn` is a real clock reading
+  //   litColour  white, or the steady progressive low-energy red tint
   //   night      1 - daylight on the surface, always 0 underground; moves
   //              dimA toward NIGHT_DIM_A and drains dimColour (see above)
   //
   // `daylight` defaults to noon so the derivation is pinned without a clock;
   // draw() passes the frame's real value.
-  function profile(scene, daylightIn, nowIn) {
-    return dimSight(scene, profileLevels(scene, daylightIn, nowIn));
+  function profile(scene, daylightIn) {
+    return dimSight(scene, profileLevels(scene, daylightIn));
   }
   // Blindness dims the player's OWN light as well as shortening it: the ramp
   // (`edge`) and the plateau (`lit`) run at Conditions.lightMul, the same
@@ -695,7 +616,7 @@
     if (sight >= 1) return prof;
     return { ...prof, edge: prof.edge * sight, lit: prof.lit * sight };
   }
-  function profileLevels(scene, daylightIn, nowIn) {
+  function profileLevels(scene, daylightIn) {
     const depth = scene.depth ?? 0;
     // This realm has no sun or cave darkness. Its violet sky lights the entire
     // square, while a small player glow still marks interaction reach. Keep
@@ -731,9 +652,8 @@
     const edge = (1 - dimA) * FALLOFF_A * PLAYER_OUTPUT_K;
     const lit = Math.max(0, (1 - litDim(depth)) - (1 - farA)) * PLATEAU_OUTPUT_K;
     const lowEnergyW = lowEnergyFrac(scene);
-    const pulse = heartbeatMul(lowEnergyW, nowIn == null ? null : nowIn);
     const litColour = lowEnergyW > 0
-      ? mixToWhite(LOW_ENERGY_TINT, Math.min(1, LOW_ENERGY_A * lowEnergyW * pulse)) : 0xffffff;
+      ? mixToWhite(LOW_ENERGY_TINT, LOW_ENERGY_A * lowEnergyW) : 0xffffff;
     return { depth, dimA, dimColour, farA, ambient, edge, lit, litColour, night };
   }
 
@@ -1195,20 +1115,19 @@
     return kind;
   }
 
-  // The Comet Ring's fire at the feet (scene._cometAura, lit): collected on
-  // top of the player's own ramp like the hand torch, so the plateau is
-  // untouched and only the dark around it warms; sized and stoked by the
-  // aura's own state, dimmed by the sun as a torch is.
+  // The Comet / Meteor Ring's fire at the feet: a fixed steady warm glow
+  // whenever worn, dimmed by the sun as a torch is.
   function collectCometAura(scene, ax, ay, halfM, now) {
-    const aura = scene?._cometAura;
-    if (!aura?.lit || !(aura.radiusCells > 0) || !scene.playerM || !scene.startWorldM) return 0;
+    const spec = typeof jewelryCometAura === 'function' ? jewelryCometAura(scene?.save) : null;
+    const rCells = spec ? (spec.radiusCells ?? spec.maxRadiusCells) : 0;
+    if (!(rCells > 0) || !scene?.playerM || !scene.startWorldM) return 0;
     const w = playerWorldM(scene);
     const dx = w.x - ax, dy = w.y - ay;
     if (!inRange(scene, dx, dy, 'comet_aura', halfM)) return 0;
     const t = now ?? lightClock(Date.now());
     const a = torchStrength(scene.depth, daylight(scene, t));
     scene._lights.push({ kind: 'comet_aura', dx, dy, id: 'comet_aura',
-      r: aura.radiusCells + COMET_LIGHT_PAD_CELLS, g: aura.intensity, ...(a < 1 ? { a } : {}) });
+      r: rCells + COMET_LIGHT_PAD_CELLS, ...(a < 1 ? { a } : {}) });
     return 1;
   }
 
@@ -1296,7 +1215,7 @@
     const cellM = scene.cellM;
     const wall = nowIn == null ? Date.now() : nowIn;
     const now = lightClock(wall), pnow = pulseClock(wall);
-    const prof = profile(scene, daylight(scene, now), now);
+    const prof = profile(scene, daylight(scene, now));
     let b = (opts && opts.playerGlow === false) ? 0 : playerLightAt(scene, wx, wy, prof);
     // The collectors push onto scene._lights; point them at a scratch list for
     // the one call and put the frame's list back whatever happens.
@@ -1339,10 +1258,6 @@
   // and on the Canvas fallback. The per-frame upload is one 352px RGBA
   // texture — the same shape the fog pays per cell crossing.
   const KIND_STOPS = 8;
-  // Stable world lights retain a padded cache as the camera moves. The
-  // player-centred circle has its own viewport-sized mask.
-  const LIGHT_CACHE_PAD_CELLS = 2;
-  const LIGHT_CACHE_LIMIT_CELLS = 1.5;
 
   // ── The lightmap's own clock, and the still-frame gate ─────────────────
   // draw() keys each step on every input the paint depends
@@ -1404,8 +1319,6 @@
     const anim = animates(scene);
     if (anim & ANIM_FAST) k += `|t${now}`;
     if (anim & ANIM_PULSE) k += `|p${pulseNow == null ? pulseClock(now) : pulseNow}`;
-    const crit = criticalLights(scene, now);           // every light's tint + stutter
-    if (crit) k += `|crit${crit.mix},${crit.a.toFixed(4)}`;
     // Each light where the paint puts it: its whole-px centre (the offsets
     // themselves only for a scene with no view centre to place by).
     const inPx = placesInPx(scene);
@@ -1586,13 +1499,10 @@
     ctx.drawImage(player.canvas, ps.x - ox - D / 2, ps.y - oy - D / 2, D, D);
   }
 
-  function lightStamp(scene, L, crit, now, pnow, ox, oy) {
+  function lightStamp(scene, L, now, pnow, ox, oy) {
     const row = KINDS[L.kind];
-    const colour = crit ? mixColour(L.colour == null ? row.colour : L.colour, LOW_ENERGY_TINT, crit.mix)
-                        : L.colour;
-    const ck = ensureKindCookie(scene, L.kind, L.r, colour);
-    const a = flickerAlpha(row, L.dx, L.dy, now, L.id, pnow) * (L.a == null ? 1 : L.a)
-      * (crit ? crit.a : 1);
+    const ck = ensureKindCookie(scene, L.kind, L.r, L.colour);
+    const a = flickerAlpha(row, L.dx, L.dy, now, L.id, pnow) * (L.a == null ? 1 : L.a);
     const sc = (row.flicker ? 1 + (a - (1 - row.flicker / 2)) * 0.15 : 1) * (L.s == null ? 1 : L.s);
     const d = 2 * ck.R * sc;
     const c = lightCentrePx(scene, L);
@@ -1603,111 +1513,16 @@
     stamp.gain = clamp01(a) * (L.g == null ? 1 : L.g);
     return stamp;
   }
-  function paintLight(ctx, scene, L, crit, now, pnow, ox, oy) {
-    const stamp = lightStamp(scene, L, crit, now, pnow, ox, oy);
+  function paintLight(ctx, scene, L, now, pnow, ox, oy) {
+    const stamp = lightStamp(scene, L, now, pnow, ox, oy);
     for (let left = stamp.gain; left > 0.001; left -= 1) {
       ctx.globalAlpha = clamp01(left);
       ctx.drawImage(stamp.canvas, stamp.x, stamp.y, stamp.width, stamp.height);
     }
   }
 
-  // Stable world cookies share the padded-cache lane. Flickering, breathing,
-  // transient and player-attached lights stay as individual stamps because
-  // their shape/point changes independently of the camera.
-  function cacheableWorldLight(L) {
-    const row = KINDS[L.kind];
-    return !isCarriedKind(L.kind) && L.kind !== 'bolt' && L.kind !== 'blast'
-      && row && !row.flicker && !row.pulse && L.a == null && L.s == null;
-  }
-  function cookiePhase(scene, L, ax, ay) {
-    const k = CELL_PX / scene.cellM;
-    const frac = (v) => Math.round(((v - Math.floor(v)) + 1) % 1 * 1e6);
-    const l = liftPx(scene, L);
-    return `${frac((ax + L.dx) * k + l.x)},${frac((ay + L.dy) * k + l.y)}`;
-  }
-  function cookieGroupKey(scene, lights, ax, ay, crit) {
-    const k = CELL_PX / scene.cellM;
-    let out = `${scene.cellM}|${crit ? `${crit.mix},${crit.a}` : '-'}`;
-    for (const L of lights) {
-      const l = liftPx(scene, L);
-      const x = Math.round(((ax + L.dx) * k + l.x) * 1e6);
-      const y = Math.round(((ay + L.dy) * k + l.y) * 1e6);
-      out += `|${L.kind},${L.id},${x},${y},${L.dyPx},${L.r},${L.colour},${L.g}`;
-    }
-    return out;
-  }
-
-  // Cache up to three exact whole-pixel phase groups. Lights in one group
-  // cross every rounding boundary together, so one integer crop keeps each
-  // glow locked to its sprite. Smaller extra groups remain in `excluded` and
-  // take the old one-cookie stamp path instead of consuming an unbounded set
-  // of mobile canvases.
-  function worldCookieFrames(scene, W, H, ax, ay, ox, oy, crit, now, pnow) {
-    const pad = LIGHT_CACHE_PAD_CELLS * CELL_PX;
-    const limit = LIGHT_CACHE_LIMIT_CELLS * CELL_PX;
-    const groups = new Map(), excluded = [];
-    for (const L of scene._lights) {
-      if (!cacheableWorldLight(L)) { excluded.push(L); continue; }
-      const phase = cookiePhase(scene, L, ax, ay);
-      let g = groups.get(phase);
-      if (!g) groups.set(phase, g = { phase, lights: [] });
-      g.lights.push(L);
-    }
-    const selected = [...groups.values()].sort((a, b) => b.lights.length - a.lights.length).slice(0, 3);
-    const kept = new Set(selected.map(g => g.phase));
-    for (const g of groups.values()) if (!kept.has(g.phase)) excluded.push(...g.lights);
-    const st = scene._lightCookieContribution
-      || (scene._lightCookieContribution = { entries: [], rebuilds: 0, serial: 0 });
-    const items = [];
-    let rebuilt = false, cached = 0;
-    for (const g of selected) {
-      const key = cookieGroupKey(scene, g.lights, ax, ay, crit);
-      let entry = st.entries.find(e => e.key === key);
-      const centres = g.lights.map(L => lightCentrePx(scene, L));
-      let qx = 0, qy = 0, reusable = !!entry && entry.centres.length === centres.length
-        && entry.canvas.width === W + 2 * pad && entry.canvas.height === H + 2 * pad;
-      if (reusable && centres.length) {
-        qx = entry.centres[0].x - centres[0].x + ox - entry.ox;
-        qy = entry.centres[0].y - centres[0].y + oy - entry.oy;
-        if (Math.abs(qx) >= limit || Math.abs(qy) >= limit) reusable = false;
-        for (let i = 1; reusable && i < centres.length; i++) {
-          if (entry.centres[i].x - centres[i].x + ox - entry.ox !== qx
-              || entry.centres[i].y - centres[i].y + oy - entry.oy !== qy) reusable = false;
-        }
-      }
-      if (!reusable) {
-        if (!entry) {
-          if (st.entries.length < 3) {
-            entry = { canvas: document.createElement('canvas') };
-            st.entries.push(entry);
-          } else entry = st.entries.reduce((a, b) => a.used < b.used ? a : b);
-        }
-        if (entry.canvas.width !== W + 2 * pad) entry.canvas.width = W + 2 * pad;
-        if (entry.canvas.height !== H + 2 * pad) entry.canvas.height = H + 2 * pad;
-        const ctx = entry.canvas.getContext('2d');
-        ctx.clearRect(0, 0, entry.canvas.width, entry.canvas.height);
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.imageSmoothingEnabled = true;
-        for (const L of g.lights) paintLight(ctx, scene, L, crit, now, pnow, ox - pad, oy - pad);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'source-over';
-        entry.revision = (entry.revision || 0) + 1;
-        entry.key = key;
-        entry.centres = centres;
-        entry.ox = ox; entry.oy = oy;
-        qx = qy = 0;
-        st.rebuilds++;
-        rebuilt = true;
-      }
-      entry.used = ++st.serial;
-      items.push({ canvas: entry.canvas, revision: entry.revision, sx: pad + qx, sy: pad + qy });
-      cached += g.lights.length;
-    }
-    return { items, excluded, rebuilt, cached };
-  }
-
-  // One screen-space circle follows the exact player point. It is shared by
-  // Canvas and GPU compositors, with no grid snapping or old-position fade.
+  // One screen-space circle follows the exact player point, with no grid
+  // snapping or old-position fade.
   function playerCircleContribution(scene, W, H, ox, oy, ps, radius) {
     if (!(radius > 0)) return { items: [], rebuilt: false };
     let entry = scene._lightPlayerCircle;
@@ -1799,11 +1614,7 @@
     // The live blasts, converted against THIS frame's anchor (they are stored
     // in world metres) and pruned as they burn out.
     collectBlasts(scene, ax, ay, halfM, now);
-    // Critically low: every light red, dimmed and stuttering, and the
-    // player's own red raised (criticalLights / critPaintProfile).
-    const crit = criticalLights(scene, now);
-    const prof = weatherPaintProfile(scene,
-      critPaintProfile(scene, profile(scene, daylight(scene, now), now), crit, now));
+    const prof = weatherPaintProfile(scene, profile(scene, daylight(scene, now)));
     const k = CELL_PX / scene.cellM;                 // metres → screen px
     // The ramp's extent: the player row's radius — the viewport's half-
     // diagonal plus PLAYER_RAMP_PAST_CORNER_CELLS, so the corners stay lit.
@@ -1824,12 +1635,9 @@
     const plateau = reachM > 0 && prof.lit > prof.edge;
     const B = (typeof window !== 'undefined') ? window.__boot : null;
     // INDOORS (scene_venues.js activeInterior): the room round the player.
-    // The mask is painted on the canvas path, so the GPU path stands down
-    // while it is up.
     const indoors = scene.activeInterior ? scene.activeInterior()
       : scene.homeInterior ? scene.homeInterior() : null;
-    const gpu = typeof LightingGPU !== 'undefined' && LightingGPU.active(scene) && !indoors;
-    const key = frameKey(scene, ps, ox, oy, prof, r0, rMax, reachM, now, pnow) + '|gpu:' + gpu
+    const key = frameKey(scene, ps, ox, oy, prof, r0, rMax, reachM, now, pnow)
       + '|in:' + (indoors ? indoorKey(scene, indoors) : '');
     if (key === tex.__lightKey) {
       scene._boot_lightMs = 0;
@@ -1842,106 +1650,45 @@
     const W = tex.width, H = tex.height;
 
     const contribution = playerCircleContribution(scene, W, H, ox, oy, ps, plateau ? r0 : 0);
-    const cookies = worldCookieFrames(scene, W, H, ax, ay, ox, oy, crit, now, pnow);
-    let gpuPainted = false;
-    if (gpu) {
-      const sk = baseFrameKey(ps, ox, oy, prof, r0, rMax);
-      let base = scene._lightGPUBase;
-      if (!base || base.canvas.width !== W || base.canvas.height !== H) {
-        const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
-        base = scene._lightGPUBase = { canvas, revision: 0 };
+    // THE SCREEN-ATTACHED BASE — ambient plus player ramp. It remains still
+    // while the camera follows the walking body, so its bake survives the walk.
+    const sk = baseFrameKey(ps, ox, oy, prof, r0, rMax);
+    const args = [scene, prof, player, ps, ox, oy];
+    let st = scene._lightStatic;
+    if (st && st.key === sk && st.canvas.width === W && st.canvas.height === H) {
+      blitStatic(ctx, st.canvas);
+    } else if (tex.__lightStaticKey === sk) {
+      if (!st || st.canvas.width !== W || st.canvas.height !== H) {
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        st = scene._lightStatic = { canvas: c, key: null };
       }
-      if (base.key !== sk) {
-        paintStaticLayer(base.canvas.getContext('2d'), W, H, scene, prof, player, ps, ox, oy);
-        base.key = sk; base.revision++;
-      }
-      let gradient = null;
-      if (contribution.items.length) {
-        const gk = `${ps.x - ox},${ps.y - oy},${r0}|${prof.lit},${prof.edge},${prof.litColour}`;
-        gradient = scene._lightGPUGradient;
-        if (!gradient || gradient.canvas.width !== W || gradient.canvas.height !== H) {
-          const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
-          gradient = scene._lightGPUGradient = { canvas, revision: 0 };
-        }
-        if (gradient.key !== gk) {
-          const gc = gradient.canvas.getContext('2d');
-          gc.clearRect(0, 0, W, H);
-          gc.fillStyle = plateauFill(gc, prof, ps.x - ox, ps.y - oy, r0);
-          gc.fillRect(0, 0, W, H);
-          gradient.key = gk; gradient.revision++;
-        }
-      }
-      const stamps = [];
-      for (const L of cookies.excluded) {
-        const stamp = lightStamp(scene, L, crit, now, pnow, ox, oy);
-        for (let left = stamp.gain; left > 0.001; left -= 1)
-          stamps.push({ canvas: stamp.canvas, revision: stamp.revision,
-            x: stamp.x, y: stamp.y, width: stamp.width, height: stamp.height, alpha: clamp01(left) });
-      }
-      const plan = scene._lightGPUPlan = { key, width: W, height: H, base,
-        reach: { masks: contribution.items, gradient, gain: REACH_OUTPUT_K },
-        world: cookies.items, stamps };
-      gpuPainted = LightingGPU.draw(scene, plan);
-      // The backend restores the Canvas image on failure. Paint it immediately,
-      // then invalidate the mode key so the next frame cannot reuse stale work.
-      if (!gpuPainted) tex.__lightKey = null;
+      paintStaticLayer(st.canvas.getContext('2d'), W, H, ...args);
+      st.key = sk;
+      blitStatic(ctx, st.canvas);
+    } else {
+      paintStaticLayer(ctx, W, H, ...args);
     }
-    if (!gpuPainted) {
-      // THE SCREEN-ATTACHED BASE — ambient plus player ramp. It remains still
-      // while the camera follows the walking body, so its bake survives the
-      // walk. The more expensive world contribution below crops independently.
-      const sk = baseFrameKey(ps, ox, oy, prof, r0, rMax);
-      const args = [scene, prof, player, ps, ox, oy];
-      let st = scene._lightStatic;
-      if (st && st.key === sk && st.canvas.width === W && st.canvas.height === H) {
-        blitStatic(ctx, st.canvas);
-      } else if (tex.__lightStaticKey === sk) {
-        if (!st || st.canvas.width !== W || st.canvas.height !== H) {
-          const c = document.createElement('canvas');
-          c.width = W; c.height = H;
-          st = scene._lightStatic = { canvas: c, key: null };
-        }
-        paintStaticLayer(st.canvas.getContext('2d'), W, H, ...args);
-        st.key = sk;
-        blitStatic(ctx, st.canvas);
-      } else {
-        paintStaticLayer(ctx, W, H, ...args);
-      }
-      tex.__lightStaticKey = sk;
+    tex.__lightStaticKey = sk;
 
-      // THE WORLD-ATTACHED CONTRIBUTION — plateau plus every non-player light.
-      // Rebuild at state/pad/rounding changes; otherwise copy one viewport crop.
-      paintReachContribution(ctx, scene, contribution, prof, ps, ox, oy, r0, W, H);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 1;
-      ctx.imageSmoothingEnabled = false;
-      for (const item of cookies.items) ctx.drawImage(item.canvas, item.sx, item.sy, W, H, 0, 0, W, H);
-      ctx.imageSmoothingEnabled = true;
-      // Only independently flickering/transient/player lights and small overflow
-      // phase groups take the per-step stamp path. Stable world cookies move as
-      // exact whole-pixel crops above.
-      for (const L of cookies.excluded) paintLight(ctx, scene, L, crit, now, pnow, ox, oy);
-    }
-    scene._boot_lightExcludedStamps = cookies.excluded.length;
-    scene._boot_lightWorldStamps = cookies.excluded.reduce((n, L) => n + (isCarriedKind(L.kind) ? 0 : 1), 0);
-    scene._boot_lightCachedCookies = cookies.cached;
-    if (!gpuPainted) {
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      const uploadT0 = B ? performance.now() : 0;
-      if (indoors) paintIndoorMask(ctx, scene, indoors, ax, ay, ox, oy, W, H);
-      tex.refresh();
-      if (B) B.tick('lighting upload', performance.now() - uploadT0);
-    }
+    paintReachContribution(ctx, scene, contribution, prof, ps, ox, oy, r0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    for (const L of scene._lights) paintLight(ctx, scene, L, now, pnow, ox, oy);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    const uploadT0 = B ? performance.now() : 0;
+    if (indoors) paintIndoorMask(ctx, scene, indoors, ax, ay, ox, oy, W, H);
+    tex.refresh();
+    if (B) B.tick('lighting upload', performance.now() - uploadT0);
     if (B) {
       const dt = performance.now() - t0;
       scene._boot_lightMs = dt;
       B.tick('lighting', dt);
       B.count('lightmap painted', 1);
       B.count('light contribution painted', contribution.rebuilt ? 1 : 0);
-      B.count('light cookie cache painted', cookies.rebuilt ? 1 : 0);
-      B.count('light cookies stamped', cookies.excluded.length);
-      B.count('light cookies cached', cookies.cached);
+      B.count('light cookies stamped', scene._lights.length);
     }
     return true;
   }
@@ -2113,13 +1860,12 @@
     KINDS, radiusCells, indoorSilhouette, indoorCuts, paintIndoorMask, indoorTopPx, TORCH_RADIUS_MUL, TORCH_DAY_FLOOR, torchStrength, FALLOFF_A, FALLOFF_P, AMBIENT_K, AMBIENT_DAY_LUM, PLAYER_OUTPUT_K, PLATEAU_OUTPUT_K, REACH_OUTPUT_K, litDim, POI_PULSE_PERIOD_S,
     NIGHT_DIM_A, NIGHT_TINT_KEEP, DAY_ELEV_DEG, NIGHT_ELEV_DEG,
     sunElevationDeg, daylightFromElevation, daylightAtTime, daylight,
-    LOW_ENERGY_TINT, LOW_ENERGY_A, LOW_ENERGY_FRAC, lowEnergyFrac, CRITICAL_LIGHT_MIX, CRITICAL_LIGHT_DIM, CRITICAL_LIGHT_DIP, CRITICAL_PLAYER_TINT_A, criticalLights, critPaintProfile, mixColour, mixToWhite, scaleColour, lum, atLuminance,
-    CRITICAL_ENERGY_FRAC, CRITICAL_W, HEARTBEAT_PERIOD_MS, HEARTBEAT_AMPLITUDE, heartbeatShape, heartbeatMul,
+    LOW_ENERGY_TINT, LOW_ENERGY_A, LOW_ENERGY_FRAC, lowEnergyFrac, mixColour, mixToWhite, scaleColour, lum, atLuminance,
     PLATEAU_FALL, plateauLevel, PLAYER_RAMP_PAST_CORNER_CELLS,
     profile, playerCookieAlpha, playerGlow, plateauColour, sourceKind, playerKind, beginFrame, consider, offerShiny, offerPoi, collectFires, collectBolts, collectGps, GPS_LIGHT_STEPS, objectLightPadCells, wildplantLightPadCells,
     collectPlayer, playerLightMul, collectLamps, lampColour, collectMagicTraps, lampRiseCells, brightnessAt,
     blast, collectBlasts, BLAST_RADIUS_CELLS, BLAST_MS, FLASH_SCALE_FROM,
     flickerAlpha, draw,
-    LIGHT_TICK_MS, lightClock, baseFrameKey, staticFrameKey, lightCentrePx, liftPx, LIGHT_CACHE_PAD_CELLS, LIGHT_CACHE_LIMIT_CELLS, PULSE_STEPS, PULSE_TICK_MS, pulseClock, ANIM_FAST, ANIM_PULSE, animates, frameKey,
+    LIGHT_TICK_MS, lightClock, baseFrameKey, staticFrameKey, lightCentrePx, liftPx, PULSE_STEPS, PULSE_TICK_MS, pulseClock, ANIM_FAST, ANIM_PULSE, animates, frameKey,
   };
 })(window);

@@ -842,7 +842,6 @@ test('rerollPeek: every re-roll button draws through it with what is on display'
   // Each caller names its current offer.
   assert.truthy(/cost: ShopsMath\.themedRerollCost, current: shelf/.test(src), 'the themed shelf rerolls all unlocked offers');
   assert.truthy(/\{ cost: ShopsMath\.smithyRerollCost, current: offer \}/.test(src), 'the smithy: the forge target');
-  assert.truthy(/\{ \.\.\.rerollOpts, current: offer \}/.test(src), 'the relic stall: the piece');
 });
 
 

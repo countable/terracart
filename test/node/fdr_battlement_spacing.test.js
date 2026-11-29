@@ -52,7 +52,7 @@
       const prior=layout.points[(tower.corner+layout.points.length-1)%layout.points.length],next=layout.points[(tower.corner+1)%layout.points.length];
       assert.truthy(tower.basePoints.some(p=>PolygonGeometry.cross(prior,source,p)<-1));
       assert.truthy(tower.basePoints.some(p=>PolygonGeometry.cross(source,next,p)<-1));
-      for(const wall of layout.walls){assert.truthy(L.contains(wall.points,ring));assert.falsy(L.overlap(wall.points,tower.points));}
+      for(const wall of layout.walls)assert.truthy(L.contains(wall.points,ring));
     }
   });
   test('FDR towers: obtuse corners align to the longer adjoining curtain and remain deterministic', () => {

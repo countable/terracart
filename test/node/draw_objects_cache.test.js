@@ -146,16 +146,8 @@ test('drawObjects cache: a warm still pool configures zero objects regardless of
   assert.eq(warmConfigCount(1000), 0, 'still-step Phaser configuration stays zero as object count grows');
 });
 
-test('drawObjects cache: Canvas batches only unchanged wildplants and keeps their data list live', () => {
-  const body = RENDER_SRC.slice(RENDER_SRC.indexOf('class PlantCanvasCache'));
-  assert.truthy(body.includes("worldMetersToAbsCell(this.scene,item.p.x,item.p.y)"),
-    'the cache preserves ground-row world ordering');
-  assert.truthy(body.includes('const cacheable = !!scene._boot_still && !(scene.mapRot || 0) && p.wildId != null && wig < 0'),
-    'only still north-up plants without cover animation enter the cache');
-  assert.truthy(body.includes('!isShinyFlora && weatherTint == null && !scene._workProgress'),
-    'shine, weather and work stay on live sprites');
-  assert.truthy(body.includes('Their data records remain in plantedList'),
-    'the renderer keeps tappable records instead of density-culling them');
+test('drawObjects cache: Canvas-2D PlantCanvasCache hijack is removed', () => {
+  assert.eq(Render.PlantCanvasCache, undefined);
 });
 
 test('drawObjects cache: animated, connected and not-yet-loaded appearances stay live', () => {

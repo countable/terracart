@@ -75,51 +75,35 @@
   // than searching harder; small scatter variance is fine (the X scatter in
   // app.js makes the same trade).
 
-  // ── The sprung set ───────────────────────────────────────────────────────
-  // save.sprungTraps is a flat array of ids, like save.picked / save.opened.
-  // It — and save.disarmedTraps below — are the ONLY things about a trap
-  // that are ever written down. The RENDERER does not read it through here —
-  // it goes through util.js's memoised setOf, because it asks once a frame
-  // and a fresh Set every frame is exactly the allocation setOf exists to
-  // avoid.
-  function isSprung(save, id) {
-    if (!save || !id) return false;
-    const arr = save.sprungTraps;
+  // ── Sprung & disarmed flags ──────────────────────────────────────────────
+  // save.sprungTraps and save.disarmedTraps are flat id arrays — the ONLY
+  // generated-trap state written to the save. Laid snares store `_sprung` and
+  // `_disarmed` on the session record instead.
+  function hasSaveFlag(save, field, id) {
+    const arr = save && id && save[field];
     return !!arr && arr.indexOf(id) >= 0;
   }
-  // Record a spring. Returns false when it was already recorded, so a caller
-  // can tell "the trap just went off" from "the player is still standing on
-  // one that already did".
-  function spring(save, id) {
+  function setSaveFlag(save, field, id) {
     if (!save || !id) return false;
-    if (!Array.isArray(save.sprungTraps)) save.sprungTraps = [];
-    if (save.sprungTraps.indexOf(id) >= 0) return false;
-    save.sprungTraps.push(id);
+    const arr = Array.isArray(save[field]) ? save[field] : (save[field] = []);
+    if (arr.indexOf(id) >= 0) return false;
+    arr.push(id);
     return true;
   }
-
-  // ── The disarmed set ─────────────────────────────────────────────────────
-  // save.disarmedTraps is the same shape as save.sprungTraps, and disjoint
-  // from it in EFFECT (a trap can be recorded in both — springing it first
-  // and disarming it after is a perfectly normal order of events — but once
-  // an id is in here it is gone for every consumer: the per-frame bite/bleed
-  // tick and the renderer both treat it as if it were never laid). Written
-  // by the 'disarm-trap' tap handler (interact.js) when a Trap Disarm Kit is
-  // spent on a trap's own cell — hidden or already sprung, surface or cave.
-  function isDisarmed(save, id) {
-    if (!save || !id) return false;
-    const arr = save.disarmedTraps;
-    return !!arr && arr.indexOf(id) >= 0;
+  function hasTrapFlag(save, t, saveField, laidField) {
+    return !!t && (t._laid ? !!t[laidField] : hasSaveFlag(save, saveField, t.id));
   }
-  // Record a disarm. Returns false when it was already recorded, so a caller
-  // (the tap handler) can tell "spend the kit" from "nothing to spend it on".
-  function disarm(save, id) {
-    if (!save || !id) return false;
-    if (!Array.isArray(save.disarmedTraps)) save.disarmedTraps = [];
-    if (save.disarmedTraps.indexOf(id) >= 0) return false;
-    save.disarmedTraps.push(id);
+  function setTrapFlag(save, t, saveField, laidField) {
+    if (!t) return false;
+    if (!t._laid) return setSaveFlag(save, saveField, t.id);
+    if (t[laidField]) return false;
+    t[laidField] = true;
     return true;
   }
+  const isSprung = (save, id) => hasSaveFlag(save, 'sprungTraps', id);
+  const spring = (save, id) => setSaveFlag(save, 'sprungTraps', id);
+  const isDisarmed = (save, id) => hasSaveFlag(save, 'disarmedTraps', id);
+  const disarm = (save, id) => setSaveFlag(save, 'disarmedTraps', id);
 
   // World-metre centre of local cell (lix, liy) on tile (tx, ty), and the trap
   // record itself. `_ix`/`_iy` are the LOCAL cell indices — what the per-frame
@@ -173,61 +157,7 @@
     return kind;
   }
 
-  // Up to `k` trap-ground cells, sampled UNIFORMLY across the tile in a single
-  // pass (reservoir sampling — algorithm R), as flat grid indices, plus
-  // `seen`: how many trap-ground cells the tile has in all (the density cap
-  // in spawnSurface reads it).
-  //
-  // The reservoir rather than a list because of the SIZE of the thing being
-  // sampled: a park-rich tile's trap ground runs to thousands of cells, of
-  // which this uses a few dozen. It holds a fixed k and never grows.
-  // TWO reservoirs off the one pass and the one rng — the path-side ground's
-  // and the park edge's (`path`, `park`: { cells, seen } each); `cells` /
-  // `seen` are their union.
-  // A PREFILTER keeps the pass cheap (it runs in the unsliced spawn pass):
-  // a cell can only be trap ground if it touches a path or is park, so the
-  // path cells mark their ring once and trapGroundKind — the one definition —
-  // is asked only of those and of park cells. Same verdicts, same order.
-  // (A steps generator — the spawn pass drives it sliced, yielding every
-  // block of rows; sampleTrapCells runs it straight through.)
   const drive = (it) => root.WorldGen.runSteps(it);
-  function sampleTrapCells(grid, roadClass, w, h, rng, k, under, roadMask) {
-    return drive(sampleTrapCellsSteps(grid, roadClass, w, h, rng, k, under, roadMask));
-  }
-  function* sampleTrapCellsSteps(grid, roadClass, w, h, rng, k, under, roadMask) {
-    const pools = [null, { cells: [], seen: 0 }, { cells: [], seen: 0 }];
-    const WG = root.WorldGen;
-    if (!grid || !WG) return { cells: [], seen: 0, path: pools[1], park: pools[2] };
-    const PATH = WG.T.PATH, PARK = WG.T.PARK;
-    const nearPath = new Uint8Array(w * h);
-    for (let cy = 0; cy < h; cy++) {
-      if ((cy & 63) === 63) yield 'trap path ring';
-      for (let cx = 0; cx < w; cx++) {
-        if (grid[cy * w + cx] !== PATH) continue;
-        for (let y = Math.max(0, cy - 1); y <= Math.min(h - 1, cy + 1); y++) {
-          for (let x = Math.max(0, cx - 1); x <= Math.min(w - 1, cx + 1); x++) nearPath[y * w + x] = 1;
-        }
-      }
-    }
-    for (let cy = 0; cy < h; cy++) {
-      if ((cy & 31) === 31) yield 'trap ground';
-      for (let cx = 0; cx < w; cx++) {
-        const i = cy * w + cx;
-        if (!nearPath[i] && landAt(grid, under, i) !== PARK) continue;
-        const kind = trapGroundKind(grid, roadClass, w, h, cx, cy, under, roadMask);
-        if (!kind) continue;
-        const P = pools[kind];
-        if (P.cells.length < k) P.cells.push(cy * w + cx);
-        else {
-          const r = Math.floor(rng() * (P.seen + 1));
-          if (r < k) P.cells[r] = cy * w + cx;
-        }
-        P.seen++;
-      }
-    }
-    return { cells: pools[1].cells.concat(pools[2].cells), seen: pools[1].seen + pools[2].seen,
-      path: pools[1], park: pools[2] };
-  }
 
   // Surface snares use the winning basic-terrain row. Road and Nexus traps
   // belong to those variants' authored tables; an empty variant never falls
@@ -311,33 +241,11 @@
     return !t._disarmed && (now == null ? Date.now() : now) < t._expiresAt;
   }
 
-  // The three questions every consumer asks of a trap, answered for BOTH
-  // kinds: a generated trap's state is its id on the save, a laid one's is
-  // on the record. Callers ask these rather than Traps.isSprung(save, id) so
-  // a laid snare never mints a save id.
-  function isTrapSprung(save, t) {
-    if (!t) return false;
-    return t._laid ? !!t._sprung : isSprung(save, t.id);
-  }
-  function isTrapDisarmed(save, t) {
-    if (!t) return false;
-    return t._laid ? !!t._disarmed : isDisarmed(save, t.id);
-  }
-  // Returns true the FIRST time, like spring() — the bite's one-shot gate.
-  function springTrap(save, t) {
-    if (!t) return false;
-    if (!t._laid) return spring(save, t.id);
-    if (t._sprung) return false;
-    t._sprung = true;
-    return true;
-  }
-  function disarmTrap(save, t) {
-    if (!t) return false;
-    if (!t._laid) return disarm(save, t.id);
-    if (t._disarmed) return false;
-    t._disarmed = true;
-    return true;
-  }
+  // Answer state questions for BOTH generated (save id) and laid (record flag) traps.
+  const isTrapSprung = (save, t) => hasTrapFlag(save, t, 'sprungTraps', '_sprung');
+  const isTrapDisarmed = (save, t) => hasTrapFlag(save, t, 'disarmedTraps', '_disarmed');
+  const springTrap = (save, t) => setTrapFlag(save, t, 'sprungTraps', '_sprung');
+  const disarmTrap = (save, t) => setTrapFlag(save, t, 'disarmedTraps', '_disarmed');
 
   // Can a snare go down on LOCAL cell (lix, liy) of `entry`? Walkable ground
   // on the LIVE grid (a dug wall is floor now), off the drawn road band
@@ -488,7 +396,7 @@
     DUNGEON_DENSITY_MUL,
     isSprung, spring,
     isDisarmed, disarm,
-    isTrapGround, trapGroundKind, sampleTrapCells, spawnSurface, spawnSurfaceSteps, spawnCave, spawnCaveSteps, trapAt,
+    isTrapGround, trapGroundKind, spawnSurface, spawnSurfaceSteps, spawnCave, spawnCaveSteps, trapAt,
     LAID_MAX, LAID_LIFE_MS, isLive, isTrapSprung, isTrapDisarmed, springTrap, disarmTrap,
     canLay, layTrap, trapPower, pruneLaid, laidOut, layPoints,
     magicTrapId,

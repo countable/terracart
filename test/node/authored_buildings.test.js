@@ -147,12 +147,10 @@
         const r = recipe(role, id, 1);
         assert.eq(r.key, 'pp_plaster', role + ': white cottage');
         assert.eq(r.palette, palette, role + ': original roof color');
-        assert.eq(r.emblem, role, role + ': sign and roof emblem identity');
         assert.eq(r.facadeRows, undefined, role + ': full cottage facade');
         assert.eq(recipe(role, id).key, r.key, 'default tier is one');
       }
     }
-    assert.eq(recipe('plain', 'residence').emblem, undefined, 'residences have no trade emblem');
     assert.eq(recipe('home', 'player').key, 'pp_cabin');
   });
   test('authored buildings: startup prepares both cottage and upgraded service models', () => {
@@ -191,7 +189,6 @@
       for (const tier of [2, 3, 4, 7]) {
         const r = recipe(role, 'shop:fixture', tier);
         assert.eq(r.key, ['supply', 'relic', 'book'].includes(role) ? 'city_storefront' : 'market', role);
-        assert.eq(r.emblem, undefined, 'cottage dressing is limited to tier one');
         assert.falsy(r.palette === 'yellow', 'residential color is reserved');
         assert.eq(r.palette, recipe(role, 'another-shop', 1).palette, 'signature persists across rank and identity');
       }
@@ -209,8 +206,6 @@
     assert.eq(recipe('blacksmith', 'smith', 1).palette, recipe('blacksmith', 'smith', 7).palette);
     assert.eq(recipe('fort', 'fort').key, 'city_storefront');
     assert.eq(recipe('fort', 'fort').palette, 'copper');
-    assert.eq(recipe('fort', 'fort').sourceShell, true, 'fort keeps a central native shell inside its palisade');
-    assert.eq(recipe('fort', 'fort').emblem, 'fort', 'one mounted dice marker');
     assert.eq(recipe('trader', 'trader', 2).key, 'trader');
     assert.eq(recipe('trader', 'trader', 7).key, 'trader');
     assert.eq(recipe('trader', 'trader').palette, 'green');
@@ -221,84 +216,20 @@
     assert.eq(recipe('potion', 'magic-shop').palette, 'teal');
     for (const role of ['turret', 'castle', 'wreck', 'unknown']) assert.eq(recipe(role, 'fixture'), null);
   });
-  test('authored fort: centered solid dice board sits above the native entrance and fits with the hall', () => {
-    const spec=AuthoredBuildings.SPECS.city_storefront,C=Math.cos(Math.PI/6),unit=16/spec.door[3];
-    const native={authoredKey:'city_storefront',faces:CityBuildings.build({},spec,'city_storefront')};
-    for(const face of native.faces)for(const p of face.points){p.x*=unit;p.y*=unit;p.z*=unit;}
-    const texture={},emblem={sign:texture,signUV:[0,.1,.1,.2],signSideUV:[.3,.3]};
-    const lot=[{x:0,y:0},{x:120,y:0},{x:120,y:100},{x:0,y:100}];
-    const model=BuildingLowPoly.authoredGeometry(native,lot,.65,null,emblem);
-    const sign=model.faces.filter(f=>f.feature==='fort-sign'),sides=model.faces.filter(f=>f.feature==='fort-sign-side');
-    assert.eq(sign.length,2,'one front board');assert.eq(sides.length,10,'solid back and four sides');
-    assert.eq(model.mountedSign,true,'floating sign can be suppressed');
-    assert.truthy(sign.every(f=>f.texture===texture));
-    const ps=sign.flatMap(f=>f.points),center=(Math.min(...ps.map(p=>p.x))+Math.max(...ps.map(p=>p.x)))/2;
-    assert.lt(Math.abs(center-model.center.x),1e-6,'board centered on hall facade');
-    const scale=model.height/(Math.max(...native.faces.flatMap(f=>f.points.map(p=>p.z)))*C);
-    assert.gt(Math.min(...ps.map(p=>p.z)),spec.door[3]*unit*C*scale,'dice board clears the door');
-    assert.lt(Math.max(...model.faces.flatMap(f=>f.points.map(p=>p.x)))-Math.min(...model.faces.flatMap(f=>f.points.map(p=>p.x))),90,'hall leaves its surrounding plank deck');
-    assert.falsy(native.mountedSign,'shared startup model stays unmodified');
-    assert.falsy(BuildingLowPoly.authoredGeometry(native,lot,.65).mountedSign,'no marker unless requested');
-  });
-  test('authored fort: the copper hall is three cells wide and two deep when it fits with its deck, else smaller at that aspect', () => {
-    const spec=AuthoredBuildings.SPECS.city_storefront,C=Math.cos(Math.PI/6),unit=16/spec.door[3];
-    const native={authoredKey:'city_storefront',faces:CityBuildings.build({},spec,'city_storefront')};
-    for(const face of native.faces)for(const p of face.points){p.x*=unit;p.y*=unit;p.z*=unit;}
-    const nativeHeight=Math.max(...native.faces.flatMap(f=>f.points.map(p=>p.z)))*C;
-    const {widthsCells:[wide,narrow],clearCells}=BuildingLowPoly.FORT_HALL;
-    const hall=(w,h)=>{
-      const lot=[{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}],m=BuildingLowPoly.authoredGeometry(native,lot,BuildingLowPoly.FORT_HALL);
-      const xs=m.faces.flatMap(f=>f.points.map(p=>p.x)),ys=m.faces.filter(f=>f.kind==='wall').flatMap(f=>f.points).filter(p=>p.z<1e-6).map(p=>p.y);
-      return {width:Math.max(...xs)-Math.min(...xs),depth:Math.max(...ys)-Math.min(...ys),height:m.height,left:Math.min(...xs),right:Math.max(...xs)};
-    };
-    // Not a 5 m sliver: the roomy hall stands 21 m × 14 m (owner, Oct 2026).
-    assert.lt(Math.abs(hall(200,160).width*WorldGen.CELL_M/CELL_PX-21),.01,'21 m across');
-    assert.lt(Math.abs(hall(200,160).depth*WorldGen.CELL_M/CELL_PX-14),.5,'14 m deep');
-    assert.lt(Math.abs(hall(120,100).depth/hall(120,100).width-BuildingLowPoly.FORT_HALL.depthRatio),.03,'the narrow hall keeps the aspect');
-    for(const [w,h] of [[200,160],[320,320],[(wide+2*clearCells)*CELL_PX+1,96]]){
-      const m=hall(w,h);
-      assert.lt(Math.abs(m.width-wide*CELL_PX),1e-6,`${w}×${h}: ${wide} cells wide`);
-      assert.gte(m.left,clearCells*CELL_PX-1e-6,'a deck stays clear to the palisade');
-      assert.lte(m.right,w-clearCells*CELL_PX+1e-6);
-    }
-    assert.lt(Math.abs(hall(200,160).height-hall(320,320).height),1e-6,'the same hall in any roomy fort');
-    for(const [w,h] of [[120,100],[(wide+2*clearCells)*CELL_PX-1,96]])
-      assert.lt(Math.abs(hall(w,h).width-narrow*CELL_PX),1e-6,`${w}×${h}: ${narrow} cells wide`);
-    const tiny=hall(40,40);
-    assert.lte(tiny.width,40+1e-6,'a lot too small for either width still holds its hall');
-    assert.gt(tiny.width,0);
-    // Too small for the narrow hall and its deck: the hall takes the whole footprint.
-    for(const [w,h] of [[40,40],[narrow*CELL_PX+2*clearCells*CELL_PX-1,90],[90,60]]){
-      const lot=[{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}],full=BuildingLowPoly.authoredGeometry(native,lot,1);
-      const xs=full.faces.flatMap(f=>f.points.map(p=>p.x));
-      assert.lt(Math.abs(hall(w,h).width-(Math.max(...xs)-Math.min(...xs))),1e-3*w,`${w}×${h}: the largest fit`);
-    }
-    assert.gt(hall(narrow*CELL_PX+2*clearCells*CELL_PX-1,90).width,narrow*CELL_PX,'not capped at the narrow width');
-    assert.lt(Math.abs(hall(200,160).height/(wide*CELL_PX)-nativeHeight/(native.faces.flatMap(f=>f.points.map(p=>p.x)).reduce((a,b)=>Math.max(a,b),0))),1e-6,
-      'scaled uniformly: proportions kept');
-  });
-  test('authored fort: the copper hall stands on the fort\'s centre of mass in any orientation', () => {
-    const spec=AuthoredBuildings.SPECS.city_storefront,unit=16/spec.door[3];
-    const native={authoredKey:'city_storefront',faces:CityBuildings.build({},spec,'city_storefront')};
-    for(const face of native.faces)for(const p of face.points){p.x*=unit;p.y*=unit;p.z*=unit;}
-    const rect=(w,h)=>[{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}];
-    const lots={wide:rect(200,160),tall:rect(128,256),tiny:rect(40,40),
-      ell:[{x:0,y:0},{x:256,y:0},{x:256,y:160},{x:160,y:160},{x:160,y:256},{x:0,y:256}]};
-    for(const [name,lot] of Object.entries(lots)){
-      const m=BuildingLowPoly.authoredGeometry(native,lot,BuildingLowPoly.FORT_HALL),c=WorldGen.ringCentroid(lot);
-      const foot=m.faces.filter(f=>f.kind==='wall').flatMap(f=>f.points).filter(p=>p.z<1e-6);
-      const mid=k=>(Math.min(...foot.map(p=>p[k]))+Math.max(...foot.map(p=>p[k])))/2;
-      assert.lt(Math.hypot(m.center.x-c.x,m.center.y-c.y),1e-6,`${name}: seated on the centre of mass`);
-      assert.lt(Math.hypot(mid('x')-c.x,mid('y')-c.y),.5,`${name}: the walls stand round it`);
-    }
-    // A thin L's centre of mass lies in its notch: the hall seats inside the fence instead.
-    const notch=[{x:0,y:0},{x:256,y:0},{x:256,y:96},{x:96,y:96},{x:96,y:256},{x:0,y:256}];
-    const c=WorldGen.ringCentroid(notch),n=BuildingLowPoly.authoredGeometry(native,notch,BuildingLowPoly.FORT_HALL);
-    assert.truthy(c.x>96&&c.y>96,'the fixture\'s centre is outside it');
-    assert.truthy(n.faces.every(f=>f.points.every(p=>p.x>=-1e-6&&p.y>=-1e-6&&(p.x<=96+1e-6||p.y<=96+1e-6))),'its hall stays in the fort');
-    const tall=BuildingLowPoly.authoredGeometry(native,lots.tall,BuildingLowPoly.FORT_HALL);
-    const ys=tall.faces.flatMap(f=>f.points.map(p=>p.y));
-    assert.gt(Math.max(...ys)-Math.min(...ys),2*CELL_PX,'a tall fort turns its hall lengthwise, still centred');
+  test('authored buildings: 2-storey Home double-stacks its pp_cabin authored skin', () => {
+    const spec = AuthoredBuildings.SPECS.pp_cabin;
+    const skin = { key: 'pp_cabin', spec, template: {}, texel: .5, flat: false,
+      facade: { v: 700, rows: 40 }, roof: { u: 256, v: 616, w: 256, h: 256 },
+      door: { u: 24, v: 102, w: 16, h: 24, bottom: 0 }, wall: [14, 110], trim: [3.5, 100.5], recolor() {} };
+    const lot = [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 80 }, { x: 0, y: 80 }];
+    const one = BuildingLowPoly.authoredOutline(skin, lot, null, null, 1);
+    const two = BuildingLowPoly.authoredOutline(skin, lot, null, null, 2);
+    assert.lt(Math.abs((two.height - one.height) - skin.facade.rows * skin.texel), 1e-6, 'two-storey outline adds one full storey of wall height');
+    const twoWalls = two.faces.filter(f => f.kind === 'wall' && !f.gable && !f.chimney);
+    const oneWalls = one.faces.filter(f => f.kind === 'wall' && !f.gable && !f.chimney);
+    assert.gt(twoWalls.length, oneWalls.length, 'upper storey adds stacked facade faces');
+    const storeyH = skin.facade.rows * skin.texel;
+    assert.truthy(twoWalls.some(f => f.points.some(p => p.z > storeyH + 1)), 'upper storey walls rise above the ground storey');
   });
   test('authored buildings: Dreamland attic glazing stays source-sized on a larger real footprint', () => {
     const spec=AuthoredBuildings.SPECS.dreamland_house;

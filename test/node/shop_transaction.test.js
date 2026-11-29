@@ -71,7 +71,7 @@
       shopTierBadgeHTML: () => '', buildingFlavorTitle: () => '', iconSpanHTML: () => '', flashLoot() {},
       _themedStockCount: () => 1,
     };
-    method('_presentThemedItem').call(scene, 0, 0, { id: 'shop' }, () => { deals++; }, 'potato');
+    modal = scene._buildThemedItemOffer(0, 0, { id: 'shop' }, () => { deals++; }, 'potato');
     modal.onAccept();
     assert.eq(refreshes, 1);
     assert.eq(scene.save.selSlot, -1, 'a purchase never selects a new item');
@@ -95,7 +95,7 @@
       shopTierBadgeHTML: () => '', buildingFlavorTitle: () => '', iconSpanHTML: () => '', flashLoot() {},
       flash(t) { this.denial = t; }, _themedStockCount: () => 1,
     };
-    method('_presentThemedItem').call(scene, 0, 0, { id: 'shop' }, () => { deals++; }, 'potato');
+    modal = scene._buildThemedItemOffer(0, 0, { id: 'shop' }, () => { deals++; }, 'potato');
     assert.truthy(modal.canAfford, 'the price is affordable');
     assert.truthy(modal.disabledReason, 'capacity disables the button with a visible reason');
     modal.onAccept();
@@ -106,7 +106,7 @@
     assert.truthy(/Bag full for\nPotato/.test(scene.denial || ''), `names the full stack: ${scene.denial}`);
 
     const guards = SCENE_SRC.match(/if \(this\.invRoomFor\(id\) < buyQty\)/g) || [];
-    assert.eq(guards.length, 2, 'both cash-item purchase paths recheck room before payment');
+    assert.eq(guards.length, 1, 'cash-item purchase path rechecks room before payment');
   });
 
   test('ordinary pickup: inventory still refreshes immediately', () => {

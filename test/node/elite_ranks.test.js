@@ -108,7 +108,7 @@
     assert.eq(p.y, 50, 'a prop\'s shadow stays on its ground point');
   });
 
-  test('elite look: vivid sheet, rank-coloured twin circle, warp only for warping ranks', () => {
+  test('elite look: vivid sheet, rank-coloured twin circle, EliteWarp post-pass removed', () => {
     const px = new Uint8ClampedArray([100, 150, 50, 255]);
     vividPixels(px);
     const spread = (a) => Math.max(a[0], a[1], a[2]) - Math.min(a[0], a[1], a[2]);
@@ -118,18 +118,12 @@
     assert.gt(R.ascendant.ring & 0xff, R.ascendant.ring >> 16, 'ascendant blue');
     assert.falsy(R.elite.warp, 'a plain elite does not bend space');
     assert.truthy(R.possessed.warp && R.ascendant.warp);
-    assert.truthy(/const ring = Combat\.eliteRank\(item\.c\)\.ring;[\s\S]{0,200}Render\.canvasTint\(scene, key, ring\)/.test(RENDER_SRC),
-      'the circle wears its rank colour on Canvas as well as WebGL');
+    assert.truthy(/const ring = Combat\.eliteRank\(item\.c\)\.ring;[\s\S]{0,500}\.setTint\(ring\)/.test(RENDER_SRC),
+      'the circle wears its rank colour tint');
     assert.truthy(/\['outer', 'inner'\]\.map\(band =>/.test(RENDER_SRC), 'both bands drawn under every elite');
     assert.truthy(/bakeRingBand\('elite_ring', 120,/.test(SCENE_SRC) && /bakeRingBand\('elite_ring_inner', 45,/.test(SCENE_SRC),
       'rotation strips baked over each band\'s period');
-    assert.truthy(/if \(!Render\.canShine\(scene\) \|\| !eliteWarpPipeline\(scene\)\) return;/.test(RENDER_SRC),
-      'the warp pass needs the graphics-FX opt-in');
-    // No elites on screen: the pass comes off the camera.
-    let removed = 0;
-    const cam = { setPostPipeline() {}, getPostPipeline: () => ({ discs: new Float32Array(16) }),
-      removePostPipeline() { removed++; } };
-    Render.setEliteWarp({ cameras: { main: cam } }, []);
-    assert.eq(removed, 1);
+    assert.eq(Render.setEliteWarp, undefined, 'EliteWarp post-pass is removed');
+    assert.eq(Render.canvasTint, undefined, 'Canvas-2D canvasTint bake is removed');
   });
 })();

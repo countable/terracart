@@ -68,25 +68,20 @@
   function shortenItemCooldowns(scene, cutMs, frac, now = Date.now(), perfNow = performance.now()) {
     const save = scene.save;
     let n = 0;
-    if (typeof save.eatReadyAt === 'number' && save.eatReadyAt > now) {
-      save.eatReadyAt = now + cutLeft(save.eatReadyAt - now, cutMs, frac); n++;
-    }
-    const cd = save.tomeMagicCd;
-    if (cd && typeof cd === 'object') {
-      for (const id of Object.keys(cd)) {
-        if (typeof cd[id] === 'number' && cd[id] > now) { cd[id] = now + cutLeft(cd[id] - now, cutMs, frac); n++; }
+    const shorten = (obj, key, clock) => {
+      if (typeof obj?.[key] === 'number' && obj[key] > clock) {
+        obj[key] = clock + cutLeft(obj[key] - clock, cutMs, frac);
+        n++;
       }
+    };
+    shorten(save, 'eatReadyAt', now);
+    if (save.tomeMagicCd && typeof save.tomeMagicCd === 'object') {
+      for (const id of Object.keys(save.tomeMagicCd)) shorten(save.tomeMagicCd, id, now);
     }
-    // A resting wand (items.js WAND_SPEC) wakes sooner the same way.
-    const wands = save.wandCharges;
-    if (wands && typeof wands === 'object') {
-      for (const rec of Object.values(wands)) {
-        if (typeof rec?.readyAt === 'number' && rec.readyAt > now) { rec.readyAt = now + cutLeft(rec.readyAt - now, cutMs, frac); n++; }
-      }
+    if (save.wandCharges && typeof save.wandCharges === 'object') {
+      for (const rec of Object.values(save.wandCharges)) shorten(rec, 'readyAt', now);
     }
-    if ((scene._throwReadyAt || 0) > perfNow) {
-      scene._throwReadyAt = perfNow + cutLeft(scene._throwReadyAt - perfNow, cutMs, frac); n++;
-    }
+    shorten(scene, '_throwReadyAt', perfNow);
     if (n) { scene.syncEatButton?.(); scene.syncConsumableButton?.(); }
     return n;
   }

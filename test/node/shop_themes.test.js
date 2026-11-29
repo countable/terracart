@@ -127,12 +127,12 @@ test('themed shops: the wiring — the tap, the stock, the price and the re-roll
   assert.truthy(/if \(shopType === 'shop'\) \{\s*\n\s*this\.presentThemedShop\(sx, sy, house, recordDeal\);/.test(app),
     'a shop tap opens the themed shop');
   assert.truthy(/return Shops\.lineFor\(this\.save, house\);/.test(app), 'one resolver (lineFor — the bookshop override, then the cycle)');
-  assert.truthy(/const rng = house\?\.id \? this\.shopRng\(house, 'theme'\) : Math\.random;/.test(app),
-    'the stock holds for the hour on its own lane');
+  assert.truthy(/const rng = this\.shopRng\(house, `shelf-\$\{slot\}`\);/.test(app),
+    'the shelf holds for the hour on its own lane');
   assert.truthy(/this\.buildShopOffer\(id, units \* ShopsMath\.listPrice\(this\.save, id, itemValue\(id\)\), \{ house, price: id === 'book' \? undefined : entry\?\.price \}\)/.test(app),
     'priced by the shared markup off the list price (only the Book climbs)');
-  assert.truthy(/\{ cost: ShopsMath\.themedRerollCost, peek: \(\) => this\.themedShopPick\(house\), current: id \}/.test(app),
-    'the cheap re-roll moves the item on');
+  assert.truthy(/cost: ShopsMath\.themedRerollCost, current: shelf,/.test(app),
+    'the cheap re-roll refreshes the shelf');
   assert.truthy(/this\.buildRelicOffer\(rng, \{ maxTier: tier \}\)/.test(app), 'the relic line is capped at its tier');
   assert.falsy(/isFirstMarket/.test(app + RENDER_SRC), 'the old first-market seed shop is folded into the themes');
 });
@@ -145,8 +145,8 @@ test('themed shops: no re-roll where the tier stocks one item', () => {
   }
   assert.truthy(single.length, 'some rank of some line is a single item');
   const app = SCENE_SRC;
-  assert.truthy(/secondary: this\._themedStockCount\(house\) > 1\s*\?\s*this\._makeRerollSecondary/.test(app),
-    'the themed item offers its re-roll only when the stock has another item');
+  assert.truthy(/if \(theme === 'relic' \|\| this\._themedStockCount\(house\) > 1\) \{[\s\S]{0,160}?this\._makeRerollSecondary/.test(app),
+    'the themed shop offers its re-roll only when the stock has another item');
   assert.truthy(/_themedStockCount\(house\) \{[\s\S]{0,200}?Shops\.themedOfferStock\(theme, tier\)\.length/.test(app),
     'counted off the same stock the pick draws from');
 });

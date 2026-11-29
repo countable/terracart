@@ -223,28 +223,6 @@ test('traps: a named street\'s stretch is the same from either side of a seam', 
   assert.eq(b.sx - a.sx, 1, 'the seam is a square edge');
 });
 
-test('traps: the trap-ground sample is uniform over the whole ground, and bounded', () => {
-  const r = rasterize(roadyLayers());
-  let ground = 0;
-  for (let y = 0; y < CPE; y++) {
-    for (let x = 0; x < CPE; x++) if (kindAt(r, x, y)) ground++;
-  }
-  const K = 48;
-  assert.gt(ground, K * 2, 'the fixture has more ground than the reservoir holds — the sampling path is exercised');
-  const rng = WorldGen.makeRng(12345);
-  const smp = Traps.sampleTrapCells(r.grid, r.roadClass, CPE, CPE, rng, K, null, r.roadMask);
-  assert.eq(smp.path.cells.length, Math.min(K, smp.path.seen), 'the path reservoir fills, never past its size');
-  assert.eq(smp.park.cells.length, Math.min(K, smp.park.seen), 'the park reservoir too');
-  assert.eq(smp.seen, ground, 'seen counts all the ground');
-  for (const idx of smp.cells) {
-    assert.truthy(kindAt(r, idx % CPE, (idx / CPE) | 0), 'every sampled cell is trap ground');
-  }
-  // Uniform, not "the first K cells in scan order": the reservoir must reach
-  // the bottom of the tile, which a plain head-of-list take never would.
-  assert.gt(Math.max(...smp.path.cells.map((i) => (i / CPE) | 0)), CPE / 2,
-    'the sample reaches past halfway down the tile');
-});
-
 test('traps: the local cell indices agree with the world metres they carry', () => {
   const r = rasterize(roadyLayers(), 3, -2);
   for (const tp of Traps.spawnSurface(r.grid, r.roadClass, CPE, CPE, 3, -2, TILE_EDGE_M, optsFor(r))) {

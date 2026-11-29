@@ -653,27 +653,11 @@ class SceneVenues {
   }
 
   buildingFlavorTitle(house, action) {
-    const castle = isCastle(house);
-    const isFort   = !!house && house.tier === 11;
-    const st = (!castle && !isFort && house) ? this.houseShopRole(house) : null;
-    if (action === 'forge')   return 'The blacksmith will forge:';
-    if (action === 'relic') {
-      if (castle) return "The castle's vault holds:";
-      if (isFort)   return 'The fort quartermaster offers a relic:';
-      if (st === 'wizard') return 'The wizard conjures a relic:';
-      return 'A villager offers a relic:';
-    }
-    // 'buy'
-    if (castle) return "From the castle's vault:";
-    if (isFort)   return 'The fort quartermaster offers:';
-    // Named for its line, so the words match the sign outside: "The potion
-    // shop has fresh stock:".
+    const st = house ? this.houseShopRole(house) : null;
+    if (action === 'relic') return 'A villager offers a relic:';
     if (st === 'shop') {
       return `The ${Shops.roleLabel('shop', this.shopLine(house).theme).toLowerCase()} has fresh stock:`;
     }
-    if (st === 'trader')     return 'The trader proposes a barter:';
-    if (st === 'blacksmith') return 'The blacksmith has on hand:';
-    if (st === 'wizard')     return 'The wizard conjures a relic:';
     return 'A villager offers:';
   }
   // ── HOME: sell from the stash ───────────────────────────────

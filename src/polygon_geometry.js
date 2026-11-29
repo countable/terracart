@@ -252,6 +252,46 @@
     return clipFootprint;
   }
 
+  // Parallel-edge inset/outset with a bounded miter. Positive distance insets
+  // a CCW ring; negative distance expands it. Invalid narrow wings return null.
+  function offsetRing(ring, distance, miterLimit = null) {
+    if (!distance) return ring.map(p => ({ ...p }));
+    const eps = 1e-6;
+    const intersects = (a, b, c, d) =>
+      cross(a, b, c) * cross(a, b, d) < -eps && cross(c, d, a) * cross(c, d, b) < -eps;
+    const result = [];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[(i + ring.length - 1) % ring.length], b = ring[i], c = ring[(i + 1) % ring.length];
+      const lx = b.x - a.x, ly = b.y - a.y, rx = c.x - b.x, ry = c.y - b.y;
+      const ll = Math.hypot(lx, ly), rl = Math.hypot(rx, ry);
+      if (ll < eps || rl < eps) return null;
+      const nx = -ly / ll - ry / rl, ny = lx / ll + rx / rl;
+      const dot = nx * (-ly / ll) + ny * (lx / ll);
+      if (Math.abs(dot) < 0.05) return null;
+      let dx = nx * distance / dot, dy = ny * distance / dot;
+      const length = Math.hypot(dx, dy);
+      if (miterLimit != null && length > Math.abs(distance) * miterLimit) {
+        const scale = Math.abs(distance) * miterLimit / length;
+        dx *= scale; dy *= scale;
+      } else if (length > Math.abs(distance) * 5) return null;
+      result.push({ x: b.x + dx, y: b.y + dy });
+    }
+    if (polyArea(result) <= eps) return null;
+    for (let i = 0; i < result.length; i++) for (let j = i + 2; j < result.length; j++) {
+      if (i === 0 && j === result.length - 1) continue;
+      if (intersects(result[i], result[(i + 1) % result.length], result[j], result[(j + 1) % result.length])) return null;
+    }
+    for (let i = 0; i < result.length; i++) {
+      const a = result[i], b = result[(i + 1) % result.length], oldA = ring[i], oldB = ring[(i + 1) % ring.length];
+      if ((b.x - a.x) * (oldB.x - oldA.x) + (b.y - a.y) * (oldB.y - oldA.y) <= eps) return null;
+      for (const t of [0, 0.25, 0.5, 0.75]) {
+        const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+        if (distance > 0 && !pointInPolygon(ring, p, eps)) return null;
+      }
+    }
+    return result;
+  }
+
   root.PolygonGeometry = { cross, polyArea, ensureCCW, pointInPolygon,
-    removeCollinear, triangulate, pointInRings, unionAreaInCell, intersectConvex, createFootprintClipper };
+    removeCollinear, triangulate, pointInRings, unionAreaInCell, intersectConvex, createFootprintClipper, offsetRing };
 })(globalThis);

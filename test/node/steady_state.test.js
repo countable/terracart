@@ -345,14 +345,13 @@ test('steady state: a player circle survives grid crossings without legacy mask 
     assert.eq(scene._lightPlayerCircle.revision, 1, 'screen-centred circle survives crossings');
     scene._boot_crossing = false;
     assert.falsy(paint(), 'no deferred cell-mask rebuild');
-    assert.eq(scene._boot_lightCachedCookies, 1, 'world cookie caching remains active');
   } finally {
     document.createElement = realCreate;
     Date.now = realNow;
   }
 });
 
-test('steady state: a player-only pulse reuses every world cookie', () => {
+test('steady state: a player-only pulse repaints only on light-clock steps', () => {
   const W = 352;
   const fk = fakeCanvasWorld();
   const realCreate = document.createElement, realNow = Date.now;
@@ -377,12 +376,10 @@ test('steady state: a player-only pulse reuses every world cookie', () => {
     return Lighting.draw(scene, scene.playerM.x, scene.playerM.y, 50);
   };
   try {
-    assert.truthy(paint(), 'first frame builds the steady world-cookie cache');
+    assert.truthy(paint(), 'first frame paints');
+    assert.falsy(paint(), 'same clock step reuses the still frame');
     t += Lighting.LIGHT_TICK_MS;
     assert.truthy(paint(), 'the player-attached torch pulse paints the next clock step');
-    assert.eq(scene._boot_lightCachedCookies, 1, 'the world cookie remains cached');
-    assert.eq(scene._boot_lightExcludedStamps, 1, 'only the player-attached cookie is stamped');
-    assert.eq(scene._boot_lightWorldStamps, 0, 'world-cookie stamps per player-only still paint are zero');
   } finally {
     document.createElement = realCreate;
     Date.now = realNow;

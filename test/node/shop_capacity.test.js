@@ -1,5 +1,5 @@
 (function () {
-  const methods = ['_presentThemedItem', '_buildThemedItemOffer', '_buildRelicOffer', '_spendMoney', '_gearUpgradeOk', '_shopBagSpaceReason', 'finalPrice', 'buildShopOffer', '_settleDeal'].map(name => {
+  const methods = ['_buildThemedItemOffer', '_buildRelicOffer', '_spendMoney', '_gearUpgradeOk', '_shopBagSpaceReason', 'finalPrice', 'buildShopOffer', '_settleDeal'].map(name => {
     const start = SCENE_SRC.indexOf('\n  ' + name + '(');
     return SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start) + 4);
   });
@@ -16,7 +16,7 @@
       _finishInventoryChange() {}, flashLoot() {}, flash() {},
       deals: 0,
     });
-    scene._presentThemedItem(0, 0, { id: 'seed-shop' }, () => scene.deals++, 'potato_seed');
+    scene.offer = scene._buildThemedItemOffer(0, 0, { id: 'seed-shop' }, () => scene.deals++, 'potato_seed');
     return scene;
   }
   test('book shop: saved shelf prices cannot bypass the climbing book price', () => {
@@ -68,7 +68,7 @@
   test('seed shop: equipping a larger bag permits the same pack', () => {
     const s = fixture(8);
     s.save.relics.bag = { tier: 1 };
-    s._presentThemedItem(0, 0, { id: 'seed-shop' }, () => s.deals++, 'potato_seed');
+    s.offer = s._buildThemedItemOffer(0, 0, { id: 'seed-shop' }, () => s.deals++, 'potato_seed');
     assert.falsy(s.offer.disabledReason);
     assert.eq(s.offer.onAccept(), true);
     assert.eq(Inventory.count(s.save, 'potato_seed'), 11);

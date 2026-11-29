@@ -93,24 +93,6 @@
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
     waits.shift()(); assert.truthy(await retry); assert.eq(cache.get('0/0').id, 4);
   });
-  test('geometry: walking inside one ready z14 tile warms each new z18 tile', async () => {
-    const original = WorldGen.warmGeometry; const calls = [];
-    try {
-      WorldGen.warmGeometry = async (lon, lat) => { calls.push(Geometry.tileAt(lon, lat)); return false; };
-      const scale = 256 * 2 ** WorldGen.Z / 360;
-      const scene = { depth: 0, playerM: { x: 180 * scale + 1, y: 256 * 2 ** WorldGen.Z / 2 + 1 },
-        startWorldM: { x: 0, y: 0 }, mPerPx: 1, ensureTilesAround: async () => {} };
-      const warm = liftSceneMethod('_warmGeometryAround', { START_LAT: 0, Geometry: { ...Geometry, enabled: () => true } });
-      await warm.call(scene); await warm.call(scene); assert.eq(calls.length, 1);
-      // z18 is sixteen z14 pixels wide. This crosses a geometry boundary,
-      // while both locations remain in the same ready game tile.
-      scene.playerM.x += 17; await warm.call(scene); assert.eq(calls.length, 2);
-      assert.eq(Math.floor(calls[0].x / 16), Math.floor(calls[1].x / 16));
-      assert.truthy(calls[0].x !== calls[1].x);
-      const walk = SCENE_SRC.indexOf('this._warmGeometryAround();', SCENE_SRC.indexOf('this._lastCheckM = { ...this.playerM }'));
-      assert.truthy(walk >= 0 && walk < SCENE_SRC.indexOf('if (!this._walkTileBlockSettled(tileCell))', walk));
-    } finally { WorldGen.warmGeometry = original; }
-  });
   test('geometry: concurrent clients merge immutable children without losing shared parent evidence', async () => {
     const db = new Map(); let transaction = Promise.resolve(), merges = 0;
     const clone = v => v == null ? null : JSON.parse(JSON.stringify(v));

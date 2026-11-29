@@ -4,8 +4,8 @@
 
 const assert = require('assert');
 const WebSocket = require('ws');
-const { createServer, cleanName, cleanLabel, cleanHit, cleanIds, cleanBattle, cleanBoss, cleanAggro, cleanGroups, cleanEnemyState, cleanState, cleanEnergy, cleanSmallInt,
-        INTEREST_PX, MAX_MSGS_PER_S, MAX_ENEMY_FRAMES_PER_S, MAX_IDS, MAX_GROUP_PARTY, MAX_FLAGS, MAX_VISION_CUT,
+const { createServer, cleanName, cleanLabel, cleanHit, cleanIds, cleanBattle, cleanBoss, cleanEnergy,
+        INTEREST_PX, MAX_MSGS_PER_S, MAX_ENEMY_FRAMES_PER_S, MAX_IDS,
         sendFrame, checkSlowConsumer, POSITION_BUFFER_BYTES, MAX_OUTBOUND_BYTES, SLOW_PING_LIMIT } = require('./index.js');
 
 const tests = [];
@@ -51,7 +51,7 @@ async function hello(url, name, extra = {}) {
 }
 
 // ── tests ──────────────────────────────────────────────────────────────────
-test('authored cave IDs survive hit, death and aggro validation unchanged', () => {
+test('authored cave IDs survive hit and death validation unchanged', () => {
   const ids = [
     'cave_area|grove|3850246176|3850655776|1|enemy|0',
     'cave_area|grove|3850246176|3850655776|1|enemy|-4,12',
@@ -60,7 +60,6 @@ test('authored cave IDs survive hit, death and aggro validation unchanged', () =
   ];
   for (const id of ids) {
     assert.strictEqual(cleanHit({ id, f: .25, left: .75, d: 1 }).eid, id);
-    assert.strictEqual(cleanAggro({ eid: id, pid: 1, d: 1 }).eid, id);
   }
   assert.deepStrictEqual(cleanIds({ ids, d: 1 }), { ids, d: 1 });
   for (const id of ['bad id', 'bad\nID', '<script>', 'x'.repeat(97)]) {
@@ -70,7 +69,7 @@ test('authored cave IDs survive hit, death and aggro validation unchanged', () =
 });
 
 test('cleanName strips control chars, collapses space, clamps length', () => {
-  assert.strictEqual(cleanName('  Ada  Lovelace  '), 'Ada Lovelace');
+  assert.strictEqual(cleanName('  Ada   Lovelace  '), 'Ada Lovelace');
   assert.strictEqual(cleanName('x'.repeat(40)).length, 16);
   assert.strictEqual(cleanName(''), '');
   assert.strictEqual(cleanName(42), '');
@@ -143,8 +142,8 @@ test('position updates relay to nearby peers only, never back to the sender', as
     await near.next();                    // join for Far
     a.send({ t: 'p', x: 1, y: 2, fx: 1, fy: 0, m: 1, d: 0 });
     const p = await near.next();
-    assert.deepStrictEqual(p, { t: 'p', id: a.welcome.id, x: 1, y: 2, fx: 1, fy: 0, m: 1, d: 0, e: 1, g: 0, v: 0 },
-      'an old client\'s frame carries full health and no flags');
+    assert.deepStrictEqual(p, { t: 'p', id: a.welcome.id, x: 1, y: 2, fx: 1, fy: 0, m: 1, d: 0, e: 1 },
+      'an old client\'s frame carries full health');
     await far.none();
     await a.none();
     a.ws.close(); near.ws.close(); far.ws.close();
@@ -260,133 +259,6 @@ test('cleanIds keeps a well-formed seen/dead list and drops malformed ones', () 
   ]) assert.strictEqual(cleanIds(bad), null, JSON.stringify(bad));
 });
 
-const enemyState = () => ({ q: 1, h: 0.75, x: 731104, y: 411906,
-  v: [['session_a', 0.25]], m: { _idleAngle: 1.2, _idleTurnT: 1200,
-    _startX: 731104, _startY: 411906, _movementDecisions: { idle: 2, 'bat-angle': 1 } }, pid: 1 });
-test('enemy snapshots validate complete bounded vectors and movement state', () => {
-  const s = enemyState();
-  assert.deepStrictEqual(cleanEnemyState(s), s);
-  const flight = { ...s, m: { _batFlight: { x: 100, y: 100, tx: 101, ty: 102, start: -200, duration: 1000 }, _batSwooping: true, _batLeg: 3 } };
-  assert.deepStrictEqual(cleanEnemyState(flight), flight);
-  const curved = { ...flight, m: { ...flight.m, _batFlight: { ...flight.m._batFlight, jx: 20, jy: -10 } } };
-  assert.deepStrictEqual(cleanEnemyState(curved), curved);
-  for (const bow of [{ jx: 1 }, { jx: 1, jy: Infinity }, { jx: 4194305, jy: 0 }]) {
-    assert.strictEqual(cleanEnemyState({ ...flight, m: { _batFlight: { ...flight.m._batFlight, ...bow } } }), null);
-  }
-  assert.deepStrictEqual(cleanEnemyState({ ...s, m: { _batFlight: null } }).m, { _batFlight: null });
-  assert.deepStrictEqual(cleanState({ id: 'enemy_sync', d: 2, gen: 0, s }), { eid: 'enemy_sync', d: 2, gen: 0, s });
-  assert.strictEqual(cleanState({ id: 'enemy_sync', d: 2, gen: -1, s }), null);
-  for (const over of [
-    { q: 0 }, { q: Number.MAX_SAFE_INTEGER + 1 }, { h: -0.1 }, { h: NaN }, { h: 1.01 },
-    { x: Infinity }, { y: '3' }, { pid: -1 }, { v: [['a', -1]] }, { v: [['a', 1e6 + 1]] },
-    { v: [['a', 1], ['a', 2]] }, { v: [['a', 1, 2]] }, { v: [['bad id', 1]] },
-    { v: Array.from({ length: 33 }, (_, n) => ['p' + n, 0]) }, { m: [] },
-    { m: { _startX: 1 } }, { m: { _idleTurnT: 300001 } },
-    { m: { _batFlight: { ...flight.m._batFlight, duration: 0 } } }, { m: { _batHit: 1 } },
-    { m: { _movementDecisions: { idle: -1 } } }, { m: { _movementDecisions: { '_bad': 1 } } },
-    { m: { _movementDecisions: Array(3).fill(1) } },
-  ]) assert.strictEqual(cleanEnemyState({ ...s, ...over }), null, JSON.stringify(over));
-  const cleaned = cleanEnemyState({ ...s, secret: 9, m: { ...s.m, _hp: 999, constructor: 1 } });
-  assert.strictEqual(cleaned.secret, undefined);
-  assert.strictEqual(cleaned.m._hp, undefined);
-  assert(!Object.hasOwn(cleaned.m, 'constructor'));
-});
-
-test('cumulative hits preserve synchronization fields and reject partial metadata', () => {
-  const msg = { id: 'enemy_sync', f: 0.25, left: 0.75, d: 0, gen: 0, o: 'session_a', u: 0.25, s: enemyState() };
-  assert.deepStrictEqual(cleanHit(msg), { eid: msg.id, f: msg.f, left: msg.left, d: msg.d, gen: msg.gen, o: msg.o, u: msg.u, s: msg.s });
-  for (const over of [{ o: undefined }, { o: 'bad id' }, { u: undefined }, { u: Infinity }, { gen: undefined }, { gen: -1 }, { s: {} }]) {
-    assert.strictEqual(cleanHit({ ...msg, ...over }), null);
-  }
-});
-
-test('state and cumulative retry frames relay with capability and authenticated sender', async () => {
-  const relay = await boot();
-  try {
-    const a = await hello(relay.url, 'Ada', { enemySync: 1 });
-    const b = await hello(relay.url, 'Bob', { enemySync: 1 });
-    assert.strictEqual(a.welcome.enemySync, 1);
-    assert.strictEqual(b.welcome.peers[0].enemySync, 1);
-    assert.strictEqual((await a.next()).enemySync, 1);
-    const state = { t: 'state', id: 'enemy_sync', d: 0, gen: 0, s: enemyState() };
-    a.send(state);
-    assert.deepStrictEqual(await b.next(), { ...state, id: a.welcome.id, eid: state.id });
-    const curved = { ...state, s: { ...state.s, q: 2, m: { _batFlight: { x: 100, y: 100, tx: 110, ty: 120, jx: 3, jy: -4, start: -20, duration: 1000 } } } };
-    a.send(curved);
-    const relayed = await b.next();
-    assert.deepStrictEqual(relayed, { ...curved, id: a.welcome.id, eid: state.id });
-    assert.deepStrictEqual(require('../src/enemy_protocol.js').cleanEnemyState(relayed.s, { rejectUnknown: true }), curved.s);
-    const damage = { t: 'damage', id: 'enemy_sync', f: 0.25, left: 0.75, d: 0, gen: 0, o: 'session_a', u: 0.25 };
-    a.send(damage);
-    assert.deepStrictEqual(await b.next(), { ...damage, id: a.welcome.id, eid: damage.id });
-    a.send({ ...state, s: { ...state.s, v: [['a', 1], ['a', 2]] } });
-    a.send({ ...damage, o: undefined });
-    await b.none(); await a.none();
-  } finally { await relay.close(); }
-});
-
-test('group batches validate every row, bounds and depth, and strip unsolicited fields', () => {
-  assert.deepStrictEqual(cleanGroups({ groups: [{ id: 'zone_1:2%3.-4', p: 2, owner: 7 }], d: 3, id: 99 }),
-    { groups: [{ id: 'zone_1:2%3.-4', p: 2 }], d: 3 });
-  const good = { id: 'encounter', p: MAX_GROUP_PARTY };
-  for (const groups of [undefined, null, {}, [], [null], [7], ['id'], [[]],
-    Array(MAX_IDS + 1).fill(good),
-    ...['', 'bad id', 'x'.repeat(97), 5, undefined].map(id => [good, { id, p: 2 }]),
-    ...[undefined, 1, 33, 2.5, '2', NaN, Infinity, -Infinity].map(p => [good, { id: 'other', p }])]) {
-    assert.strictEqual(cleanGroups({ groups, d: 0 }), null, JSON.stringify(groups));
-  }
-  for (const d of [undefined, null, -1, 0.5, '0', NaN, Infinity]) {
-    assert.strictEqual(cleanGroups({ groups: [good], d }), null, String(d));
-  }
-});
-
-test('group relay pins sender, respects interest boundary and forwards depth for client filtering', async () => {
-  const s = await boot();
-  try {
-    const a = await hello(s.url, 'Ada');
-    const edge = await hello(s.url, 'Edge', { x: INTEREST_PX, y: 0, d: 1 });
-    const far = await hello(s.url, 'Far', { x: INTEREST_PX + 1, y: 0 });
-    await a.next(); await a.next(); await edge.next();
-    a.send({ t: 'group', id: far.welcome.id, groups: [{ id: 'encounter', p: 3, extra: 1 }], d: 0 });
-    assert.deepStrictEqual(await edge.next(), { t: 'group', id: a.welcome.id, groups: [{ id: 'encounter', p: 3 }], d: 0 });
-    await far.none(); await a.none();
-    // A malformed second row must not let the valid first row escape.
-    a.send({ t: 'group', groups: [{ id: 'encounter', p: 32 }, { id: 'bad id', p: 2 }], d: 0 });
-    a.send({ t: 'group', groups: Array(MAX_IDS + 1).fill({ id: 'e', p: 2 }), d: 0 });
-    await edge.none();
-    a.send({ t: 'group', groups: [{ id: 'encounter', p: 2 }], d: 2 });
-    assert.deepStrictEqual(await edge.next(), { t: 'group', id: a.welcome.id, groups: [{ id: 'encounter', p: 2 }], d: 2 });
-    assert.strictEqual(a.ws.readyState, WebSocket.OPEN, 'bad batches do not close the sender');
-    a.ws.close(); edge.ws.close(); far.ws.close();
-  } finally { await s.close(); }
-});
-
-test('maximum group batch fits the transport and excess group frames share the enemy budget', async () => {
-  const s = await boot();
-  try {
-    const a = await hello(s.url, 'Ada');
-    const b = await hello(s.url, 'Bob');
-    await a.next();
-    const groups = Array.from({ length: MAX_IDS }, (_, i) => ({ id: `encounter_${i}_`.padEnd(96, 'x'), p: MAX_GROUP_PARTY }));
-    const d = Number.MAX_SAFE_INTEGER;
-    a.send({ t: 'group', groups, d });
-    assert.deepStrictEqual(await b.next(), { t: 'group', id: a.welcome.id, groups, d });
-    // The just-opened server has a fresh one-second window. Mixed frames
-    // exhaust one shared allowance; a position acts as the receive barrier.
-    for (let i = 1; i < MAX_ENEMY_FRAMES_PER_S + 4; i++) {
-      a.send(i % 2 ? { t: 'seen', ids: ['e'], d: 0 }
-        : { t: 'group', groups: [{ id: 'encounter', p: 2 }], d: 0 });
-    }
-    a.send({ t: 'p', x: 1, y: 0 });
-    const got = [];
-    for (;;) { const m = await b.next(); if (m.t === 'p') break; got.push(m); }
-    assert.strictEqual(got.length, MAX_ENEMY_FRAMES_PER_S - 1, 'group and seen use the same budget');
-    assert.ok(got.some(m => m.t === 'group') && got.some(m => m.t === 'seen'));
-    assert.strictEqual(a.ws.readyState, WebSocket.OPEN);
-    a.ws.close(); b.ws.close();
-  } finally { await s.close(); }
-});
-
 test('seen and dead relay to nearby peers with the sender id, never echoed; malformed ones are dropped, not fatal', async () => {
   const s = await boot();
   try {
@@ -488,34 +360,26 @@ test('enemy frames past MAX_ENEMY_FRAMES_PER_S in a second are dropped without c
   } finally { await s.close(); }
 });
 
-test('presence carries health, targeting flags and vision cut, clamped', async () => {
+test('presence carries clamped player health', async () => {
   assert.strictEqual(cleanEnergy(0.456), 0.46);
   assert.strictEqual(cleanEnergy(-3), 0);
   assert.strictEqual(cleanEnergy(7), 1);
   assert.strictEqual(cleanEnergy('0.5'), 1, 'not a number: full');
-  assert.strictEqual(cleanSmallInt(5, MAX_FLAGS), 5);
-  assert.strictEqual(cleanSmallInt(999, MAX_FLAGS), MAX_FLAGS);
-  assert.strictEqual(cleanSmallInt(-1, MAX_FLAGS), 0);
-  assert.strictEqual(cleanSmallInt(1.5, MAX_FLAGS), 0);
-  assert.strictEqual(cleanSmallInt(40, MAX_VISION_CUT), MAX_VISION_CUT);
   const s = await boot();
   try {
-    const a = await hello(s.url, 'Ada', { e: 0.25, g: 3, v: 2 });
+    const a = await hello(s.url, 'Ada', { e: 0.25 });
     const b = await hello(s.url, 'Bob', { x: 10, y: 10 });
-    const peer = b.welcome.peers[0];
-    assert.deepStrictEqual([peer.e, peer.g, peer.v], [0.25, 3, 2], 'the roster carries them');
+    assert.strictEqual(b.welcome.peers[0].e, 0.25, 'the roster carries health');
     await a.next();
-    a.send({ t: 'p', x: 1, y: 1, fx: 0, fy: 1, m: 0, d: 0, e: 1.7, g: 1e6, v: -4 });
-    const p = await b.next();
-    assert.deepStrictEqual([p.e, p.g, p.v], [1, MAX_FLAGS, 0], 'clamped');
-    a.send({ t: 'p', x: 1, y: 1, fx: 0, fy: 1, m: 0, d: 0, e: 0.5, g: 'x', v: 3 });
-    const q = await b.next();
-    assert.deepStrictEqual([q.e, q.g, q.v], [0.5, 0, 3]);
+    a.send({ t: 'p', x: 1, y: 1, fx: 0, fy: 1, m: 0, d: 0, e: 1.7 });
+    assert.strictEqual((await b.next()).e, 1, 'clamped');
+    a.send({ t: 'p', x: 1, y: 1, fx: 0, fy: 1, m: 0, d: 0, e: 0.5 });
+    assert.strictEqual((await b.next()).e, 0.5);
     a.ws.close(); b.ws.close();
   } finally { await s.close(); }
 });
 
-test('cleanBattle / cleanAggro keep well-formed frames and drop malformed ones', () => {
+test('cleanBattle keeps well-formed frames and drops malformed ones', () => {
   assert.deepStrictEqual(cleanBattle({ key: 'b_120_-45', startedAt: 1700000000000, d: 0, x: 1 }),
     { key: 'b_120_-45', startedAt: 1700000000000, d: 0 });
   for (const bad of [
@@ -523,11 +387,6 @@ test('cleanBattle / cleanAggro keep well-formed frames and drop malformed ones',
     { key: 'b_1_2', startedAt: 0, d: 0 }, { key: 'b_1_2', startedAt: 1.5, d: 0 }, { key: 'b_1_2', startedAt: 2 ** 60, d: 0 },
     { key: 'b_1_2', startedAt: '1', d: 0 }, { key: 'b_1_2', startedAt: 1, d: -1 },
   ]) assert.strictEqual(cleanBattle(bad), null, JSON.stringify(bad));
-  assert.deepStrictEqual(cleanAggro({ eid: 'enemy_1_2_3_4', pid: 7, d: 2, junk: 1 }), { eid: 'enemy_1_2_3_4', pid: 7, d: 2 });
-  for (const bad of [
-    { eid: 'bad id', pid: 1, d: 0 }, { eid: 'e', pid: 0, d: 0 }, { eid: 'e', pid: -2, d: 0 }, { eid: 'e', pid: 1.5, d: 0 },
-    { eid: 'e', pid: '1', d: 0 }, { eid: 'e', pid: 1, d: 0.5 }, { pid: 1, d: 0 },
-  ]) assert.strictEqual(cleanAggro(bad), null, JSON.stringify(bad));
 });
 
 test('cleanBoss keeps a well-formed serpent feed and drops malformed ones', () => {
@@ -557,7 +416,7 @@ test('a boss feed relays to nearby peers with the sender id', async () => {
   } finally { await s.close(); }
 });
 
-test('battle and aggro relay to nearby peers with the sender id, never echoed; malformed ones are dropped, not fatal', async () => {
+test('battle frames relay to nearby peers with the sender id, never echoed; malformed or retired frames are dropped, not fatal', async () => {
   const s = await boot();
   try {
     const a = await hello(s.url, 'Ada');
@@ -566,22 +425,22 @@ test('battle and aggro relay to nearby peers with the sender id, never echoed; m
     await a.next(); await a.next(); await b.next();
     a.send({ t: 'battle', key: 'b_10_20', startedAt: 1700000000000, d: 0 });
     assert.deepStrictEqual(await b.next(), { t: 'battle', id: a.welcome.id, key: 'b_10_20', startedAt: 1700000000000, d: 0 });
-    b.send({ t: 'aggro', eid: 'lair_1_2_3_4_0', pid: a.welcome.id, d: 0 });
-    assert.deepStrictEqual(await a.next(), { t: 'aggro', id: b.welcome.id, eid: 'lair_1_2_3_4_0', pid: a.welcome.id, d: 0 });
     await far.none();
     a.send({ t: 'battle', key: 'nope', startedAt: 1, d: 0 });
-    a.send({ t: 'aggro', eid: 'e', pid: 0, d: 0 });
+    a.send({ t: 'aggro', eid: 'e', pid: 1, d: 0 });
+    a.send({ t: 'group', groups: [{ id: 'e', p: 2 }], d: 0 });
+    a.send({ t: 'state', id: 'e', d: 0, gen: 0, s: {} });
     a.send({ t: 'constructor', key: 'b_1_2' });
     a.send({ t: '__proto__', eid: 'e' });
     await b.none();
     await a.none();
-    a.send({ t: 'aggro', eid: 'e', pid: 3, d: 1 });
-    assert.deepStrictEqual(await b.next(), { t: 'aggro', id: a.welcome.id, eid: 'e', pid: 3, d: 1 }, 'still connected');
+    a.send({ t: 'battle', key: 'b_10_21', startedAt: 1700000000001, d: 0 });
+    assert.deepStrictEqual(await b.next(), { t: 'battle', id: a.welcome.id, key: 'b_10_21', startedAt: 1700000000001, d: 0 }, 'still connected');
     a.ws.close(); b.ws.close(); far.ws.close();
   } finally { await s.close(); }
 });
 
-test('battle and aggro frames share the enemy-frame cap', async () => {
+test('battle frames share the enemy-frame cap', async () => {
   const s = await boot();
   try {
     const a = await hello(s.url, 'Ada');
@@ -590,14 +449,14 @@ test('battle and aggro frames share the enemy-frame cap', async () => {
     const burst = MAX_ENEMY_FRAMES_PER_S + 5;
     for (let i = 0; i < burst; i++) {
       a.send(i % 2 ? { t: 'battle', key: `b_${i}_0`, startedAt: 1000 + i, d: 0 }
-        : { t: 'aggro', eid: `e${i}`, pid: 1, d: 0 });
+        : { t: 'seen', ids: [`e${i}`], d: 0 });
     }
     a.send({ t: 'p', x: 1, y: 1 });
     const got = [];
     for (;;) { const m = await b.next(); if (m.t === 'p') break; got.push(m); }
     assert.ok(got.length >= 1 && got.length <= 2 * MAX_ENEMY_FRAMES_PER_S, `relayed ${got.length}`);
     assert.ok(got.length < burst || burst > 2 * MAX_ENEMY_FRAMES_PER_S, 'some were dropped');
-    assert.ok(got.every(m => ['battle', 'aggro'].includes(m.t)));
+    assert.ok(got.every(m => ['battle', 'seen'].includes(m.t)));
     a.ws.close(); b.ws.close();
   } finally { await s.close(); }
 });

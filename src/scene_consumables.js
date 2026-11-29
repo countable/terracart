@@ -109,6 +109,29 @@ const CAST_ROWS = {
 // the core a wand casts, the scroll's wrapper adding only the spend.
 const WAND_CASTS = { fireball_scroll: '_castFireball', moonbeam_scroll: '_castMoonbeam' };
 
+// Shared per-frame aura helpers: capped perf-clock step, radial creature scan
+// (takes `world` so lifted tests injecting a mock WorldGen work), and mitigated DPS.
+function stepPerfClock(scene, field) {
+  const nowT = performance.now(), lastT = scene[field];
+  scene[field] = nowT;
+  return lastT == null ? 0 : Math.min(0.25, (nowT - lastT) / 1000);
+}
+function creaturesInRadius(scene, px, py, rM, accept, world = WorldGen) {
+  const out = [], r2 = rM * rM, pc = scene.playerToWorldCell();
+  world.forEachItemNear('creatures', pc.tx, pc.ty, (c) => {
+    if (r2 < Infinity) {
+      const dx = c.x - px, dy = c.y - py;
+      if (dx * dx + dy * dy > r2) return;
+    }
+    if (accept(c)) out.push(c);
+  });
+  return out;
+}
+function applyAuraDps(scene, c, dps, dt) {
+  const rate = Combat.mitigate(dps, Combat.monster(c.kind)?.armor || 0);
+  scene._damageEnemy(c, rate * dt, 'player', { bypassArmor: true });
+}
+
 class SceneConsumables {
   // Eat one of the selected food stack (consumes 1, restores FOOD_ENERGY[id]).
   // Returns true if eaten, false if not edible / nothing selected.
@@ -520,27 +543,11 @@ class SceneConsumables {
   // than BLIGHT_DPS. Capped per step so a stalled tab can't land seconds of
   // bite at once.
   _tickBlightAura() {
-    const nowT = performance.now();
-    const lastT = this._blightLastT;
-    this._blightLastT = nowT;
-    if (!this.isBlightActive() || lastT == null) return;
-    const dt = Math.min(0.25, (nowT - lastT) / 1000);
-    if (!(dt > 0)) return;
-    const { x: px, y: py } = playerWorldM(this);
-    const rM = BLIGHT_R_CELLS * this.cellM;
-    const caughtSet = setOf(this.save.caught);
-    const pc = this.playerToWorldCell();
-    const inside = [];
-    WorldGen.forEachItemNear('creatures', pc.tx, pc.ty, (c) => {
-      const dx = c.x - px, dy = c.y - py;
-      if (dx * dx + dy * dy > rM * rM) return;
-      if (!Combat.isEnemy(c)) return;
-      if (caughtSet.has(c.id)) return;
-      inside.push(c);
-    });
-    // Mitigate one logical second, then integrate the rate. Applying a
-    // minimum-one hit every frame would turn an aura into hundreds of DPS.
-    for (const c of inside) {
+    const dt = stepPerfClock(this, '_blightLastT');
+    if (!(dt > 0) || !this.isBlightActive()) return;
+    const { x: px, y: py } = playerWorldM(this), caughtSet = setOf(this.save.caught);
+    for (const c of creaturesInRadius(this, px, py, BLIGHT_R_CELLS * this.cellM,
+        c => Combat.isEnemy(c) && !caughtSet.has(c.id), WorldGen)) {
       const rate = Combat.mitigate(BLIGHT_DPS, Combat.monster(c.kind)?.armor || 0);
       this._damageEnemy(c, rate * dt, 'player', { bypassArmor: true });
     }
@@ -572,15 +579,10 @@ class SceneConsumables {
   // per step, like the blight. Held while the arm is (paralysis, the
   // shadow's truce) or the player is down; the timer runs on regardless.
   _tickMoonbeam() {
-    const nowT = performance.now(), lastT = this._moonbeamLastT;
-    this._moonbeamLastT = nowT;
-    const seg = this._moonbeamSegment();
-    if (!seg || lastT == null) return;
-    if (Combat.playerDowned(this.save.energy) || Conditions.attacksBlocked(this.save) || this.isShadowActive()) return;
-    const dt = Math.min(0.25, (nowT - lastT) / 1000);
-    if (!(dt > 0)) return;
-    const spec = CONSUMABLE_SPEC.moonbeam_scroll;
-    const reachM = (spec.rangeCells + 1) * this.cellM;
+    const dt = stepPerfClock(this, '_moonbeamLastT'), seg = this._moonbeamSegment();
+    if (!seg || !(dt > 0) || Combat.playerDowned(this.save.energy)
+        || Conditions.attacksBlocked(this.save) || this.isShadowActive()) return;
+    const spec = CONSUMABLE_SPEC.moonbeam_scroll, reachM = (spec.rangeCells + 1) * this.cellM;
     const near = this._enemiesWhere(c => Math.hypot(c.x - seg.x0, c.y - seg.y0) <= reachM);
     for (const c of Combat.beamHits(seg.x0, seg.y0, seg.x1, seg.y1, spec.widthCells / 2 * this.cellM, near)) {
       this._damageEnemy(c, spec.dps * dt, 'player', { bypassArmor: true });
@@ -623,71 +625,32 @@ class SceneConsumables {
   _tickFrostAura() {
     const now = Date.now();
     if (Buffs.until('frostAura', this.save, this) <= now) return;
-    const pc = this.playerToWorldCell(), creatures = [], caught = setOf(this.save.caught);
-    WorldGen.forEachItemNear('creatures', pc.tx, pc.ty, c => {
-      if (!caught.has(c.id) && !c._surfaceInactive) creatures.push(c);
-    });
-    Combat.applyFrostAura(playerWorldM(this), creatures, this.cellM,
-      CONSUMABLE_SPEC.tome_frost_aura.aura, now);
+    const caught = setOf(this.save.caught);
+    Combat.applyFrostAura(playerWorldM(this),
+      creaturesInRadius(this, 0, 0, Infinity, c => !caught.has(c.id) && !c._surfaceInactive, WorldGen),
+      this.cellM, CONSUMABLE_SPEC.tome_frost_aura.aura, now);
   }
 
-  // THE COMET RING (UNIQUE_JEWELRY.comet_ring — comet_ring.js CometRing):
-  // while it is worn, a ring of fire round the FEET (playerWorldM) sized
-  // and stoked by the player's REAL pace — the GPS speed lane the passenger
-  // gate steps per fix (CometRing.gpsPace off this._speedGate), never the
-  // body's own motion: a stick walk off the fix, the walk home or a
-  // catch-up chase light nothing. CometRing.step runs off this tick's own
-  // perf clock (like the blight's — Phaser's smoothed dt would under-read a
-  // slow device) and keeps the state on the scene (_cometAura: the render's
-  // disc and the lightmap's warmth read it). Every ENEMY
-  // inside (Combat.isEnemy — never a crow, a deer, a pet or a caught one;
-  // never one fire cannot touch, Combat.canBurn) is set alight as the
-  // player's own kill — Combat.ignite, the lit torch's call, once per burn
-  // interval while it stays inside (c._cometLitT), each dose the ring's
-  // burnDurationMul of the burning row (the Meteor's third) BANKED on the
-  // burn it already carries, as every hit of fire is — and takes the
-  // aura's dps × dt through _damageEnemy, armour mitigated once per logical
-  // second as the blight does. The wearer is never a target: the ring is
-  // their own fire, and it touches no ally either. Faster than the spec's
-  // maxMps for overspeedMs and the wind snuffs it: the one writer
-  // of the `cometSnuffed` Buffs row (Buffs.extend); it relights when that ends.
+  // THE METEOR & COMET RINGS (UNIQUE_JEWELRY `cometAura`): a steady fixed-radius
+  // ring of fire around the feet. Every burnable enemy inside catches fire once
+  // per burn interval (for the worn ring's burnDurationMul share) and takes
+  // mitigated DPS through _damageEnemy.
   _tickCometAura() {
-    const nowT = performance.now(), lastT = this._cometLastT;
-    this._cometLastT = nowT;
+    const dt = stepPerfClock(this, '_cometLastT'), nowT = this._cometLastT;
     const spec = jewelryCometAura(this.save);
     if (!spec || !this.startWorldM || !this.playerM) { this._cometAura = null; return; }
-    if (lastT == null) return;
-    const dt = Math.min(0.25, (nowT - lastT) / 1000);
-    if (!(dt > 0)) return;
-    const now = Date.now();
-    const snuffed = Buffs.until('cometSnuffed', this.save, this) > now;
-    const next = CometRing.step(this._cometAura, { mps: CometRing.gpsPace(this._speedGate, now), dt, snuffed }, spec);
-    const here = playerWorldM(this);
-    this._cometAura = next;
-    if (next.snuff) {
-      Buffs.extend(this.save, this, 'cometSnuffed', spec.snuffedMs);
-      this.flashAtPlayer('💨 The comet gutters out', Buffs.KINDS.cometSnuffed.color);
-      this._syncStatusRow();
-      return;
-    }
-    if (!next.lit || !(next.dps > 0)) return;
-    const rM = next.radiusCells * this.cellM;
-    const caughtSet = setOf(this.save.caught);
-    const pc = this.playerToWorldCell();
-    const inside = [];
-    WorldGen.forEachItemNear('creatures', pc.tx, pc.ty, (c) => {
-      const dx = c.x - here.x, dy = c.y - here.y;
-      if (dx * dx + dy * dy > rM * rM) return;
-      if (!Combat.isEnemy(c) || caughtSet.has(c.id) || !Combat.canBurn(c)) return;
-      inside.push(c);
-    });
-    for (const c of inside) {
+    const radiusCells = spec.radiusCells ?? spec.maxRadiusCells;
+    const dps = spec.dps ?? spec.maxDps;
+    this._cometAura = { lit: true, radiusCells, intensity: spec.intensity ?? 1, dps };
+    if (!(dt > 0) || !(dps > 0)) return;
+    const here = playerWorldM(this), caughtSet = setOf(this.save.caught);
+    for (const c of creaturesInRadius(this, here.x, here.y, radiusCells * this.cellM,
+        c => Combat.isEnemy(c) && !caughtSet.has(c.id) && Combat.canBurn(c), WorldGen)) {
       if (!((c._cometLitT || 0) > nowT - Conditions.DEFINITIONS.burning.intervalMs)) {
         c._cometLitT = nowT;
         Combat.ignite(c, nowT, 'player', { durationMul: spec.burnDurationMul });
       }
-      const rate = Combat.mitigate(next.dps, Combat.monster(c.kind)?.armor || 0);
-      this._damageEnemy(c, rate * dt, 'player', { bypassArmor: true });
+      applyAuraDps(this, c, dps, dt);
     }
   }
 
@@ -1218,9 +1181,10 @@ class SceneConsumables {
     // Every timed effect a food lends EXTENDS (Buffs.extend / laterOf — the
     // one rule): a second coffee inside the first banks its three minutes.
     const foodSpec = CONSUMABLE_SPEC[id];
-    for (const buff of foodSpec?.foodBuffs || []) {
-      Buffs.extend(this.save, this, buff, foodSpec.durationMs, now);
-      extra += `\n${Buffs.KINDS[buff].name}: ${shortDuration(Buffs.until(buff, this.save, this) - now)}`;
+    for (const buff of foodSpec?.foodBuffs || (foodSpec?.buff ? [foodSpec.buff] : [])) {
+      if (Buffs.extend(this.save, this, buff, foodSpec.durationMs, now)) {
+        extra += `\n${Buffs.KINDS[buff].name}: ${shortDuration(Buffs.until(buff, this.save, this) - now)}`;
+      }
     }
     if (CONSUMABLE_SPEC[id]?.condition) {
       const spec = CONSUMABLE_SPEC[id];
@@ -1240,16 +1204,6 @@ class SceneConsumables {
       this._rainOver(spec.radiusM);
       extra = watered > 0 ? `\n💧 watered ${watered} crop${watered === 1 ? '' : 's'}` : '\n💧 no crops nearby';
       if (jumped > 0) extra += `\n🌱 ${jumped} sprang ahead a stage`;
-    } else if (id === 'coffee') {
-      Buffs.extend(this.save, this, 'coffee', CONSUMABLE_SPEC.coffee.durationMs, now);
-      extra = `\n☕ faster stick walking, ${shortDuration(Buffs.until('coffee', this.save, this) - now)}`;
-    } else if (id === 'dawnfruit') {
-      Buffs.extend(this.save, this, 'dawnfruit', CONSUMABLE_SPEC.dawnfruit.durationMs, now);
-      extra = `\nFull light and vision: ${shortDuration(Buffs.until('dawnfruit', this.save, this) - now)}`;
-    } else if (id === 'miracle_lettuce') {
-      const spec = CONSUMABLE_SPEC.miracle_lettuce;
-      Buffs.extend(this.save, this, 'lettuce', spec.durationMs, now);
-      extra = `\n+${spec.luckBonus} Luck: ${shortDuration(Buffs.until('lettuce', this.save, this) - now)}`;
     } else if (id === 'worldpeach' && Conditions.clearDebuffs(this.save)) {
       extra = '\nDebuffs cleared';
     }

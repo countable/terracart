@@ -93,11 +93,11 @@
     try {
       globalThis.pickReward = () => { rolls++; return {kind: 'cash', amount: 1}; };
       open('surface', 0); open('deeper', 2); open('barrel', 1, {barrel: true});
-      assert.falsy(save.elevators.level1Chests);
+      assert.falsy(save.elevators.chests?.[1]);
       for (let n = 0; n < 9; n++) open('lift_' + n);
-      assert.eq(save.elevators.level1Chests, 9);
+      assert.eq(save.elevators.chests[1], 9);
       open('lift_0');
-      assert.eq(save.elevators.level1Chests, 9, 'reopening never counts');
+      assert.eq(save.elevators.chests[1], 9, 'reopening never counts');
       assert.eq(Elevators.unlockedFloors(save).join(','), '1');
       const before = rolls;
       open('lift_parts');
@@ -106,7 +106,7 @@
       assert.eq(Elevators.unlockedFloors(save).join(','), '1,2,3');
       assert.eq(Elevators.unlockedFloors(JSON.parse(JSON.stringify(save))).join(','), '1,2,3');
       open('lift_parts');
-      assert.eq(save.elevators.level1Chests, 10);
+      assert.eq(save.elevators.chests[1], 10);
       open('lift_next');
       assert.eq(rolls, before + 1, 'ordinary rewards resume');
     } finally { globalThis.pickReward = original; }

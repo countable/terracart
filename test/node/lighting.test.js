@@ -287,93 +287,16 @@ test('lighting: low energy tints the bubble red, progressively, nothing else doe
     0xffffff, 'a Potion of Reach pins the view lit');
 });
 
-test('lighting: critically low, every light turns red and stutters on the heartbeat', () => {
-  const low = scene({ save: { energy: 20, maxEnergy: 100 } });
-  const ok = scene({ save: { energy: 25, maxEnergy: 100 } });
-  assert.eq(Lighting.criticalLights(ok, 0), null, 'above 20% the lights are untouched');
-  const still = Lighting.criticalLights(low, null);
-  assert.eq(still.mix, Lighting.CRITICAL_LIGHT_MIX, 'at 20% every light is pulled toward the red');
-  assert.eq(still.a, Lighting.CRITICAL_LIGHT_DIM, 'no clock, no stutter — just the steady dim');
-  assert.truthy(Lighting.CRITICAL_LIGHT_DIM < 1 && Lighting.CRITICAL_LIGHT_MIX >= 0.9,
-    'the lights burn lower and near-fully red');
-  // The stutter is the SAME heartbeat the plateau throbs on: strongest dip on
-  // the lub, back to full between beats, periodic.
-  const D = Lighting.CRITICAL_LIGHT_DIM;
-  let minA = 1, maxA = 0;
-  for (let t = 0; t < Lighting.HEARTBEAT_PERIOD_MS; t += 5) {
-    const a = Lighting.criticalLights(low, t).a;
-    assert.inRange(a, D * (1 - Lighting.CRITICAL_LIGHT_DIP) - 1e-9, D + 1e-9, 'dips from the dim, never brightens');
-    minA = Math.min(minA, a); maxA = Math.max(maxA, a);
-  }
-  assert.lt(minA, D * (1 - Lighting.CRITICAL_LIGHT_DIP * 0.9), 'the beat dips the lights hard');
-  assert.gt(maxA, D * 0.97, 'and lets them back up to the dim between beats');
-  // The player's own light — most of a cave — goes clearly red at 20%, not
-  // the tenth of a tint lowEnergyFrac's ramp alone gives it there.
-  const plain = Lighting.profile(low);
-  const painted = Lighting.critPaintProfile(low, plain, still, null);
-  assert.eq(painted.litColour, Lighting.mixToWhite(Lighting.LOW_ENERGY_TINT, Lighting.CRITICAL_PLAYER_TINT_A),
-    'the plateau is at least CRITICAL_PLAYER_TINT_A red');
-  assert.eq(Lighting.critPaintProfile(ok, Lighting.profile(ok), null, null).litColour,
-    Lighting.profile(ok).litColour, 'above 20% the paint is the plain profile');
-  assert.truthy(/const prof = weatherPaintProfile\(scene,\s*critPaintProfile\(scene, profile\(scene, daylight\(scene, now\), now\), crit, now\)\);/.test(LIGHTING_SRC),
-    'draw() paints with it, weather tint layered outside the critical profile');
-  assert.falsy(/critPaintProfile/.test(LIGHTING_SRC.slice(LIGHTING_SRC.indexOf('function brightnessAt'),
-    LIGHTING_SRC.indexOf('function brightnessAt') + 3000)), 'brightnessAt does not — a ghost sees the plain light');
-  assert.eq(Lighting.criticalLights(low, 0).a,
-    Lighting.criticalLights(low, Lighting.HEARTBEAT_PERIOD_MS).a, 'periodic');
-  // A Potion of Reach silences it with the rest of the cue.
-  const potion = scene({ save: { energy: 10, maxEnergy: 100, reachPotionUntil: Date.now() + 60000 } });
-  assert.eq(Lighting.criticalLights(potion, 0), null, 'the potion pins the view lit');
-  // The tint is a colour mix toward the warning red; the paint reads it, and
-  // the frame key names it (a light that stutters must repaint).
-  assert.eq(Lighting.mixColour(0xffffff, Lighting.LOW_ENERGY_TINT, 1), Lighting.LOW_ENERGY_TINT);
-  assert.eq(Lighting.mixColour(0x123456, Lighting.LOW_ENERGY_TINT, 0), 0x123456);
-  assert.truthy(/const crit = criticalLights\(scene, now\);[\s\S]*?\* \(crit \? crit\.a : 1\)/.test(LIGHTING_SRC),
-    'draw() dims every stamped light by the stutter');
-  assert.truthy(/if \(crit\) k \+= `\|crit/.test(LIGHTING_SRC), 'and frameKey names it');
-});
-
-test('lighting: at 20% energy and below the tint throbs like a heartbeat, not a flat wash', () => {
-  // A clock-free profile() call — every assertion above uses one — gets the
-  // flat ceiling alone, whatever the energy: the pulse must never disturb a
-  // derivation test that never mentions time.
-  const critical = scene({ save: { energy: 10, maxEnergy: 100 } }); // 10% < 20%
+test('lighting: low energy stays a clean steady red tint on the player plateau (no heartbeat stutter)', () => {
+  const critical = scene({ save: { energy: 10, maxEnergy: 100 } });
   const w = Lighting.lowEnergyFrac(critical);
-  assert.eq(Lighting.profile(critical).litColour,
-    Lighting.mixToWhite(Lighting.LOW_ENERGY_TINT, Lighting.LOW_ENERGY_A * w),
-    'no `now` argument means no animation — the ceiling alone, as before');
-
-  // Above the critical threshold the multiplier is pinned at 1 regardless of
-  // the clock — 25% energy never throbs, however `now` reads.
-  const mild = Lighting.lowEnergyFrac(scene({ save: { energy: 25, maxEnergy: 100 } }));
-  assert.lt(mild, Lighting.CRITICAL_W, '25% energy is above the critical band');
-  assert.gte(Lighting.lowEnergyFrac(scene({ save: { energy: 20, maxEnergy: 100 } })), Lighting.CRITICAL_W,
-    'and 20% is inside it — the line is drawn AT 20%');
-  for (const t of [0, 137, 424, 849]) {
-    assert.eq(Lighting.heartbeatMul(mild, t), 1, 'never engages above CRITICAL_W');
-  }
-
-  // Below it, the multiplier is a periodic pulse: it spikes above 1 and
-  // settles back close to it within one period, never exceeding its own
-  // amplitude, and repeats exactly every HEARTBEAT_PERIOD_MS.
-  assert.gt(w, Lighting.CRITICAL_W, '10% energy is past the critical band');
-  let sawBeat = false, sawRest = false;
-  for (let t = 0; t < Lighting.HEARTBEAT_PERIOD_MS; t += 5) {
-    const m = Lighting.heartbeatMul(w, t);
-    assert.gte(m, 1, 'never dips below the resting ceiling');
-    assert.lte(m, 1 + Lighting.HEARTBEAT_AMPLITUDE + 1e-9, 'never overshoots its own amplitude');
-    if (m > 1 + Lighting.HEARTBEAT_AMPLITUDE * 0.9) sawBeat = true;
-    if (m < 1.05) sawRest = true;
-  }
-  assert.truthy(sawBeat, 'the beat actually spikes near its peak within one period');
-  assert.truthy(sawRest, 'and settles back down between beats — a pulse, not a plateau');
-  assert.eq(Lighting.heartbeatMul(w, 0), Lighting.heartbeatMul(w, Lighting.HEARTBEAT_PERIOD_MS), 'periodic');
-
-  // profile() itself throbs when handed a real clock reading: at the beat's
-  // peak the tint is deeper than the flat ceiling it would otherwise be.
-  const atRest = Lighting.mixToWhite(Lighting.LOW_ENERGY_TINT, Lighting.LOW_ENERGY_A * w);
-  const atBeat = Lighting.profile(critical, undefined, 0).litColour; // phase 0 = the lub's peak
-  assert.lt(ch(atBeat, 8), ch(atRest, 8), 'the beat reddens deeper than the flat ceiling');
+  const expected = Lighting.mixToWhite(Lighting.LOW_ENERGY_TINT, Lighting.LOW_ENERGY_A * w);
+  assert.eq(Lighting.profile(critical).litColour, expected, 'steady progressive red tint at low energy');
+  assert.eq(Lighting.profile(critical, 1).litColour, expected, 'no clock-driven heartbeat modulation');
+  assert.eq(Lighting.criticalLights, undefined, 'critical-light stutter is removed');
+  assert.eq(Lighting.heartbeatMul, undefined, 'heartbeat pulse helper is removed');
+  const potion = scene({ save: { energy: 10, maxEnergy: 100, reachPotionUntil: Date.now() + 60000 } });
+  assert.eq(Lighting.profile(potion).litColour, 0xffffff, 'the potion still pins the view lit');
 });
 
 // ── The tired walk (app.js — can't load headlessly, pinned as source text) ──
@@ -831,9 +754,8 @@ test('lighting: a blast is stored in WORLD metres and re-anchored every frame, s
   // The stamp reads the entry's radius and colour, so one row serves every size.
   const L = LIGHTING_SRC;
   const d = L.slice(L.indexOf('  function draw(scene, ax, ay, halfM) {'));
-  const stamp = L.slice(L.indexOf('  function lightStamp('), L.indexOf('  function contributionKey('));
-  assert.truthy(/ensureKindCookie\(scene, L\.kind, L\.r, colour\)/.test(stamp)
-    && /: L\.colour;/.test(stamp),
+  const stamp = L.slice(L.indexOf('  function lightStamp('), L.indexOf('  function playerCircleContribution('));
+  assert.truthy(/ensureKindCookie\(scene, L\.kind, L\.r, L\.colour\)/.test(stamp),
     'the cookie is baked at the entry\'s own radius and colour');
   assert.truthy(/collectBlasts\(scene, ax, ay, halfM, now\)/.test(d),
     'and draw() collects the live blasts against this frame\'s anchor');
@@ -844,13 +766,12 @@ test('lighting: draw() stamps a light with its own alpha and scale', () => {
   // them null and gets the flicker curve alone.
   const L = LIGHTING_SRC;
   const d = L.slice(L.indexOf('  function draw(scene, ax, ay, halfM) {'));
-  const stamp = L.slice(L.indexOf('  function lightStamp('), L.indexOf('  function contributionKey('));
+  const stamp = L.slice(L.indexOf('  function lightStamp('), L.indexOf('  function playerCircleContribution('));
   assert.truthy(/\* \(L\.a == null \? 1 : L\.a\)/.test(stamp), 'a light\'s own alpha multiplies in');
   assert.truthy(/\* \(L\.s == null \? 1 : L\.s\)/.test(stamp), 'and its own scale');
-  assert.truthy(/worldCookieFrames\(scene, W, H, ax, ay, ox, oy, crit, now, pnow\)/.test(d),
-    'steady world cookies enter the padded contribution cache');
-  assert.truthy(/for \(const L of cookies\.excluded\) paintLight\(/.test(d),
-    'only player, flickering, transient or overflow lights use the per-step painter');
+  assert.truthy(/for \(const L of scene\._lights\) paintLight\(/.test(d),
+    'visible lights stamp directly onto the lightmap canvas');
+  assert.falsy(/worldCookieFrames|LightingGPU/.test(d), 'world-cookie phase cache and LightingGPU branch are removed');
   assert.falsy(/_cellLights/.test(d), 'and there is no second list');
 });
 
@@ -982,7 +903,7 @@ test('lighting: the frame reads the real sun at the player, once a minute', () =
   assert.truthy(Lighting.daylight(s, Date.parse('2024-06-21T12:01:00Z')) !== 0.123, 'next minute: recomputed');
   assert.eq(Lighting.daylight({ depth: 0 }, Date.now()), 1, 'no fix to place the sun by: noon');
   const drawSrc = LIGHTING_SRC.slice(LIGHTING_SRC.indexOf('  function draw(scene, ax, ay, halfM) {'));
-  assert.truthy(/profile\(scene, daylight\(scene, now\), now\)/.test(drawSrc), 'draw() passes the frame\'s daylight, and the clock for the heartbeat pulse');
+  assert.truthy(/profile\(scene, daylight\(scene, now\)\)/.test(drawSrc), 'draw() passes the frame\'s daylight');
 });
 
 // ── Source pins: the old passes are gone, the new path is wired ───────────
@@ -1188,7 +1109,7 @@ test('lighting: indoors, the world outside the house is masked on the canvas pat
   const d = L.slice(L.indexOf('  function draw(scene, ax, ay, halfM) {'));
   assert.truthy(/const indoors = scene\.activeInterior \? scene\.activeInterior\(\)\s*: scene\.homeInterior \? scene\.homeInterior\(\) : null;/.test(d),
     'the scene hands over the house round the player');
-  assert.truthy(/LightingGPU\.active\(scene\) && !indoors/.test(d), 'the GPU path stands down while the mask is up');
+  assert.falsy(/LightingGPU/.test(d), 'LightingGPU is detached from draw()');
   assert.truthy(/\+ '\|in:' \+ \(indoors \? indoorKey\(scene, indoors\) : ''\)/.test(d),
     'the frame key carries the house and the lift its cut is swept by');
   assert.truthy(/if \(indoors\) paintIndoorMask\(ctx, scene, indoors, ax, ay, ox, oy, W, H\);/.test(d),

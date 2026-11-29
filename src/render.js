@@ -509,29 +509,6 @@ const isBuildingType = (t) => t === 9 || t === 11 || t === 12;
 Render.BUILDING_FACE_COLOR = BUILDING_FACE_COLOR;
 Render.BUILDING_FACE_PX = BUILDING_FACE_PX;
 
-// Short courses on tiled fronts echo the polygon painter. All marks are local
-// to the face, so fractional camera motion cannot slide its masonry pattern.
-Render.paintMasonryFace = function (g, x, y, width, height, face, cap, seam, courses = true) {
-  g.fillStyle(face, 1); g.fillRect(x, y, width, height);
-  g.fillStyle(seam, 0.35);
-  for (let row = 3; courses && row < height; row += 3) {
-    g.fillRect(x, y + row, width, 1);
-    for (let col = (row % 6 ? 8 : 0); col < width; col += 16) {
-      g.fillRect(x + col, y + row - 2, 1, 2);
-    }
-  }
-  g.fillStyle(cap, 1); g.fillRect(x, y, width, 1);
-  g.fillStyle(seam, 1); g.fillRect(x, y + height - 1, width, 1);
-};
-
-// Seat the rectangular footprint on the cap, then lift its roof by the tooth height.
-Render.paintRampartTooth = function (g, x, baseY, width, depth, height, face, roof, shadow) {
-  const roofY = baseY - height;
-  g.fillStyle(face, 1); g.fillRect(x, roofY + depth, width, height);
-  g.fillStyle(shadow, 1); g.fillRect(x + width - 1, roofY + depth, 1, height);
-  g.fillStyle(roof, 1); g.fillRect(x, roofY, width, depth);
-};
-
 Render.hasShrineFooting = o => o.kind === 'grove_shrine' && o._shrineArt !== 'shipwreck';
 // The dashed cell grid: a hairline black at 8%, 4 on / 4 off. Faint on
 // purpose — it says "the world is on a lattice" without competing with
@@ -662,252 +639,6 @@ class BakedGfx {
   }
 }
 Render.BakedGfx = BakedGfx;
-
-// Bake terrain images between cell changes. Canvas's
-// batchSprite expands every cell by half a pixel, so the bake uses that same
-// renderer at device resolution, then blits without another sprite expansion.
-// All cells retain their original order, including the half-pixel overlaps.
-// Animated textures invalidate on their resolved frame. WebGL keeps its
-// ordinary batching.
-let terrainCacheSerial = 0;
-class TerrainCache {
-  constructor(scene) {
-    this.scene = scene;
-    this.key = `terrain_baked_${++terrainCacheSerial}`;
-    this.image = scene.add.image(0, 0, '__DEFAULT').setOrigin(0, 0).setVisible(false);
-    this.image.renderCanvas = (renderer, image, camera, parent) => this.renderCanvas(renderer, camera, parent);
-    scene.noiseContainer.add(this.image);
-    this.records = [];
-    this.n = 0;
-    this.enabled = typeof location === 'undefined'
-      || new URLSearchParams(location.search).get('terraincache') !== 'off';
-    scene.events?.once('shutdown', () => {
-      if (this.image.scene) this.image.destroy();
-      if (this.tex && scene.textures.exists(this.key)) scene.textures.remove(this.key);
-      this.tex = null;
-      this.records.length = 0;
-    });
-  }
-  begin(x, y) {
-    this.x = x; this.y = y;
-    this.used = 0; this.bypass = false;
-    this.minX = this.minY = Infinity;
-    this.maxX = this.maxY = -Infinity;
-  }
-  offer(sprite) {
-    if (!this.enabled || this.scene.sys.game.renderer.type !== Phaser.CANVAS
-        || !sprite.visible) return;
-    if (sprite.alpha !== 1 || sprite.rotation || sprite.flipX || sprite.flipY
-        || sprite.isCropped || sprite.originX || sprite.originY) { this.bypass = true; return; }
-    const frame = sprite.frame, source = frame?.source?.image;
-    if (!source || frame.trimmed || frame.rotated) { this.bypass = true; return; }
-    const x = sprite.x - this.x, y = sprite.y - this.y;
-    const w = sprite.displayWidth, h = sprite.displayHeight;
-    let r = this.records[this.used];
-    if (!r) r = this.records[this.used] = {};
-    if (r.sprite !== sprite || r.texture !== sprite.texture || r.frame !== frame || r.source !== source
-        || r.cutX !== frame.cutX || r.cutY !== frame.cutY
-        || r.cutW !== frame.cutWidth || r.cutH !== frame.cutHeight
-        || r.tint !== sprite.tintTopLeft || r.resolution !== frame.source.resolution
-        || r.filter !== frame.source.scaleMode
-        || r.x !== x || r.y !== y || r.w !== w || r.h !== h) {
-      Object.assign(r, { sprite, texture: sprite.texture, frame, source,
-        cutX: frame.cutX, cutY: frame.cutY, cutW: frame.cutWidth, cutH: frame.cutHeight,
-        tint: sprite.tintTopLeft, resolution: frame.source.resolution, filter: frame.source.scaleMode,
-        x, y, w, h });
-      this.dirty = true;
-    }
-    this.used++;
-    this.minX = Math.min(this.minX, x); this.minY = Math.min(this.minY, y);
-    this.maxX = Math.max(this.maxX, x + w); this.maxY = Math.max(this.maxY, y + h);
-    sprite.setVisible(false);
-  }
-  flush() {
-    // A partial bake could reorder overlapping cells. Fall back as a layer
-    // if any future terrain sprite needs a transform this cache cannot track.
-    if (this.bypass) {
-      for (let i = 0; i < this.used; i++) this.records[i].sprite.setVisible(true);
-      this.used = 0;
-    }
-    if (this.used !== this.n) this.dirty = true;
-    this.n = this.used;
-    if (!this.n) { this.image.setVisible(false); return; }
-    this.image.setVisible(true);
-  }
-  renderCanvas(renderer, camera, parent) {
-    const m = camera.matrix;
-    // This scene uses a stationary, unrotated camera and an identity terrain
-    // container. Keep Phaser's original draw path if either ever changes.
-    if (m.b || m.c || m.a <= 0 || m.d <= 0 || camera.scrollX || camera.scrollY || camera.alpha !== 1
-        || this.image.alpha !== 1
-        || (parent && (parent.a !== 1 || parent.b || parent.c || parent.d !== 1 || parent.e || parent.f))) {
-      for (let i = 0; i < this.n; i++) {
-        const r = this.records[i], alpha = r.sprite.alpha;
-        try {
-          r.sprite.alpha *= this.image.alpha;
-          renderer.batchSprite(r.sprite, r.frame, camera, parent);
-        } finally { r.sprite.alpha = alpha; }
-      }
-      this.dirty = true;
-      return;
-    }
-    const dx = this.x * m.a + m.e, dy = this.y * m.d + m.f;
-    const phaseX = dx - Math.floor(dx), phaseY = dy - Math.floor(dy);
-    const key = `${m.a},${m.d},${phaseX},${phaseY},${camera.alpha},${camera.roundPixels},${camera.renderRoundPixels}`;
-    if (key !== this.paintKey) { this.paintKey = key; this.dirty = true; }
-    const left = Math.floor(dx + this.minX * m.a) - 1;
-    const top = Math.floor(dy + this.minY * m.d) - 1;
-    const w = Math.ceil((this.maxX - this.minX + .5) * m.a) + 3;
-    const h = Math.ceil((this.maxY - this.minY + .5) * m.d) + 3;
-    if (!this.tex) {
-      this.tex = this.scene.textures.createCanvas(this.key, w, h);
-      this.dirty = true;
-    } else if (this.tex.width !== w || this.tex.height !== h) {
-      this.tex.setSize(w, h);
-      this.dirty = true;
-    }
-    if (this.dirty) {
-      const ctx = this.tex.context;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      if (!this.paintCamera || Object.getPrototypeOf(this.paintCamera) !== camera) {
-        this.paintCamera = Object.create(camera);
-        this.paintCamera.matrix = new m.constructor();
-      }
-      const paint = this.paintCamera;
-      paint.matrix.copyFrom(m);
-      paint.matrix.e -= left; paint.matrix.f -= top;
-      const previous = renderer.currentContext;
-      try {
-        renderer.currentContext = ctx;
-        for (let i = 0; i < this.n; i++) {
-          const r = this.records[i];
-          renderer.batchSprite(r.sprite, r.frame, paint, parent);
-        }
-      } finally {
-        renderer.currentContext = previous;
-      }
-      this.tex.refresh();
-    }
-    const ctx = renderer.currentContext;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.tex.canvas, left, top);
-    ctx.restore();
-    window.__boot?.count?.('terrain cache repainted', this.dirty ? 1 : 0);
-    this.dirty = false;
-  }
-}
-Render.TerrainCache = TerrainCache;
-
-// Canvas pays one drawImage per sprite even when a still wildplant has not
-// changed. Cache static wildplants by ground row so their data and taps stay
-// live while each row retains its place in the world depth order.
-let plantCanvasCacheSerial = 0;
-class PlantCanvasBand {
-  constructor(owner, key) {
-    this.owner = owner; this.key = key; this.records = []; this.n = 0; this.used = 0;
-    const scene = owner.scene;
-    this.textureKey = `plant_row_baked_${++plantCanvasCacheSerial}`;
-    this.image = scene.add.image(0, 0, '__DEFAULT').setOrigin(0, 0).setVisible(false);
-    this.image.renderCanvas = (renderer, image, camera, parent) => this.renderCanvas(renderer, camera, parent);
-    scene.worldContainer.add(this.image);
-  }
-  begin() { this.used = 0; this.depth = Infinity; }
-  offer(sprite, item) {
-    const sig = [sprite.texture?.key, sprite.frame?.name, sprite.x, sprite.y, sprite.originX, sprite.originY,
-      sprite.scaleX, sprite.scaleY, sprite.alpha, sprite.tintTopLeft, sprite.flipX, sprite.flipY].join(',');
-    let record = this.records[this.used];
-    if (!record) record = this.records[this.used] = {};
-    if (record.sprite !== sprite || record.sig !== sig) { record.sprite = sprite; record.sig = sig; this.dirty = true; }
-    this.used++; this.depth = Math.min(this.depth, item._z ?? 0);
-    sprite.setVisible(false);
-  }
-  end() {
-    if (this.used !== this.n) this.dirty = true;
-    this.n = this.used; this.image.setVisible(this.n > 0);
-    return this.n > 0;
-  }
-  renderCanvas(renderer, camera, parent) {
-    if (!this.n) return;
-    camera.addToRenderList(this.image);
-    const m = camera.matrix, p = parent || {};
-    const matrixKey = [m.a,m.b,m.c,m.d,m.e,m.f,p.a,p.b,p.c,p.d,p.e,p.f,camera.alpha].join(',');
-    if (matrixKey !== this.matrixKey) { this.matrixKey = matrixKey; this.dirty = true; }
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (let i = 0; i < this.n; i++) {
-      const s = this.records[i].sprite, w = s.displayWidth, h = s.displayHeight;
-      left = Math.min(left, s.x - s.originX * w); top = Math.min(top, s.y - s.originY * h);
-      right = Math.max(right, s.x + (1 - s.originX) * w); bottom = Math.max(bottom, s.y + (1 - s.originY) * h);
-    }
-    const screen = (x, y) => ({ x: m.a*x + m.c*y + m.e, y: m.b*x + m.d*y + m.f });
-    const corners = [screen(left,top),screen(right,top),screen(right,bottom),screen(left,bottom)];
-    left = Math.floor(Math.min(...corners.map(q=>q.x))) - 2;
-    top = Math.floor(Math.min(...corners.map(q=>q.y))) - 2;
-    right = Math.ceil(Math.max(...corners.map(q=>q.x))) + 2;
-    bottom = Math.ceil(Math.max(...corners.map(q=>q.y))) + 2;
-    const width = Math.max(1, right-left), height = Math.max(1, bottom-top), scene = this.owner.scene;
-    if (!this.tex) {
-      this.tex = scene.textures.createCanvas(this.textureKey, width, height);
-      this.image.setTexture(this.textureKey); this.dirty = true;
-    } else if (this.tex.width !== width || this.tex.height !== height) {
-      this.tex.setSize(width, height); this.dirty = true;
-    }
-    if (this.dirty) {
-      const ctx = this.tex.context;
-      ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,width,height);
-      if (!this.paintCamera || Object.getPrototypeOf(this.paintCamera) !== camera) {
-        this.paintCamera = Object.create(camera); this.paintCamera.matrix = new m.constructor();
-      }
-      const paint = this.paintCamera;
-      paint.matrix.copyFrom(m); paint.matrix.e -= left; paint.matrix.f -= top;
-      const previous = renderer.currentContext;
-      try {
-        renderer.currentContext = ctx;
-        for (let i=0;i<this.n;i++) renderer.batchSprite(this.records[i].sprite, this.records[i].sprite.frame, paint, parent);
-      } finally { renderer.currentContext = previous; }
-      this.tex.refresh(); this.dirty = false;
-    }
-    const ctx = renderer.currentContext;
-    ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.tex.canvas,left,top); ctx.restore();
-  }
-  destroy() {
-    if (this.image.scene) this.image.destroy();
-    if (this.tex && this.owner.scene.textures.exists(this.textureKey)) this.owner.scene.textures.remove(this.textureKey);
-  }
-}
-class PlantCanvasCache {
-  constructor(scene) {
-    this.scene = scene; this.bands = new Map(); this.enabled = typeof Phaser !== 'undefined'
-      && scene.sys?.game?.renderer?.type === Phaser.CANVAS;
-    scene.events?.once('shutdown', () => { for (const band of this.bands.values()) band.destroy(); this.bands.clear(); });
-  }
-  begin() { this.cached = 0; for (const band of this.bands.values()) band.begin(); }
-  offer(sprite, item, cacheable) {
-    if (!this.enabled || !cacheable) return false;
-    const cell = worldMetersToAbsCell(this.scene,item.p.x,item.p.y);
-    const key = `${Render.itemLayer(item)}:${cell.cellIY}`;
-    let band = this.bands.get(key);
-    if (!band) { band = new PlantCanvasBand(this,key); this.bands.set(key,band); }
-    band.offer(sprite,item); this.cached++; return true;
-  }
-  flush() {
-    const live = [];
-    for (const [key, band] of this.bands) {
-      if (band.end()) live.push(band);
-      else { band.destroy(); this.bands.delete(key); }
-    }
-    window.__boot?.count?.('plant canvas cached', this.cached);
-    window.__boot?.count?.('plant canvas bands', live.length);
-    return live;
-  }
-}
-Render.PlantCanvasCache = PlantCanvasCache;
 // A bounded display-list pool, shared by base tiles and transparent terrain layers.
 // Order is cell-by-cell so overlays never jump above a later neighbour.
 Render.terrainSpriteAt = function(scene, index) {
@@ -1075,9 +806,9 @@ Render.neutralPetPixels = function neutralPetPixels(data) {
 Render.setWaystoneMaterial = function setWaystoneMaterial(sprite, object, scene) {
   setTextureIfDifferent(sprite, 'waystone', window.Waystones?.isLit(object, scene.save) ? 1 : 0);
 };
-Render.petTexture = function petTexture(scene, kind, sheet, tint = 0xffffff) {
+Render.petTexture = function petTexture(scene, kind, sheet) {
   const key = 'pet-neutral-' + sheet;
-  if (scene.textures.exists(key)) return Render.canvasTint(scene, key, tint);
+  if (scene.textures.exists(key)) return key;
   if (!scene.textures.exists(sheet)) return sheet;
   const source = scene.textures.get(sheet)?.getSourceImage();
   const art = SpriteLayout.creatureArt(kind);
@@ -1090,30 +821,6 @@ Render.petTexture = function petTexture(scene, kind, sheet, tint = 0xffffff) {
   Render.neutralPetPixels(pixels.data);
   ctx.putImageData(pixels, 0, 0);
   scene.textures.addSpriteSheet(key, canvas, { frameWidth: art.fw, frameHeight: art.fh });
-  return Render.canvasTint(scene, key, tint);
-};
-// Phaser's Canvas renderer ignores sprite tint. Bake each used tint of a
-// texture once there, frames and all (a pet's palette, an elite's ring);
-// WebGL keeps the shared neutral texture and its cheap vertex tint.
-Render.canvasTint = function canvasTint(scene, neutral, tint) {
-  if (typeof Phaser === 'undefined' || scene.sys?.game?.renderer?.type !== Phaser.CANVAS
-      || !Number.isFinite(tint) || tint === 0xffffff) return neutral;
-  const key = neutral + '-' + tint.toString(16);
-  const src = scene.textures.get(neutral), source = src.getSourceImage();
-  bakeCanvas(scene, key, source.width, source.height, (ctx, tex) => {
-    ctx.drawImage(source, 0, 0);
-    const pixels = ctx.getImageData(0, 0, source.width, source.height), data = pixels.data;
-    for (let i = 0; i < data.length; i += 4) {
-      data[i] = Math.round(data[i] * ((tint >> 16) & 255) / 255);
-      data[i + 1] = Math.round(data[i + 1] * ((tint >> 8) & 255) / 255);
-      data[i + 2] = Math.round(data[i + 2] * (tint & 255) / 255);
-    }
-    ctx.putImageData(pixels, 0, 0);
-    for (const name of src.getFrameNames()) {
-      const f = src.get(name);
-      tex.add(name, 0, f.cutX, f.cutY, f.cutWidth, f.cutHeight);
-    }
-  });
   return key;
 };
 // AN ELITE'S OWN COLOURS, VIVID: its sheet with the saturation and the
@@ -1402,92 +1109,6 @@ Render.canShine = function canShine(scene) {
   return !!(r && typeof Phaser !== 'undefined' && r.type === Phaser.WEBGL && r.pipelines?.FX_PIPELINE);
 };
 
-// ── SPACE BENDS AROUND A POSSESSED OR ASCENDANT ELITE ──────────────────────
-// A rank with `warp` (Combat.ELITE_RANKS) ripples and swirls the picture in a
-// flattened disc around it: one camera post pass, attached only while such
-// an elite is on screen so it costs nothing otherwise. It needs the device's
-// graphics-FX opt-in (Render.canShine), like the shine: without it the rune
-// circle's colour alone tells the rank. Up to ELITE_WARP.max discs, the
-// first as drawObjects lists them (a crowd of warped elites is rare). Radius
-// and pull are logical px at scale 1.
-const ELITE_WARP = { max: 4, radiusPx: 40, pullPx: 2.5 };
-const ELITE_WARP_FRAG = `
-precision mediump float;
-uniform sampler2D uMainSampler;
-uniform vec2 uResolution;
-uniform float uTime;
-uniform vec4 uWarp[${ELITE_WARP.max}];
-varying vec2 outTexCoord;
-void main() {
-  vec2 p = outTexCoord * uResolution;
-  vec2 off = vec2(0.0);
-  for (int i = 0; i < ${ELITE_WARP.max}; i++) {
-    vec4 w = uWarp[i];
-    if (w.z <= 0.0) continue;
-    vec2 d = p - w.xy;
-    d.y *= 2.0;
-    float r = length(d) / w.z;
-    if (r < 1.0 && r > 0.0001) {
-      float fall = (1.0 - r) * (1.0 - r) * smoothstep(0.0, 0.25, r);
-      vec2 dir = d / (r * w.z);
-      float ph = uTime + float(i) * 1.7;
-      off += dir * sin(r * 14.0 - ph * 3.0) * fall * w.w;
-      off += vec2(-dir.y, dir.x * 0.5) * sin(ph * 1.3) * fall * w.w * 0.8;
-    }
-  }
-  gl_FragColor = texture2D(uMainSampler, (p + off) / uResolution);
-}`;
-let EliteWarpPipeline = null;
-function eliteWarpPipeline(scene) {
-  const renderer = scene.sys?.game?.renderer;
-  const Base = typeof Phaser !== 'undefined' && Phaser.Renderer?.WebGL?.Pipelines?.PostFXPipeline;
-  if (!Base || !renderer?.pipelines || renderer.type !== Phaser.WEBGL) return false;
-  if (!EliteWarpPipeline) {
-    EliteWarpPipeline = class extends Base {
-      constructor(game) {
-        super({ game, name: 'EliteWarp', fragShader: ELITE_WARP_FRAG });
-        this.discs = new Float32Array(ELITE_WARP.max * 4);
-      }
-      onPreRender() {
-        this.set1f('uTime', this.game.loop.time / 1000);
-        this.set4fv('uWarp', this.discs);
-      }
-      onDraw(target) {
-        this.set2f('uResolution', target.width, target.height);
-        this.bindAndDraw(target);
-      }
-    };
-  }
-  if (!renderer.pipelines.getPostPipeline?.('EliteWarp')) renderer.pipelines.addPostPipeline('EliteWarp', EliteWarpPipeline);
-  return true;
-}
-// `discs` are { x, y, scale } in the scene's logical px (drawObjects'
-// projection, before the camera's zoom).
-Render.setEliteWarp = function setEliteWarp(scene, discs) {
-  const cam = scene.cameras?.main;
-  if (!cam || typeof cam.setPostPipeline !== 'function') return;
-  const attached = () => {
-    const p = cam.getPostPipeline('EliteWarp');
-    return Array.isArray(p) ? p[0] : p;
-  };
-  if (!discs.length) {
-    if (attached()) cam.removePostPipeline('EliteWarp');
-    return;
-  }
-  if (!attached()) {
-    if (!Render.canShine(scene) || !eliteWarpPipeline(scene)) return;
-    cam.setPostPipeline('EliteWarp');
-  }
-  const pipe = attached();
-  if (!pipe?.discs) return;
-  pipe.discs.fill(0);
-  const z = cam.zoom || 1;
-  discs.slice(0, ELITE_WARP.max).forEach((d, i) => {
-    // Post passes sample bottom-up: flip y into the target's frame.
-    pipe.discs.set([d.x * z, cam.height - d.y * z, ELITE_WARP.radiusPx * d.scale * z, ELITE_WARP.pullPx * z], i * 4);
-  });
-};
-
 // Announce only visible, revealed hostiles, once per identity in this scene.
 // A pack shares one banner; a dialog defers it until the world is visible again.
 Render.announceElites = function announceElites(scene, list, project) {
@@ -1515,355 +1136,6 @@ const mixHex = BiomeProfiles.mixHex;
 // damp mean it had before the lift (the old 22%-black wash, ~0.78 of the
 // unlifted pad).
 const WATERED_TINT = 0x8a8a8a;
-// Fog of war — the wash over land the player has never visited.
-//
-// Neutral grey separates unexplored land from night and cave darkness.
-// A dense interior hides detail while the frontier still feathers smoothly.
-const FOG_COLOR = 0x808080;
-const FOG_ALPHA = 0.95;
-// ── The frontier ramp ─────────────────────────────────────────────────────
-// The fog does not arrive as a wall. Darkness by DISTANCE from the nearest
-// revealed cell, in cells:
-//
-//   0 (revealed ground)   0
-//   1 cell out            0.70
-//   2 cells out           0.88
-//   3 cells out and past  FOG_ALPHA
-//
-// The interior reaches FOG_ALPHA; only the frontier is softened.
-//
-// Between those samples the ramp is CONTINUOUS (smoothstep between the
-// whole-cell entries, evaluated per texture pixel): any 32px alpha step reads as
-// a UI element sitting on the world.
-const FOG_RAMP_A = [0, 0.70, 0.88, FOG_ALPHA];
-// How deep the ramp runs, in cells.
-const FOG_RAMP_CELLS = FOG_RAMP_A.length - 1;
-// The wash starts at the EDGE of explored ground, not at the centre of the last
-// explored cell — the distance field measures cell centre to cell centre, so
-// half a cell comes back off it. Without that the ramp is centred on the cell
-// boundary and the outer half of every frontier cell the player HAS walked sits
-// under half-strength fog, which is the one thing the wash may never do: it is
-// the record of where you have been. With it the feather onto walked ground
-// stays a feather and the darkness lands on the unknown side.
-const FOG_EDGE_BIAS = 0.5;
-// How far the distance field has to see beyond the cells it reports on: the
-// full ramp, plus the cell the bias gives back.
-const FOG_FIELD_R = FOG_RAMP_CELLS + 1;
-
-// The ramp, sampled at an arbitrary distance in cells. Smoothstep between the
-// table's whole-cell entries: zero slope at every knot, so the piecewise curve
-// is smooth across them and no sample band shows.
-function fogRampAlpha(d) {
-  if (!(d > 0)) return 0;
-  if (d >= FOG_RAMP_CELLS) return FOG_ALPHA;
-  const i = d | 0, t = d - i;
-  return FOG_RAMP_A[i] + (FOG_RAMP_A[i + 1] - FOG_RAMP_A[i]) * (t * t * (3 - 2 * t));
-}
-
-// ── The wisps ─────────────────────────────────────────────────────────────
-// A smooth ramp alone is a clean gradient, and a clean gradient reads as a
-// vignette — a lens effect, not weather. So the distance driving the ramp is
-// perturbed by two octaves of value noise before it is sampled, which bends
-// the iso-alpha lines into fingers and pockets: fog rolling over ground.
-//
-// Keyed on the cell's ABSOLUTE world position, which is the whole point: a
-// jitter keyed on screen position crawls along the frontier as the player
-// walks and reads as the fog boiling. Keyed on the world, the same tongue of
-// fog sits over the same ground every time you come back to it.
-//
-// The push is TAPERED to nothing at both ends of the ramp (4u(1-u), peaking
-// mid-ramp). That is not a nicety — it is what keeps the two claims the ramp
-// makes intact: ground the player has actually walked never takes a wisp, and
-// the deep interior still lands on FOG_ALPHA exactly. Only the frontier moves.
-const FOG_WISP_CELLS = 1.7;   // lattice spacing of the base octave, in cells
-const FOG_WISP_AMP = 1.1;     // peak push, in cells, at the middle of the ramp
-
-function fogHash(ix, iy) {
-  let h = Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-// Value noise in [0,1): a hash per lattice point, smoothstepped between them.
-function fogNoise(x, y) {
-  const x0 = Math.floor(x), y0 = Math.floor(y);
-  const sx = (x - x0) * (x - x0) * (3 - 2 * (x - x0));
-  const sy = (y - y0) * (y - y0) * (3 - 2 * (y - y0));
-  const a = fogHash(x0, y0), b = fogHash(x0 + 1, y0);
-  const c = fogHash(x0, y0 + 1), d = fogHash(x0 + 1, y0 + 1);
-  const top = a + (b - a) * sx, bot = c + (d - c) * sx;
-  return top + (bot - top) * sy;
-}
-
-// Two octaves at absolute cell coordinates — the coarse one shapes the tongues,
-// the fine one frays their edges. In [0,1), mean ~0.5.
-function fogWisp(ax, ay) {
-  const x = ax / FOG_WISP_CELLS, y = ay / FOG_WISP_CELLS;
-  return fogNoise(x, y) * 0.65 + fogNoise(x * 2.7 + 19.3, y * 2.7 - 7.1) * 0.35;
-}
-
-// Distance, in cells, from every reported cell to the nearest REVEALED one.
-//
-// `bits` is a W×W row-major array of 0/1 (1 = the player has been to that cell)
-// covering the reported window PLUS FOG_FIELD_R cells of margin on every side;
-// the result is the inner D×D window, D = W - 2R, as 0 for revealed ground and
-// a real distance — measured to the edge of explored ground, see FOG_EDGE_BIAS,
-// and clamped at FOG_RAMP_CELLS — for everything else.
-//
-// Pure and exported so the ramp can be pinned headlessly — the drawing around
-// it needs a canvas, this doesn't.
-function fogDistField(bits, W, out) {
-  const R = FOG_FIELD_R;
-  const D = W - 2 * R;
-  if (!out || out.length !== D * D) out = new Float32Array(D * D);
-  for (let r = 0; r < D; r++) {
-    for (let c = 0; c < D; c++) {
-      const br = r + R, bc = c + R;
-      if (bits[br * W + bc]) { out[r * D + c] = 0; continue; }
-      // Nearest revealed cell in the kernel, as a squared distance. Rows whose
-      // vertical offset alone already exceeds the best so far can't improve it.
-      let best = R * R + 1;
-      for (let dy = -R; dy <= R; dy++) {
-        const dy2 = dy * dy;
-        if (dy2 >= best) continue;
-        const rowOff = (br + dy) * W + bc;
-        for (let dx = -R; dx <= R; dx++) {
-          if (!bits[rowOff + dx]) continue;
-          const d2 = dx * dx + dy2;
-          if (d2 < best) best = d2;
-        }
-      }
-      const d = Math.sqrt(best) - FOG_EDGE_BIAS;
-      out[r * D + c] = d > FOG_RAMP_CELLS ? FOG_RAMP_CELLS : d;
-    }
-  }
-  return out;
-}
-if (typeof window !== 'undefined') window.fogDistField = fogDistField;
-
-// Bilinear read of a D×D field at fractional cell coordinates (an integer lands
-// exactly on that cell's own value, which is what keeps revealed ground at
-// distance 0 no matter how finely the texture is sampled). Clamped at the edges.
-function fogSample(arr, D, x, y) {
-  if (!(x > 0)) x = 0; else if (x > D - 1) x = D - 1;
-  if (!(y > 0)) y = 0; else if (y > D - 1) y = D - 1;
-  const x0 = x | 0, y0 = y | 0;
-  const x1 = x0 + 1 < D ? x0 + 1 : x0, y1 = y0 + 1 < D ? y0 + 1 : y0;
-  const tx = x - x0, ty = y - y0;
-  const a = arr[y0 * D + x0], b = arr[y0 * D + x1];
-  const c = arr[y1 * D + x0], d = arr[y1 * D + x1];
-  const top = a + (b - a) * tx, bot = c + (d - c) * tx;
-  return top + (bot - top) * ty;
-}
-
-// The alpha the fog takes at one point, given the distance field around it.
-// `fx`/`fy` are FIELD coordinates (integers on cell centres, 0 = the field's
-// first reported cell); `ax`/`ay` the same point's absolute world cell, which
-// is what the wisps are keyed on. Pure — the texture loop below is just this,
-// ten thousand times.
-function fogAlphaAt(dist, D, fx, fy, ax, ay) {
-  let d = fogSample(dist, D, fx, fy);
-  if (!(d > 0)) return 0;
-  const u = d / FOG_RAMP_CELLS;
-  d += FOG_WISP_AMP * (fogWisp(ax, ay) - 0.5) * 4 * u * (1 - u);
-  return fogRampAlpha(d);
-}
-
-// Texture pixels per cell in the low-res buffer the wash is computed in. The
-// field it samples only carries information at cell resolution, so painting it
-// at 32 would be eight times the arithmetic for detail that isn't there — the
-// wisps are the only sub-cell signal, and 8 samples a cell resolves them well
-// past the point the upscale can show. Everything finer is left to the smooth
-// upscale onto the full-size texture, which is the browser's job and free.
-const FOG_SUB = 8;
-// Cells the fog texture covers: the drawn range -1..VIEW_CELLS. The 1-cell halo
-// is what lets the container scroll by a sub-cell fraction without exposing an
-// unfogged edge.
-const FOG_TEX_CELLS_PAD = 2;
-
-// Scratch for the field and the texture axis, allocated on first use: the sizes
-// derive from VIEW_CELLS, which app.js owns and which isn't readable when this
-// file loads (same reason as the ring buffers below).
-let _fogBits = null, _fogDist = null, _fogOpen = null;
-let _fogAxis = null, _fogSq = null, _fogFlat = null;
-
-// The revealed bits around the player, and the distance field over them.
-//
-// This reads the fog masks DIRECTLY rather than reusing drawCells' `seen` ring:
-// a cell at the edge of the drawn range needs bits FOG_FIELD_R cells further
-// out than that ring carries, and widening the ring would put the extra cells
-// on the per-frame path for the sake of a pass that rebuilds a few times a
-// second. The tile-run trick is the same one the ring scan uses — the window
-// spans at most a 2×2 block of tiles, so this resolves a handful of masks, not
-// one per cell.
-//
-// Returns D, the edge of the field, which covers -2..VIEW_CELLS+1: one cell
-// beyond the drawn range on each side, so the bilinear read at the very edge of
-// the texture still has a neighbour to interpolate towards.
-const _fogScratchCell = {};
-function fogFieldAround(scene, baseIX, baseIY, half) {
-  const D = VIEW_CELLS + 4;
-  const W = D + 2 * FOG_FIELD_R;
-  if (!_fogBits || _fogBits.length !== W * W) {
-    _fogBits = new Uint8Array(W * W);
-    _fogDist = new Float32Array(D * D);
-    _fogOpen = new Float32Array(D * D);
-  }
-  const haveFog = (typeof Fog !== 'undefined');
-  const off = FOG_FIELD_R + 2;          // bits index 0 is cell -2-R
-  // Each row resolved on ITS tile row's grid (a mask is sized by its row's
-  // cell count), with the row band's column shift (coords.js viewBand) so a
-  // band across a grid-stepping seam reads the cells drawn in its slots.
-  const pc = scene.cellsForRow ? viewAnchorCell(scene) : null;
-  const t = _fogScratchCell;
-  let mTx = NaN, mTy = NaN, mMask = null;
-  for (let r = 0; r < W; r++) {
-    const ay = baseIY + (r - off) - half;
-    const band = viewBand(scene, pc, ay);
-    absCellToTile(scene, baseIX + band.dX, ay, t);
-    const ty2 = t.ty, iy2 = t.iy, N = t.n;
-    const shift = absColShift(scene, ty2);
-    for (let c = 0; c < W; c++) {
-      const lx = baseIX + (c - off) - half + band.dX - shift;
-      const tx2 = Math.floor(lx / N);
-      if (tx2 !== mTx || ty2 !== mTy) {
-        mTx = tx2; mTy = ty2;
-        mMask = haveFog ? Fog.maskFor(tx2, ty2) : null;
-      }
-      _fogBits[r * W + c] = mMask ? Fog.bit(mMask, iy2 * N + (lx - tx2 * N)) : 0;
-    }
-  }
-  _fogDist = fogDistField(_fogBits, W, _fogDist);
-  return D;
-}
-
-// The low-res buffer the wash is computed into, plus its ImageData. One colour
-// at varying alpha, so the RGB bytes are written once at creation and only the
-// alpha channel is touched per repaint.
-function fogScratch(scene, N) {
-  let s = scene._fogBuf;
-  if (!s || s.n !== N) {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = N;
-    const ctx = canvas.getContext('2d');
-    s = scene._fogBuf = { n: N, canvas, ctx, img: ctx.createImageData(N, N) };
-    const d = s.img.data;
-    const r = (FOG_COLOR >> 16) & 255, g = (FOG_COLOR >> 8) & 255, b = FOG_COLOR & 255;
-    for (let i = 0; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; }
-  }
-  return s;
-}
-
-// Repaint the fog texture: the alpha field at FOG_SUB samples per cell, then
-// one smooth upscale onto the full-size canvas texture.
-//
-// The upscale is where the last of the pixel grid goes. The field only knows
-// things at cell resolution and the wisps at FOG_SUB; drawing the buffer up to
-// CELL_PX with smoothing on turns both into a continuous wash, and Phaser then
-// blits the result 1:1 so no texture filter mode (this game runs pixelArt, i.e.
-// NEAREST everywhere) can put the steps back.
-//
-// The cost is paid per CELL CROSSING, not per frame (see the dirty gate at the
-// call site), and the FLAT-SQUARE skip below keeps even that proportional to
-// the length of the frontier rather than to the area of the screen: bilinear
-// interpolation between four equal corners is that value, and a wisp is tapered
-// to nothing at both ends of the ramp, so a lattice square whose four cells are
-// all revealed — or all past the ramp — is one constant, exactly. Typically
-// only the band along the frontier is actually computed. That matters most
-// while tiles are still landing, which is the one window where this runs every
-// frame and also, veil and all, the window where most squares are constant.
-function paintFogTexture(scene, VEIL, anyVeil, baseIX, baseIY, half) {
-  const D = fogFieldAround(scene, baseIX, baseIY, half);
-  const N = (VIEW_CELLS + FOG_TEX_CELLS_PAD) * FOG_SUB;
-  const s = fogScratch(scene, N);
-  const data = s.img.data;
-  const dist = _fogDist;
-  const open = _fogOpen;
-  const SQ = D - 1;                      // lattice squares along an edge
-  // Field coordinate of each texture axis sample, and the lattice square it
-  // falls in. Cell -1 is field index 1 (the field starts at cell -2), and a
-  // sample sits at the centre of its sub-pixel, so index i of cell c lands at
-  // c + 2 + (i + 0.5)/FOG_SUB - 0.5 — always inside the field, never on its
-  // last row or column, so the square index needs no clamping.
-  if (!_fogAxis || _fogAxis.length !== N) {
-    _fogAxis = new Float32Array(N);
-    _fogSq = new Int32Array(N);
-  }
-  for (let i = 0; i < N; i++) {
-    _fogAxis[i] = 1 + (i + 0.5) / FOG_SUB - 0.5;
-    _fogSq[i] = _fogAxis[i] | 0;
-  }
-  // The UNMAPPED VEIL, as a per-cell gate. A cell whose tile hasn't arrived is
-  // already drawn as the animated survey-line fog that means "loading", and
-  // stacking the wash on that would smother the one thing it exists to show —
-  // so the fog is held off it and picks the cell up the moment its tile lands.
-  // Sampled bilinearly like everything else, so the handover has no hard edge.
-  if (anyVeil) {
-    for (let r = 0; r < D; r++) {
-      for (let c = 0; c < D; c++) open[r * D + c] = VEIL(c - 2, r - 2) >= 1 ? 0 : 1;
-    }
-  }
-  // Which lattice squares are constant: 1 = no wash at all, 2 = full FOG_ALPHA,
-  // 0 = the frontier, compute it properly.
-  if (!_fogFlat || _fogFlat.length !== SQ * SQ) _fogFlat = new Uint8Array(SQ * SQ);
-  for (let r = 0; r < SQ; r++) {
-    for (let c = 0; c < SQ; c++) {
-      const i0 = r * D + c, i1 = i0 + D;
-      const d0 = dist[i0], d1 = dist[i0 + 1], d2 = dist[i1], d3 = dist[i1 + 1];
-      const shut = anyVeil && !open[i0] && !open[i0 + 1] && !open[i1] && !open[i1 + 1];
-      const clear = (d0 === 0 && d1 === 0 && d2 === 0 && d3 === 0);
-      const deep = (d0 === FOG_RAMP_CELLS && d1 === FOG_RAMP_CELLS
-                 && d2 === FOG_RAMP_CELLS && d3 === FOG_RAMP_CELLS);
-      const lit = !anyVeil || (open[i0] === 1 && open[i0 + 1] === 1
-                            && open[i1] === 1 && open[i1 + 1] === 1);
-      _fogFlat[r * SQ + c] = (clear || shut) ? 1 : (deep && lit) ? 2 : 0;
-    }
-  }
-  const deepByte = FOG_ALPHA * 255;
-  let i = 3;                             // the alpha byte of pixel 0
-  for (let py = 0; py < N; py++) {
-    const fy = _fogAxis[py];
-    const wy = baseIY + fy - 2 - half;   // field coord → absolute world cell
-    const sqRow = _fogSq[py] * SQ;
-    for (let px = 0; px < N; px++) {
-      const flat = _fogFlat[sqRow + _fogSq[px]];
-      if (flat) { data[i] = flat === 1 ? 0 : deepByte; i += 4; continue; }
-      const fx = _fogAxis[px];
-      let a = fogAlphaAt(dist, D, fx, fy, baseIX + fx - 2 - half, wy);
-      if (a > 0 && anyVeil) a *= fogSample(open, D, fx, fy);
-      data[i] = a * 255;
-      i += 4;
-    }
-  }
-  s.ctx.putImageData(s.img, 0, 0);
-  // 'copy' rather than a clearRect + default source-over: the upscale covers
-  // every pixel of the texture, so clearing first is a second full-canvas pass
-  // for nothing.
-  const tex = scene.fogTex, tc = tex.context;
-  // Plain bilinear (the default quality), not 'high': the field being upscaled is
-  // already smooth, so a costlier resampler buys under one alpha step of
-  // accuracy for several times the milliseconds.
-  tc.imageSmoothingEnabled = true;
-  tc.globalCompositeOperation = 'copy';
-  tc.drawImage(s.canvas, 0, 0, N, N, 0, 0, tex.width, tex.height);
-  tc.globalCompositeOperation = 'source-over';
-  tex.refresh();
-}
-// Test seams for the frontier ramp — the field, its alpha ladder and the wisp
-// taper are pure enough to pin headlessly; only the upscale needs a canvas.
-if (typeof window !== 'undefined') {
-  window.fogRampAlpha = fogRampAlpha;
-  window.fogAlphaAt = fogAlphaAt;
-  window.fogSample = fogSample;
-  window.fogWisp = fogWisp;
-  window.FOG_RAMP_A = FOG_RAMP_A;
-  window.FOG_RAMP_CELLS = FOG_RAMP_CELLS;
-  window.FOG_FIELD_R = FOG_FIELD_R;
-  window.FOG_EDGE_BIAS = FOG_EDGE_BIAS;
-  window.FOG_SUB = FOG_SUB;
-  window.FOG_ALPHA = FOG_ALPHA;
-  window.FOG_COLOR = FOG_COLOR;
-}
 // Scratch buffers for drawCells' per-frame ring scan, reused across frames.
 // Allocated on first use (their size derives from VIEW_CELLS, which app.js
 // defines); the scan overwrites every element before it reads it.
@@ -1881,12 +1153,6 @@ let _ringSyntheticBuilding = null;
 let _ringAX = null, _ringAY = null, _ringTX = null, _ringTY = null;
 let _ringIX = null, _ringIY = null, _ringPhase = null;
 const _ringScratch = {};
-// Flat [sx, sy, southFaceDepth] triples for the unclaimed-building wash. Reused
-// every frame — the pass runs for every visible building cell, and a fresh
-// array per frame is garbage the render loop can't afford. CASTLES ARE NOT IN
-// HERE: their unclaimed look is baked into the stone they're drawn with, so a
-// tier-12 cell never reaches the wash.
-const _washCells = [];
 // The shade an unclaimed building takes: 35% of the way to dark green, then a
 // cold near-black murk at low alpha (the fog-of-war idea at a fraction of the
 // strength). Two passes because they do different jobs: the green says "not
@@ -1911,17 +1177,6 @@ const UNCLAIMED_SPRITE_TINT = (() => {
   };
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 })();
-// unclaimedShade() is a dozen float ops and the court-floor colour resolution
-// below asks for it up to five times per castle cell per frame (the fill, the
-// four border comparisons). There are six colours in the whole game that ever
-// reach it, so memoise.
-const _shadeMemo = new Map();
-const _shadeOnce = (n) => {
-  if (typeof unclaimedShade !== 'function') return n;
-  let v = _shadeMemo.get(n);
-  if (v === undefined) { v = unclaimedShade(n); _shadeMemo.set(n, v); }
-  return v;
-};
 // (Tints compose with util.js's mulTint — channel-wise multiply — so an
 // unclaimed shop keeps its role colour AND takes the wash, instead of one
 // replacing the other.)
@@ -2223,39 +1478,6 @@ function drawAtmosRim(scene, haze) {
   if (g.flush) g.flush();   // BAKED (app.js): one upload per haze change
 }
 
-// Compare the exact inputs to retained tiled walls. Ring buffers are shared
-// scratch storage, so snapshots must be copied on rebuild rather than retained
-// by reference. Heading and subcell pan deliberately do not invalidate them.
-Render.tiledWallsDirty = function (scene, key, types, owners, unclaimed, synthetic, phases) {
-  const previous = scene._tiledWallFrame;
-  const same = (a, b) => {
-    if (!a || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
-  };
-  if (previous && previous.key === key && same(previous.types, types)
-    && same(previous.owners, owners) && same(previous.unclaimed, unclaimed)
-    && same(previous.synthetic, synthetic) && same(previous.phases, phases)) return false;
-  scene._tiledWallFrame = { key, types: types.slice(), owners: owners.slice(),
-    unclaimed: unclaimed.slice(), synthetic: synthetic.slice(), phases: phases.slice() };
-  return true;
-};
-
-// Tiled walls stay with the building background, below every world object.
-Render.rampartPiece = function (scene, groundY, rank = 1) {
-  const pool = scene._rampartPool || (scene._rampartPool = []);
-  const i = scene._rampartPoolUsed++;
-  let sprite = pool[i];
-  if (!sprite) {
-    sprite = scene.add.graphics();
-    scene.buildingWallContainer.add(sprite);
-    pool.push(sprite);
-  }
-  sprite.setVisible(true);
-  scene._uprightPieces.push({ sprite, groundY, rank });
-  return sprite;
-};
-
 // Camouflage uses the same art and scale as its neighbouring wildplants.
 Render.drawCreatureDisguise = function (sprite, creature, sx, sy, now) {
   if (!Combat.isDisguised(creature)) return false;
@@ -2398,10 +1620,27 @@ Render.drawSpiderWebs = function drawSpiderWebs(scene) {
   }
 };
 
-// One retained group pass. The first offset scrolls an existing group before
-// the cache check; the second seats a group that begin() may have just created.
-// A retained cave pass also refreshes its underground visibility immediately.
+// One retained group pass. Accepts either explicit (key, offsetX, offsetY, paint, updateRetained)
+// or an anchored-view spec ({ active, pieces, extraKey, piecesKey, onClear, updateRetained }, paint)
+// so every cell-anchored prism pass shares one anchor, view-key and empty/clear preamble.
 Render.prismGroupPass = function (scene, source, keyField, key, offsetX, offsetY, paint, updateRetained = false) {
+  if (key && typeof key === 'object') {
+    const spec = key;
+    paint = offsetX;
+    if (spec.active === false || !spec.pieces?.length) {
+      if (typeof WallPerspective !== 'undefined') WallPerspective.clear(scene, source);
+      scene[keyField] = null;
+      spec.onClear?.();
+      return false;
+    }
+    const pc = viewAnchorCell(scene), base = viewAnchorAbsCell(scene, pc);
+    const fx = (pc.cx - Math.floor(pc.cx)) * CELL_PX, fy = (pc.cy - Math.floor(pc.cy)) * CELL_PX;
+    const fullKey = `${scene.depth ?? 0}|${base.cellIX}|${base.cellIY}|${viewBandKey(scene, pc, base.cellIY, (VIEW_CELLS - 1) / 2)}`
+      + `|${scene.viewCenterX}|${scene.viewCenterY}|${scene.viewLeft}|${scene.viewTop}|${scene.viewSize}`
+      + (spec.extraKey ? `|${spec.extraKey}` : '') + `|${spec.piecesKey}`;
+    return Render.prismGroupPass(scene, source, keyField, fullKey, -fx, -fy,
+      group => paint(group, pc, fx, fy), spec.updateRetained);
+  }
   WallPerspective.offset(scene, source, offsetX, offsetY);
   if (scene[keyField] === key && scene._wallPerspective?.[source]) {
     if (updateRetained) WallPerspective.update(scene);
@@ -2596,19 +1835,6 @@ Render.drawCells = function drawCells(scene) {
   // toggle flipping mid-pass would draw half a building.
   const POLY = polyBuildings();
   const skyLevel = scene.depth === WorldGen.SKY_DEPTH;
-  // Retain footprint geometry between compass updates; only its vertical
-  // projection changes as the view turns. Clear even when leaving the surface.
-  const perspectiveWalls = typeof WallPerspective !== 'undefined'
-    && scene.depth === 0 && WallPerspective.active(scene);
-  if (!perspectiveWalls) {
-    if (typeof WallPerspective !== 'undefined') WallPerspective.clear(scene, 'tiled');
-    scene._tiledWallFrame = null;
-  }
-  scene._uprightPieces = [];
-  scene._rampartPoolUsed = 0;
-  for (const piece of scene._rampartPool || []) piece.clear().setVisible(false);
-  const gb = scene.rampartBackGfx || g; // flat building trim and claim wash
-  if (gb !== g) gb.clear();
   const half = (VIEW_CELLS - 1) / 2;
   // One clock read per pass for the animated biome textures (water) — every
   // cell must sample the same instant or a pass could straddle a phase step.
@@ -2619,8 +1845,6 @@ Render.drawCells = function drawCells(scene) {
   const pc = viewAnchorCell(scene);
   const fracX = pc.cx - Math.floor(pc.cx);
   const fracY = pc.cy - Math.floor(pc.cy);
-  scene.terrainCache?.begin(Math.round(scene.viewCenterX - fracX * CELL_PX),
-    Math.round(scene.viewCenterY - fracY * CELL_PX));
   // The anchor's absolute cell (coords.js encoding). All per-cell state
   // lookups (tilled, watered) must derive from this same basis or they'll
   // drift relative to the rendered cell positions — and every slot's own cell
@@ -3073,19 +2297,16 @@ Render.drawCells = function drawCells(scene) {
           // the ground ring too. The pool is reused every frame, so the tint
           // is set on every path, not only the watered one.
           ns.setTint(isWatered && !selected ? WATERED_TINT : 0xffffff);
-          scene.terrainCache?.offer(ns);
           if (terrainLayers) for (const frame of terrainLayers) {
             const overlay = Render.terrainSpriteAt(scene, noiseIdx++);
             if (setTextureIfDifferent(overlay, texKey, frame)) overlay.setDisplaySize(CELL_PX, CELL_PX);
             overlay.setPosition(groundX, groundY).setTint(0xffffff).setVisible(true);
-            scene.terrainCache?.offer(overlay);
           }
 
           if (rockOverlay) {
             const overlay = Render.terrainSpriteAt(scene, noiseIdx++);
             if (setTextureIfDifferent(overlay, rockOverlay.key, rockOverlay.frame)) overlay.setDisplaySize(CELL_PX, CELL_PX);
             overlay.setPosition(Math.round(sx), Math.round(sy)).setTint(0xffffff).setVisible(true);
-            scene.terrainCache?.offer(overlay);
           }
           // A bed overlays its logical cell, but cannot remove the dual tile
           // beneath it: that tile also supplies neighbouring half-cells.
@@ -3094,7 +2315,6 @@ Render.drawCells = function drawCells(scene) {
             const key = `tilled_${Math.abs(h) % TILLED_VARIANTS}`;
             if (setTextureIfDifferent(bed, key)) bed.setDisplaySize(CELL_PX, CELL_PX);
             bed.setPosition(Math.round(sx), Math.round(sy)).setTint(isWatered ? WATERED_TINT : 0xffffff).setVisible(true);
-            scene.terrainCache?.offer(bed);
           }
         } else {
           ns.setVisible(false);
@@ -3165,7 +2385,6 @@ Render.drawCells = function drawCells(scene) {
   for (let i = noiseIdx; i < scene.noisePool.length; i++) scene.noisePool[i].setVisible(false);
   for (let i = letterIdx; i < scene.letterPool.length; i++) scene.letterPool[i].setVisible(false);
   for (let i = cobbleIdx; i < scene.cobblePool.length; i++) scene.cobblePool[i].setVisible(false);
-  scene.terrainCache?.flush();
   // Mining and arriving tiles change the exposed-face mask, including seams.
   // Geometry stays retained while the compass or fractional camera position moves.
   const caveCells = [];
@@ -3185,362 +2404,6 @@ Render.drawCells = function drawCells(scene) {
   // Hide sprites retained by a scene that previously used the flat wall atlas.
   for (const sprite of scene._caveEdgePool || []) sprite.setVisible(false);
 
-  // Short broken columns are floor decoration: no object, collision or tap target.
-  // Polygon mode draws these same source-ring sites into its floor canvas.
-  const columnPool = scene._castleColumnPool || (scene._castleColumnPool = []);
-  let columnUsed = 0;
-  if (!POLY && (scene.depth ?? 0) === 0 && scene.noiseContainer) {
-    const { tiles } = overlayFrame(scene, entry => !!entry.buildingShapes);
-    for (const { tx, ty, entry } of tiles) for (const shape of entry.buildingShapes) {
-      if (shape.tier !== 12) continue;
-      const sites = CastleStyles.columnSites(shape.key, shape.ring,
-        entry.tileEdgeM / (entry.cellsPerEdge || scene.cellsPerTile));
-      if (!sites.length) continue;
-      const claimed = !scene.isClaimedKey || scene.isClaimedKey(shape.key);
-      const texture = CastleStyles.columnTexture(scene, claimed);
-      if (!texture) continue;
-      for (const site of sites) {
-        const at = worldMetersToScreen(scene, tx * entry.tileEdgeM + site.x, ty * entry.tileEdgeM + site.y);
-        if (at.x < scene.viewLeft - 16 || at.x > scene.viewLeft + scene.viewSize + 16
-          || at.y < scene.viewTop - 20 || at.y > scene.viewTop + scene.viewSize + 20) continue;
-        let sprite = columnPool[columnUsed++];
-        if (!sprite) {
-          sprite = scene.add.image(0, 0, texture, site.height).setOrigin(0.5, 1);
-          scene.noiseContainer.add(sprite); columnPool.push(sprite);
-        }
-        sprite.setTexture(texture, site.height).setPosition(Math.round(at.x), Math.round(at.y)).setVisible(true);
-      }
-    }
-  }
-  for (let i = columnUsed; i < columnPool.length; i++) columnPool[i].setVisible(false);
-  // Building outline pass — runs AFTER all cells are filled so a neighbour
-  // cell's fillRect can't overpaint the shared boundary. For each building cell,
-  // stroke each side whose 4-neighbour isn't itself a building.
-  const isB = isBuildingType;
-  // Two building cells belong to DIFFERENT buildings when both are owned, sit in
-  // the same tile (matching salt in the high bits), and carry different local
-  // ids. Across a tile seam we can't compare local ids reliably, so we treat the
-  // edge as merged (no seam) — avoids slicing a single building that was clipped
-  // across two tiles.
-  const seamBetween = (a, b) =>
-    a !== 0 && b !== 0 && (a >>> 16) === (b >>> 16) && a !== b;
-  // A building cell's edge is a "wall" — gets the tier's outline / extrusion —
-  // when the 4-neighbour isn't a building at all, OR is a different building.
-  // This makes abutting footprints that merged into one block each draw their
-  // own silhouette, so they read as separate structures.
-  //
-  // ONE WALL PER SHARED EDGE. Where two DIFFERENT buildings of the SAME tier abut,
-  // both cells would draw the boundary and the drawings do not coincide (a castle's
-  // south wall hangs 6px below the gridline, its neighbour's north wall rises 6px
-  // above it: a double rampart). So only the NORTH cell of a horizontal pair and
-  // the WEST cell of a vertical pair draws it.
-  //
-  // Only same-tier neighbours dedupe: different materials keep their own wall.
-  const wallEdge = (col, row, dc, dr) => {
-    const nb = T(col + dc, row + dr);
-    if (!isB(nb)) return true;                                          // open ground → outer wall
-    if (!seamBetween(OWN(col, row), OWN(col + dc, row + dr))) return false;   // same building → no wall
-    if (nb === T(col, row) && (dc === -1 || dr === -1)) return false;   // partner already drew it
-    return true;
-  };
-  // drawCells also paints animated ground each frame. Walls only rebuild on
-  // exact terrain/ownership/grid changes, then scroll as one retained batch.
-  let tiledWallsDirty = false;
-  if (perspectiveWalls) {
-    const key = `${baseCellIX}|${baseCellIY}|${_bandKey}|${POLY}|${scene.viewCenterX}|${scene.viewCenterY}`
-      + `|${scene.viewLeft}|${scene.viewTop}|${scene.viewSize}`;
-    tiledWallsDirty = Render.tiledWallsDirty(scene, key, types, owners, unclaimed,
-      _ringSyntheticBuilding, _ringPhase) || !scene._wallPerspective?.tiled;
-    if (tiledWallsDirty) WallPerspective.begin(scene, 'tiled');
-    WallPerspective.offset(scene, 'tiled', -fracX * CELL_PX, -fracY * CELL_PX);
-  }
-  // Pseudo-3D extrusion: see BUILDING_FACE_COLOR / BUILDING_FACE_PX at module
-  // scope — the same wall the polygonal overlay extrudes its rings with.
-  const SOUTH_FACE_COLOR = BUILDING_FACE_COLOR;
-  const SOUTH_FACE_PX = BUILDING_FACE_PX;
-  _washCells.length = 0;
-  for (let row = -1; row <= VIEW_CELLS; row++) {
-    for (let col = -1; col <= VIEW_CELLS; col++) {
-      const type = T(col, row);
-      if (!isB(type)) continue;
-      // POLYGONAL mode: the floor, the wash, the pickets, the extrusion, the
-      // outline and the ramparts are all drawn from the source ring by
-      // building_overlay.js. Synthetic civic blocks have no polygon and keep
-      // this complete tiled floor/wall path; mapped buildings skip it.
-      if (polygonBuilding(col, row)) continue;
-      if (perspectiveWalls && !tiledWallsDirty) continue;
-      const ox = col - half, oy = row - half;
-      const { x: sx, y: sy } = cellScreenXY(scene, ox, oy,
-        perspectiveWalls ? 0 : fracX, perspectiveWalls ? 0 : fracY, PHASE(row));
-      if (perspectiveWalls) {
-        // Architectural walls stay attached to their ground edges. The shared
-        // renderer extrudes each prism toward screen up, with its cap extending
-        // into the footprint; individual wall sprites must not billboard.
-        const edges = [
-          [0, -1, sx, sy, sx + CELL_PX, sy, 0, 1],
-          [1, 0, sx + CELL_PX, sy, sx + CELL_PX, sy + CELL_PX, -1, 0],
-          [0, 1, sx + CELL_PX, sy + CELL_PX, sx, sy + CELL_PX, 0, -1],
-          [-1, 0, sx, sy + CELL_PX, sx, sy, 1, 0],
-        ];
-        let style;
-        if (type === 12) {
-          const owner = castleOwner(col, row);
-          const material = buildingBackgroundMaterial(CastleStyles.get(owner, !UNCLAIMED(col, row)));
-          const crest = material.rampart.woodTop ? material.wood : material.stone;
-          const si = (row + 2) * RING + (col + 2);
-          const damage = CastleStyles.damageCell(owner, _ringIX[si], _ringIY[si]);
-          const missing = [];
-          if (material.rampart.broken) missing.push(2);
-          if (damage && !missing.includes(damage.missing)) missing.push(damage.missing);
-          style = { height: material.rampart.wallHeight, thickness: material.rampart.topDepth,
-            face: material.stone.FACE, top: crest.BODY, crownTop: crest.LITE, dark: material.stone.SHADOW,
-            merlons: material.rampart.merlons, toothWidth: material.rampart.toothWidth,
-            toothHeight: material.rampart.toothHeight, missing };
-        } else if (type === 11) {
-          const wood = n => buildingBackgroundColor(UNCLAIMED(col, row)
-            && typeof unclaimedMaterialColor === 'function'
-            ? unclaimedMaterialColor(unclaimedShade(n)) : n);
-          style = { height: WallMaterials.WOOD.height, thickness: WallMaterials.WOOD.thickness, tint: wood(0xffffff),
-            face: wood(0xa67434), top: wood(0xa67434), dark: wood(0x6b4520) };
-        } else {
-          const face = buildingBackgroundColor(UNCLAIMED(col, row)
-            && typeof UNCLAIMED_BUILDING_BASE !== 'undefined'
-            ? unclaimedMaterialColor(unclaimedShade(UNCLAIMED_BUILDING_BASE.faces[type]))
-            : SOUTH_FACE_COLOR[type] || 0x444444);
-          style = { height: SOUTH_FACE_PX[type] || 7, thickness: 1,
-            face, top: BiomeProfiles.mixHex(face, 0xffffff, 0.16),
-            dark: BiomeProfiles.mixHex(0x000000, face, 0.65) };
-        }
-        for (const [dc, dr, ax, ay, bx, by, nx, ny] of edges) {
-          if (!wallEdge(col, row, dc, dr)) continue;
-          if (type === 11) {
-            // Separate pickets retain the palisade gaps on every compass axis.
-            const count = Math.max(1, Math.round(CELL_PX / WallMaterials.WOOD.pitch));
-            for (let i = 0; i < count; i++) {
-              const t = i / count, end = Math.min(1, t + WallMaterials.WOOD.width / CELL_PX);
-              WallPerspective.palisade(scene, 'tiled', { ...style, nx, ny,
-                ax: ax + (bx - ax) * t, ay: ay + (by - ay) * t,
-                bx: ax + (bx - ax) * end, by: ay + (by - ay) * end });
-            }
-          } else {
-            WallPerspective.addSegment(scene, 'tiled', { ...style, ax, ay, bx, by, nx, ny });
-          }
-        }
-        continue;
-      }
-      // Note it for the unclaimed wash below, with the depth its south wall
-      // extrudes into the row underneath so the wash covers the wall face too
-      // (tier 11 pickets stand 5 px proud; 9 and 12 use their own face depth).
-      // A castle takes no wash — it is DRAWN unclaimed (the palette pick in the
-      // tier-12 branch below, the second turret texture, and the court floor's
-      // own base colour above). Everything else gets the overlay.
-      if (type !== 12 && UNCLAIMED(col, row) && typeof UNCLAIMED_BUILDING_BASE === 'undefined') {
-        // How far this cell's art spills out of it — only where the south edge
-        // actually carries a wall. Extending every cell upward banded the whole
-        // footprint: an interior cell's rect overlapped its neighbour's, so the
-        // shared pixels got washed twice and read as stripes.
-        const face = wallEdge(col, row, 0, 1)
-          ? (type === 11 ? 5 : (SOUTH_FACE_PX[type] || 4)) : 0;
-        _washCells.push(sx, sy, face);
-      }
-      // Tier 11 (mid-rise) — palisade-fenced wood floor: pointed pickets along every
-      // perimeter edge, no silhouette/extrusion. Drawn instead of tier 9/12 styling.
-      if (type === 11) {
-        const wood = n => buildingBackgroundColor(UNCLAIMED(col, row) && typeof unclaimedMaterialColor === 'function'
-          ? unclaimedMaterialColor(unclaimedShade(n)) : n);
-        const WOOD_BODY = wood(0xa67434), WOOD_SHADOW = wood(0x6b4520), WOOD_TIP = wood(0x3a240e);
-        const PICKETS = 8, PW = 4;   // 8 pickets × 4px = 32px = CELL_PX
-        // South: pickets stand below the cell, tips touching the cell edge.
-        if (wallEdge(col, row, 0, 1)) {
-          for (let i = 0; i < PICKETS; i++) {
-            const px = sx + i * PW;
-            g.fillStyle(WOOD_BODY, 1);   g.fillRect(px, sy + CELL_PX, 3, 5);
-            g.fillStyle(WOOD_SHADOW, 1); g.fillRect(px + 2, sy + CELL_PX, 1, 5);
-            g.fillStyle(WOOD_TIP, 1);    g.fillRect(px + 1, sy + CELL_PX - 1, 1, 1);
-          }
-        }
-        // North/East/West: 3px palisade-top strip with dark stripes between pickets.
-        const stripeH = (x, y) => {
-          g.fillStyle(WOOD_BODY, 1);   g.fillRect(x, y, CELL_PX, 3);
-          g.fillStyle(WOOD_SHADOW, 1); g.fillRect(x, y + 2, CELL_PX, 1);
-          g.fillStyle(WOOD_TIP, 1);
-          for (let i = 1; i < PICKETS; i++) g.fillRect(x + i * PW - 1, y, 1, 3);
-        };
-        const stripeV = (x, y) => {
-          g.fillStyle(WOOD_BODY, 1);   g.fillRect(x, y, 3, CELL_PX);
-          g.fillStyle(WOOD_SHADOW, 1); g.fillRect(x + 2, y, 1, CELL_PX);
-          g.fillStyle(WOOD_TIP, 1);
-          for (let i = 1; i < PICKETS; i++) g.fillRect(x, y + i * PW - 1, 3, 1);
-        };
-        if (wallEdge(col, row, 0, -1)) stripeH(sx, sy);
-        if (wallEdge(col, row, -1, 0)) stripeV(sx, sy);
-        if (wallEdge(col, row, 1, 0)) stripeV(sx + CELL_PX - 3, sy);
-        continue;
-      }
-      // Tier 12 (castle) — STONE RAMPART. The front (south) and back (north)
-      // walls carry bold merlons that rise UP from the wall line with clear
-      // crenel gaps, aligned across cells. Broad side-wall caps join the
-      // horizontal walks; merlon roofs share their grid.
-      // Drawn INSTEAD of the tier-9/12 extrusion + outline below.
-      if (type === 12) {
-        // Resolve the same owner identity and condition as the tower and
-        // polygon overlay. Returned colours already include weathering.
-        const material = buildingBackgroundMaterial(CastleStyles.get(castleOwner(col, row), !UNCLAIMED(col, row)));
-        const crest = material.rampart.woodTop ? material.wood : material.stone;
-        const _DBG = (typeof window !== 'undefined') && window.__RAMPART_DEBUG;
-        const STONE_LITE = crest.LITE, STONE_BODY = crest.BODY;
-        const STONE_SHADOW = crest.SHADOW, STONE_DARK = material.stone.DARK;
-        const STONE_FACE = material.stone.FACE, STONE_SIDE = material.stone.SIDE;
-        const MERLONS = material.rampart.merlons, SPAN = CELL_PX / MERLONS;
-        const MW = material.rampart.toothWidth, MOFF = (SPAN - MW) >> 1;
-        const TOOTH_H = material.rampart.toothHeight;
-        const CAP = material.rampart.topDepth;
-        const WALL = material.rampart.wallHeight;
-        // Each section sorts at its lowest masonry base in world metres.
-        // Towers and actors use the same ordinary ground-depth pass.
-        const si = (row + 2) * RING + (col + 2);
-        const ty = _ringTY[si], cm = rowCellM(scene, ty);
-        const northY = ty * scene.tileEdgeM + _ringIY[si] * cm;
-        const damage = CastleStyles.damageCell(castleOwner(col, row), _ringIX[si], _ringIY[si]);
-        const wallChip = (gx, x, y) => {
-          if (!damage) return;
-          gx.fillStyle(STONE_SHADOW, 0.9); gx.fillRect(x + damage.chip, y + 1, 2, 3);
-          gx.fillStyle(STONE_LITE, 0.7); gx.fillRect(x + damage.chip + 2, y + 3, 2, 1);
-        };
-        // Horizontal battlement crest: a low parapet at `baseY` with merlons
-        // rising UP from it, drawn into the supplied graphics layer `gx`. Teeth
-        // share the SPAN grid on every wall so front/back crenellations line up.
-        const crestH = (gx, x, baseY, dbgTint) => {
-          const body = dbgTint ?? STONE_BODY;
-          gx.fillStyle(body, 1);   gx.fillRect(x, baseY - CAP, CELL_PX, CAP);
-          gx.fillStyle(STONE_LITE, 1); gx.fillRect(x, baseY - CAP, CELL_PX, 1);
-          for (let i = 0; i < MERLONS; i++) {
-            if ((material.rampart.broken && i === 2) || (damage && i === damage.missing)) continue;
-            const mx = x + i * SPAN + MOFF;
-            Render.paintRampartTooth(gx, mx, baseY - CAP, MW, CAP, TOOTH_H,
-              STONE_FACE, STONE_LITE, STONE_SHADOW);
-          }
-        };
-        // South boundary projects its stone face beyond the floor.
-        if (wallEdge(col, row, 0, 1)) {
-          const gw = Render.rampartPiece(scene, northY + cm + WALL * cm / CELL_PX);
-          Render.paintMasonryFace(gw, sx, sy + CELL_PX, CELL_PX, WALL,
-            _DBG ? 0x30a030 : STONE_FACE, STONE_LITE, STONE_DARK, false);
-          crestH(gw, sx, sy + CELL_PX, _DBG ? 0x50c050 : undefined);
-          wallChip(gw, sx, sy + CELL_PX);
-        }
-        // North boundary rises into the cell above from its own ground line.
-        const SIDE_W = CAP;
-        if (wallEdge(col, row, 0, -1)) {
-          // The lower ground anchor paints in front. This band belongs to THIS
-          // cell and rises into the cell above — so it must also cover the FOOT
-          // of any side band descending to the step from a diagonal-above
-          // castle cell. Without the widening, that band's last 12px stuck out
-          // beside the crest at every stepped top edge / notch: the top wall
-          // did not paint over the side wall in the cell above.
-          const gb = Render.rampartPiece(scene, northY);
-          const extL = (T(col - 1, row - 1) === 12 && wallEdge(col - 1, row - 1, 1, 0)) ? SIDE_W : 0;
-          const extR = (T(col + 1, row - 1) === 12 && wallEdge(col + 1, row - 1, -1, 0)) ? SIDE_W : 0;
-          Render.paintMasonryFace(gb, sx - extL, sy - WALL, CELL_PX + extL + extR, WALL,
-            _DBG ? 0x3060c0 : STONE_FACE, STONE_LITE, STONE_DARK, false);
-          crestH(gb, sx, sy - WALL, _DBG ? 0x5080e0 : undefined);
-          wallChip(gb, sx, sy - WALL);
-          // SOLID crest-height shoulders over the widened columns — the crest
-          // rows there must be full stone, not tooth-and-gap, or the covered
-          // side band's last pixels still show through beside the teeth. This
-          // is what makes the descending band end flush at the band's TOP.
-          const shoulder = (x, w) => {
-            gb.fillStyle(_DBG ? 0x5080e0 : STONE_BODY, 1);
-            const lift = Math.ceil(TOOTH_H);
-            gb.fillRect(x, sy - WALL - CAP - lift, w, CAP + lift);
-            gb.fillStyle(STONE_LITE, 1);
-            gb.fillRect(x, sy - WALL - CAP - lift, w, 1);
-          };
-          if (extL) shoulder(sx - extL, extL);
-          if (extR) shoulder(sx + CELL_PX, extR);
-        }
-        // Side bands end at the south ground edge. At corners their tie
-        // rank leaves horizontal walls in front of the band.
-        const bandY = sy - (wallEdge(col, row, 0, -1) ? WALL + CAP : 0);
-        const bandBot = sy + (wallEdge(col, row, 0, 1) ? CELL_PX - CAP : CELL_PX);
-        const sideShade = (x, innerX) => {
-          const gb = Render.rampartPiece(scene, northY + (bandBot - sy) * cm / CELL_PX, 0);
-          gb.fillStyle(_DBG ? 0xc03030 : STONE_BODY, 1);   gb.fillRect(x, bandY, SIDE_W, bandBot - bandY);
-          gb.fillStyle(STONE_LITE, 1); gb.fillRect(x, bandY, 1, bandBot - bandY);
-          gb.fillStyle(_DBG ? 0xe06060 : STONE_LITE, 1);
-          // Crenel-grid dashes stay on the cell's own span; skip any dash the
-          // shortened bottom would clip so a half-dash can't fray the band end.
-          for (let i = 0; i < MERLONS; i++) {
-            const dy = sy + i * SPAN + MOFF;
-            if (dy + MW <= bandBot && !(material.rampart.broken && i === 2)
-              && (!damage || i !== damage.missing)) {
-              Render.paintRampartTooth(gb, x, dy, CAP, MW, TOOTH_H,
-                STONE_FACE, _DBG ? 0xe06060 : STONE_LITE, STONE_SHADOW);
-            }
-          }
-          // 1px darker line on the wall's INTERIOR edge so the side wall reads as
-          // a distinct band instead of blurring into the adjacent floor / wall.
-          gb.fillStyle(STONE_SHADOW, 1); gb.fillRect(innerX, bandY, 1, bandBot - bandY);
-          if (damage) {
-            gb.fillStyle(STONE_SHADOW, 0.9); gb.fillRect(x + 1, sy + damage.chip, 3, 2);
-          }
-        };
-        if (wallEdge(col, row, -1, 0)) sideShade(sx, sx + SIDE_W - 1);
-        if (wallEdge(col, row, 1, 0)) sideShade(sx + CELL_PX - SIDE_W, sx + CELL_PX - SIDE_W);
-        continue;
-      }
-      // South wall: tier-specific extrusion, a darker shade of the building
-      // tier colour projected one cell downward.
-      if (wallEdge(col, row, 0, 1)) {
-        const hex = buildingBackgroundColor(UNCLAIMED(col, row) && typeof UNCLAIMED_BUILDING_BASE !== 'undefined'
-          ? unclaimedMaterialColor(unclaimedShade(UNCLAIMED_BUILDING_BASE.faces[type]))
-          : SOUTH_FACE_COLOR[type] || 0x444444);
-        Render.paintMasonryFace(g, sx, sy + CELL_PX, CELL_PX, SOUTH_FACE_PX[type] || 7,
-          hex, BiomeProfiles.mixHex(hex, 0xffffff, 0.16), BiomeProfiles.mixHex(0x000000, hex, 0.65));
-      }
-      // Outer border — fillRect for independent H (4 px) / V (2 px) thickness.
-      // Vertical bars start below the top bar so corners are never double-painted
-      // (double 50% alpha at the same pixel makes corners darker / look rounded).
-      const B = 1;               // left / right border: 1 px
-      const BT = type === 12 ? 2 : 1;  // top border: 2 px for LARGE (castle), 1 px otherwise
-      g.fillStyle(0x000000, 0.5);
-      if (wallEdge(col, row, 0, -1)) g.fillRect(sx,               sy, CELL_PX, BT);
-      if (wallEdge(col, row, -1, 0)) g.fillRect(sx,               sy, B, CELL_PX);
-      if (wallEdge(col, row, 1, 0)) g.fillRect(sx + CELL_PX - B, sy, B, CELL_PX);
-    }
-  }
-  // ── Somebody else's ────────────────────────────────────────────────────
-  // A building the player hasn't taken back is washed toward dark green, so
-  // the map answers "what is mine" at a glance.
-  //
-  // ONE PASS OVER THE FINISHED CELLS, not a tint threaded through the fills above:
-  // a 35% wash composites the same as mixing every colour 35% toward it, and this
-  // way it cannot miss a part. It runs after the whole building loop because the
-  // tier 11 and 12 branches `continue`, so a per-cell wash would land UNDER the
-  // palisade and ramparts it must cover.
-  if (_washCells.length) {
-    // Paint into `gb`, which sits above the terrain graphics, so one pass covers
-    // the floor, extrusion/outline and pickets.
-    //
-    // Castle stones already use their claimed/unclaimed material palette;
-    // only the flat trim of other building tiers needs this wash.
-    const paint = (gx, colour, alpha) => {
-      gx.fillStyle(colour, alpha);
-      for (let i = 0; i < _washCells.length; i += 3) {
-        gx.fillRect(_washCells[i], _washCells[i + 1], CELL_PX, CELL_PX + _washCells[i + 2]);
-      }
-    };
-    const gbW = scene.rampartBackGfx || g;
-    paint(gbW, UNCLAIMED_WASH, UNCLAIMED_WASH_A);
-    paint(gbW, UNCLAIMED_MURK, UNCLAIMED_MURK_A);
-    _washCells.length = 0;
-  }
-  if (tiledWallsDirty) WallPerspective.finish(scene, 'tiled');
-  // Preserve wall-to-wall overlap within the background, independent of actors.
-  if (scene._uprightPieces.length) {
-    Render.sortWorldDepth(scene._uprightPieces);
-    scene.buildingWallContainer.sort('depth');
-  }
   // WHAT THIS LAYER STILL DOES: the unmapped-tile reveal, and nothing else.
   // The darkness (out-of-reach dim, underground dim, low-energy pink, falloff
   // rings) is the lightmap in src/lighting.js, derived from reachDimColor /
@@ -3640,68 +2503,6 @@ Render.drawCells = function drawCells(scene) {
   scene.gridContainer.setPosition(-fracX * CELL_PX, -fracY * CELL_PX);
 
   Render.drawTreasureMarks(scene);
-
-  // ── Fog of war ────────────────────────────────────────────────────────────
-  // Land the player has never been to is washed FOG_ALPHA grey when enabled. Load-bearing:
-  //
-  // 1. THE LAYER. It paints scene.fogTex, whose image sits at the very top of the
-  //    world display list (above sprites, rim haze, falloff and labels): a darkening
-  //    pass lower down only reaches part of the picture (objects stay lit and read as
-  //    stickers on dark ground). Fog covers everything, including POI name tablets.
-  //
-  // 2. THE DIRTY GATE. The image is identical frame to frame until the player
-  //    crosses a cell (borderDirty) or something is newly revealed (Fog.revision).
-  //    Between crossings the container just SCROLLS by the sub-cell fraction, so the
-  //    texture is laid out in whole cells; its 1-cell halo (-1..VIEW_CELLS) keeps
-  //    the scroll from exposing an unfogged edge.
-  //
-  // 3. IT IS A TEXTURE, NOT RECTS. The alpha is a continuous field (fogRampAlpha
-  //    over a distance field, bent by world-keyed wisps), sampled at FOG_SUB per
-  //    cell and smooth-upscaled to CELL_PX, so no 32px step shows. Walked ground
-  //    stays clear and the interior lands on FOG_ALPHA exactly: the wisp taper
-  //    (see fogAlphaAt) guarantees both.
-  if (scene.fogTex && scene.fogImage && scene.fogContainer) {
-    scene.fogContainer.setPosition(-fracX * CELL_PX, -fracY * CELL_PX);
-    const fogRev = (typeof Fog !== 'undefined') ? Fog.revision : 0;
-    // Underground has its own darkness (the torch bubble) and no persistent
-    // map to explore, so fog is a surface feature. Hide it on descent rather
-    // than leaving the last surface frame frozen over the cave.
-    const fogOn = typeof Fog !== 'undefined' && Fog.enabled && (scene.depth ?? 0) === 0;
-    // ...and the UNMAPPED VEIL: a cell whose tile hasn't arrived is already drawn as
-    // the animated survey-line fog, so a fully veiled cell is left alone and picked
-    // up as ordinary fog when its tile lands. That handover happens mid-fade on no
-    // cell crossing, so while anything on screen is veiled the pass stays dirty.
-    if (borderDirty || fogRev !== scene._fogRev || fogOn !== scene._fogWasOn
-        || scene._fogVeiled) {
-      scene._fogRev = fogRev;
-      scene._fogWasOn = fogOn;
-      let stillVeiled = false;
-      scene.fogImage.setVisible(fogOn);
-      if (fogOn) {
-        // Cells whose tile is still fully veiled are left to the survey-line
-        // shimmer, but the pass stays dirty while any of them is on screen.
-        for (let row = -1; row <= VIEW_CELLS && !stillVeiled; row++) {
-          for (let col = -1; col <= VIEW_CELLS; col++) {
-            if (VEIL(col, row) > 0) { stillVeiled = true; break; }
-          }
-        }
-        // The image is laid out in whole cells from the top-left of the halo;
-        // the container above carries the sub-cell scroll.
-        scene.fogImage.setPosition(scene.viewCenterX + (-1 - half) * CELL_PX,
-                                   scene.viewCenterY + (-1 - half) * CELL_PX);
-        // Only the actual repaint is timed; the dirty gate above skips the rest.
-        const _fogB = window.__boot;
-        if (_fogB) {
-          const _t0 = performance.now();
-          paintFogTexture(scene, VEIL, stillVeiled, baseCellIX, baseCellIY, half);
-          _fogB.tick('fog paint', performance.now() - _t0);
-        } else {
-          paintFogTexture(scene, VEIL, stillVeiled, baseCellIX, baseCellIY, half);
-        }
-      }
-      scene._fogVeiled = stillVeiled;
-    }
-  }
 };
 
 // Labels draw ABOVE the player (depth 50/51 against the player's 10), and a POI
@@ -4264,29 +3065,23 @@ Render.connectedWallOutline = function (mask, thickness) {
 // bands, the viewport or the set of visible pieces changes.
 Render.drawConnectedWallPrisms = function (scene, objectItems, plantItems, connectedArt) {
   const drawn = new Set();
-  const perspective = typeof WallPerspective !== 'undefined';
-  if (!perspective || !WallPerspective.active(scene)) {
-    if (perspective) WallPerspective.clear(scene, 'props');
-    scene._connectedWallKey = null;
-    return drawn;
+  const active = typeof WallPerspective !== 'undefined' && WallPerspective.active(scene);
+  const pieces = [], keys = [];
+  if (active) {
+    const collect = (item, o, art) => {
+      const piece = Render.connectedWallPiece(o, art);
+      if (!piece) return;
+      drawn.add(item);
+      const cell = worldMetersToAbsCell(scene, o.x, o.y);
+      pieces.push({ piece, cell });
+      keys.push(`${cell.cellIX}:${cell.cellIY}:${piece.art.profile}:${piece.mask}`);
+    };
+    for (const item of objectItems) collect(item, item.o, connectedArt?.get(item.o));
+    for (const item of plantItems) collect(item, item.p, null);
   }
-  const pc = viewAnchorCell(scene), base = viewAnchorAbsCell(scene, pc);
-  const fracX = pc.cx - Math.floor(pc.cx), fracY = pc.cy - Math.floor(pc.cy);
-  let key = `${base.cellIX}|${base.cellIY}|${viewBandKey(scene, pc, base.cellIY, (VIEW_CELLS - 1) / 2)}`
-    + `|${scene.viewCenterX}|${scene.viewCenterY}|${scene.viewLeft}|${scene.viewTop}|${scene.viewSize}|v${scene._vineRevision || 0}`;
-  const pieces = [];
-  const collect = (item, o, art) => {
-    const piece = Render.connectedWallPiece(o, art);
-    if (!piece) return;
-    drawn.add(item);
-    const cell = worldMetersToAbsCell(scene, o.x, o.y);
-    pieces.push({ piece, cell });
-    key += `|${cell.cellIX}:${cell.cellIY}:${piece.art.profile}:${piece.mask}`;
-  };
-  for (const item of objectItems) collect(item, item.o, connectedArt?.get(item.o));
-  for (const item of plantItems) collect(item, item.p, null);
-  Render.prismGroupPass(scene, 'props', '_connectedWallKey', key,
-    -fracX * CELL_PX, -fracY * CELL_PX, (group) => {
+  Render.prismGroupPass(scene, 'props', '_connectedWallKey',
+    { active, pieces, extraKey: `v${scene._vineRevision || 0}`, piecesKey: keys.join('|') },
+    (group, pc, fx, fy) => {
       // Walls and hedges keep one part per cell in the shared world sort. A
       // pass made only of low vines stays in the raised-prop layer and bakes
       // its retained Canvas triangles into one image until the key changes.
@@ -4298,7 +3093,7 @@ Render.drawConnectedWallPrisms = function (scene, objectItems, plantItems, conne
       if (!cacheVines) group.gfx._wallCanvasLayer = null;
       for (const { piece, cell } of pieces) {
         const centre = absCellScreenCentre(scene, pc, cell.cellIX, cell.cellIY);
-        const x0 = centre.x + fracX * CELL_PX - CELL_PX / 2, y0 = centre.y + fracY * CELL_PX - CELL_PX / 2;
+        const x0 = centre.x + fx - CELL_PX / 2, y0 = centre.y + fy - CELL_PX / 2;
         const profile = ObstacleStep.PROFILES[piece.art.profile];
         const height = profile.heightPx ?? profile.liftPx;
         const outline = Render.connectedWallOutline(piece.mask, piece.art.thickness);
@@ -4318,76 +3113,38 @@ Render.drawConnectedWallPrisms = function (scene, objectItems, plantItems, conne
 Render.drawGrassPrisms = function (scene, plantItems) {
   const drawn = new Set();
   if (typeof WallPerspective === 'undefined' || !WallMaterials.prepareGrass(scene)) return drawn;
-  const pc = viewAnchorCell(scene), base = viewAnchorAbsCell(scene, pc);
-  const fx = (pc.cx - Math.floor(pc.cx)) * CELL_PX, fy = (pc.cy - Math.floor(pc.cy)) * CELL_PX;
-  const pieces = [];
-  let key = `${scene.depth}|${base.cellIX}|${base.cellIY}|${viewBandKey(scene, pc, base.cellIY, (VIEW_CELLS - 1) / 2)}|${scene.viewCenterX}|${scene.viewCenterY}|${scene.viewSize}`;
+  const pieces = [], keys = [];
   for (const item of plantItems) {
     if (!WorldGen.isGrassCover({ ...item.p, kind: 'wildplant' }) || !item.p.wildId || item.p._pickedRemnant) continue;
     const cell = worldMetersToAbsCell(scene, item.p.x, item.p.y);
     const sparseClump = item.p._streetArt === 'grass_clump';
-    pieces.push({...cell, sparseClump}); drawn.add(item); key += `|${cell.cellIX}:${cell.cellIY}:${sparseClump}`;
+    pieces.push({ ...cell, sparseClump }); drawn.add(item);
+    keys.push(`${cell.cellIX}:${cell.cellIY}:${sparseClump}`);
   }
-  if (!pieces.length) { WallPerspective.clear(scene, 'grass'); scene._grassPrismKey = null; return drawn; }
-  Render.prismGroupPass(scene, 'grass', '_grassPrismKey', key, -fx, -fy, (group) => {
-    group.renderDepth = scene.depth ?? 0; group.perWall = true;
-    group.atlas = scene.textures.get(WallMaterials.GRASS.texture);
-    for (const cell of pieces) {
-      const at = absCellScreenCentre(scene, pc, cell.cellIX, cell.cellIY);
-      const x = at.x + fx - CELL_PX / 2, y = at.y + fy - CELL_PX / 2;
-      const points = [{ x, y }, { x: x + CELL_PX, y }, { x: x + CELL_PX, y: y + CELL_PX }, { x, y: y + CELL_PX }];
-      const faces = WallMaterials.geometry('grass', points, WallMaterials.GRASS.height,
-        { ...cell, cellSize: CELL_PX, underdark: WorldGen.floorProfile(scene.depth || 0)?.biome === 'underdark' });
-      // Keep each blade at its own root in the shared actor sort. Caching a
-      // whole cell at its centre put every blade behind an actor standing in
-      // the front half, including the blades that should cover their feet.
-      for (let blade = 0; blade < faces.length; blade += 2) {
-        const { x: cx, y: cy } = faces[blade].billboard;
-        const bladeScale = cell.sparseClump ? WallMaterials.GRASS.sparseScale : 1;
-        const half = WallMaterials.GRASS.width * bladeScale / 2;
-        WallPerspective.prism(scene, 'grass', [{ x: cx - half, y: cy - half }, { x: cx + half, y: cy - half },
-          { x: cx + half, y: cy + half }, { x: cx - half, y: cy + half }], 0, WallMaterials.GRASS.height * bladeScale,
-          { face: 0x7f7f46, top: 0x7f7f46, dark: 0x7f7f46 }, null, false,
-          { materialFaces: faces.slice(blade, blade + 2) });
+  Render.prismGroupPass(scene, 'grass', '_grassPrismKey',
+    { pieces, piecesKey: keys.join('|') }, (group, pc, fx, fy) => {
+      group.renderDepth = scene.depth ?? 0; group.perWall = true;
+      group.atlas = scene.textures.get(WallMaterials.GRASS.texture);
+      for (const cell of pieces) {
+        const at = absCellScreenCentre(scene, pc, cell.cellIX, cell.cellIY);
+        const x = at.x + fx - CELL_PX / 2, y = at.y + fy - CELL_PX / 2;
+        const points = [{ x, y }, { x: x + CELL_PX, y }, { x: x + CELL_PX, y: y + CELL_PX }, { x, y: y + CELL_PX }];
+        const faces = WallMaterials.geometry('grass', points, WallMaterials.GRASS.height,
+          { ...cell, cellSize: CELL_PX, underdark: WorldGen.floorProfile(scene.depth || 0)?.biome === 'underdark' });
+        // Keep each blade at its own root in the shared actor sort. Caching a
+        // whole cell at its centre put every blade behind an actor standing in
+        // the front half, including the blades that should cover their feet.
+        for (let blade = 0; blade < faces.length; blade += 2) {
+          const { x: cx, y: cy } = faces[blade].billboard;
+          const bladeScale = cell.sparseClump ? WallMaterials.GRASS.sparseScale : 1;
+          const half = WallMaterials.GRASS.width * bladeScale / 2;
+          WallPerspective.prism(scene, 'grass', [{ x: cx - half, y: cy - half }, { x: cx + half, y: cy - half },
+            { x: cx + half, y: cy + half }, { x: cx - half, y: cy + half }], 0, WallMaterials.GRASS.height * bladeScale,
+            { face: 0x7f7f46, top: 0x7f7f46, dark: 0x7f7f46 }, null, false,
+            { materialFaces: faces.slice(blade, blade + 2) });
+        }
       }
-    }
-  });
-  return drawn;
-};
-
-// Loose props share the wall mesh projection and actor depth sorting. Keep
-// vertices in cell space; sub-cell movement only offsets the retained group.
-Render.drawLowPolyProps = function (scene, items) {
-  const drawn = new Set();
-  if (typeof PropLowPoly === 'undefined' || typeof WallPerspective === 'undefined'
-      || !scene.textures?.exists(PropLowPoly.ATLAS.key)) return drawn;
-  const pc = viewAnchorCell(scene), base = viewAnchorAbsCell(scene, pc);
-  const fx = (pc.cx - Math.floor(pc.cx)) * CELL_PX, fy = (pc.cy - Math.floor(pc.cy)) * CELL_PX;
-  const pieces = [];
-  let key = `${scene.depth}|${base.cellIX}|${base.cellIY}|${viewBandKey(scene, pc, base.cellIY, (VIEW_CELLS - 1) / 2)}|${scene.viewCenterX}|${scene.viewCenterY}|${scene.viewSize}`;
-  for (const item of items) {
-    const o = item.o;
-    const kind = o.kind === 'chest' && chestLook(o).texKey === 'box' ? 'crate' : null;
-    if (!kind) continue;
-    if (typeof WorldArtProfile !== 'undefined' && WorldArtProfile.enabled
-        && WorldArtProfile.spec(o, scene, {}).key) continue;
-    const cell = worldMetersToAbsCell(scene, o.x, o.y);
-    const frame = chestLook(o).frame;
-    drawn.add(item); pieces.push({ o, kind, cell, frame });
-    key += `|${o.id}:${cell.cellIX}:${cell.cellIY}:${kind}:${frame}`;
-  }
-  if (!pieces.length) {
-    WallPerspective.clear(scene, 'looseProps'); scene._loosePropKey = null; return drawn;
-  }
-  Render.prismGroupPass(scene, 'looseProps', '_loosePropKey', key, -fx, -fy, (group) => {
-    group.perWall = true; group.renderDepth = scene.depth ?? 0;
-    group.atlas = scene.textures.get(PropLowPoly.ATLAS.key);
-    for (const { o, kind, cell, frame } of pieces) {
-      const at = absCellScreenCentre(scene, pc, cell.cellIX, cell.cellIY);
-      const mesh = PropLowPoly.geometry(kind, { x: at.x + fx, y: at.y + fy, id: o.id, frame });
-      WallPerspective.prism(scene, 'looseProps', mesh.points, 0, mesh.top, mesh.colors, null, true, mesh);
-    }
-  });
+    });
   return drawn;
 };
 
@@ -4404,36 +3161,32 @@ Render.drawRoadSignMeshes = function (scene, items) {
   const drawn = new Set();
   if (typeof StreetSigns === 'undefined' || typeof WallPerspective === 'undefined'
       || typeof WallMaterials === 'undefined' || typeof PropLowPoly === 'undefined') return drawn;
-  const pc = viewAnchorCell(scene), base = viewAnchorAbsCell(scene, pc);
-  const fx = (pc.cx - Math.floor(pc.cx)) * CELL_PX, fy = (pc.cy - Math.floor(pc.cy)) * CELL_PX;
-  const pieces = [];
-  let key = `${scene.depth}|${base.cellIX}|${base.cellIY}|${viewBandKey(scene, pc, base.cellIY, (VIEW_CELLS - 1) / 2)}|${scene.viewCenterX}|${scene.viewCenterY}|${scene.viewSize}`;
+  const pieces = [], keys = [];
   for (const item of items) {
     const o = item.o;
     if (o.kind !== 'roadsign') continue;
     const cell = worldMetersToAbsCell(scene, o.x, o.y);
     drawn.add(item); pieces.push({ o, cell });
-    key += `|${o.id}:${cell.cellIX}:${cell.cellIY}`;
-  }
-  if (!pieces.length) {
-    WallPerspective.clear(scene, 'roadSigns'); scene._roadSignKey = null; scene._roadSignMeshes = null; return drawn;
+    keys.push(`${o.id}:${cell.cellIX}:${cell.cellIY}`);
   }
   const pxPerM = CELL_PX / scene.cellM;
-  Render.prismGroupPass(scene, 'roadSigns', '_roadSignKey', key, -fx, -fy, (group) => {
-    group.perWall = true; group.renderDepth = scene.depth ?? 0;
-    const meshes = scene._roadSignMeshes = [];
-    for (const { o, cell } of pieces) {
-      const at = absCellScreenCentre(scene, pc, cell.cellIX, cell.cellIY);
-      const centre = absCellCenterMeters(scene, cell.cellIX, cell.cellIY);
-      const x = at.x + fx + (o.x - centre.x) * pxPerM, y = at.y + fy + (o.y - centre.y) * pxPerM;
-      const support = { x, y, order: group.blocks.length }, first = group.blocks.length;
-      for (const part of StreetSigns.mesh(o, { x, y, texel: roadSignTexel })) {
-        WallPerspective.prism(scene, 'roadSigns', part.points, 0, StreetSigns.ART.post.height, part.colors, support, true,
-          { materialFaces: part.faces, topOutline: PropLowPoly.outline(part.faces, StreetSigns.ART.ink) });
+  Render.prismGroupPass(scene, 'roadSigns', '_roadSignKey',
+    { pieces, piecesKey: keys.join('|'), onClear: () => { scene._roadSignMeshes = null; } },
+    (group, pc, fx, fy) => {
+      group.perWall = true; group.renderDepth = scene.depth ?? 0;
+      const meshes = scene._roadSignMeshes = [];
+      for (const { o, cell } of pieces) {
+        const at = absCellScreenCentre(scene, pc, cell.cellIX, cell.cellIY);
+        const centre = absCellCenterMeters(scene, cell.cellIX, cell.cellIY);
+        const x = at.x + fx + (o.x - centre.x) * pxPerM, y = at.y + fy + (o.y - centre.y) * pxPerM;
+        const support = { x, y, order: group.blocks.length }, first = group.blocks.length;
+        for (const part of StreetSigns.mesh(o, { x, y, texel: roadSignTexel })) {
+          WallPerspective.prism(scene, 'roadSigns', part.points, 0, StreetSigns.ART.post.height, part.colors, support, true,
+            { materialFaces: part.faces, topOutline: PropLowPoly.outline(part.faces, StreetSigns.ART.ink) });
+        }
+        meshes.push({ o, blocks: group.blocks.slice(first) });
       }
-      meshes.push({ o, blocks: group.blocks.slice(first) });
-    }
-  });
+    });
   return drawn;
 };
 
@@ -5207,7 +3960,6 @@ Render.drawObjects = function drawObjects(scene) {
     })).filter(it => Math.abs(it.dx) <= halfM + scene.cellM && Math.abs(it.dy) <= halfM + scene.cellM);
   // The buildings that sort with the world: the low-poly meshes, and the
   // prism path's per-wall parts (Home's interior without low-poly).
-  const lowPolyProps = Render.drawLowPolyProps(scene, filteredObj);
   const roadSignMeshes = Render.drawRoadSignMeshes(scene, filteredObj);
   const grassPrisms = Render.drawGrassPrisms(scene, plantedList);
   const zList = typeof BuildingLowPoly !== 'undefined' ? BuildingLowPoly.worldPieces(scene) : [];
@@ -5272,9 +4024,8 @@ Render.drawObjects = function drawObjects(scene) {
       // building_overlay.js drawHome) has no art to shadow.
       if (isBuilding(k)) { if (item._appearance?.visible) shadowList.push(item); continue; }
       if (!RENDER_SPEC[k]?.shadow) continue;
-      const foot = lowPolyProps.has(item)
-        ? { w: item.o.sightBlocking ? 27 : item.o.kind === 'chest' ? 14 : 17, footFromCentre: 0 }
-        : roadSignMeshes.has(item) ? { w: StreetSigns.ART.post.side + 4, footFromCentre: 0 }
+      const foot = roadSignMeshes.has(item)
+        ? { w: StreetSigns.ART.post.side + 4, footFromCentre: 0 }
         : item._appearance?.foot;
       if (foot) shadowList.push({ ...item, _foot: foot });
     }
@@ -5388,7 +4139,6 @@ Render.drawObjects = function drawObjects(scene) {
   // the building background; their sprite slots stay empty this frame.
   const prismDrawn = Render.drawConnectedWallPrisms(scene, filteredObj, plantedList, connectedArt);
   for (const item of grassPrisms) prismDrawn.add(item);
-  for (const item of lowPolyProps) prismDrawn.add(item);
   for (const item of roadSignMeshes) prismDrawn.add(item);
   const towerList = filteredObj.filter(({ o }) => o.kind === 'tower' && o.castle !== scene.save?.starterShopId);
   const nonTowerObj = (filteredObj.some(({ o }) => o.kind === 'tower') || prismDrawn.size)
@@ -6063,8 +4813,6 @@ Render.drawObjects = function drawObjects(scene) {
   }
 
   const _plantNow = Date.now();
-  const plantCanvasCache = scene._plantCanvasCache || (scene._plantCanvasCache = new Render.PlantCanvasCache(scene));
-  plantCanvasCache.begin();
   // The nest bush's swing, degrees; its beat length lives in NEST_BUSH_BEAT.
   const NEST_WIGGLE_DEG = 8;
   // The cells an enemy stands on this frame (the sim bubble's foes — the
@@ -6147,13 +4895,7 @@ Render.drawObjects = function drawObjects(scene) {
     // (the pool reset its rotation before this configure).
     Render.applyWorkImpact(s, Render.workImpactPose(scene._workProgress, p, performance.now()),
       s.x, s.y + (1 - placement.oy) * s.displayHeight);
-    // Only still, north-up, unchanged wildplants enter the Canvas row cache.
-    // Their data records remain in plantedList, so interaction and contact stay live.
-    const cacheable = !!scene._boot_still && !(scene.mapRot || 0) && p.wildId != null && wig < 0
-      && !isShinyFlora && weatherTint == null && !scene._workProgress && !s.rotation && !s.flipX && !s.flipY;
-    plantCanvasCache.offer(s, item, cacheable);
   });
-  for (const band of plantCanvasCache.flush()) setWorldDepth(band.image, band.depth);
 
   // Growth-timer corner badges: for a watered, still-growing crop, render the
   // minutes-until-next-stage in the top-left of its cell. ✓ when the timer
@@ -6437,15 +5179,13 @@ Render.drawObjects = function drawObjects(scene) {
       playerAuras.push({ dx: player.x - pWorldX, dy: player.y - pWorldY,
         aura: CONSUMABLE_SPEC.tome_frost_aura.aura });
     }
-    // The Comet Ring's fire (scene_consumables.js _tickCometAura —
-    // scene._cometAura): the disc is exactly as wide as the aura burns this
-    // frame, and brighter the more it is stoked.
-    const comet = scene._cometAura;
-    if (comet?.lit && comet.radiusCells > 0) {
+    // The Comet / Meteor Ring's fire: fixed steady aura disc whenever worn.
+    const comet = typeof jewelryCometAura === 'function' ? jewelryCometAura(scene.save) : null;
+    const cometR = comet ? (comet.radiusCells ?? comet.maxRadiusCells) : 0;
+    if (cometR > 0) {
       const player = playerWorldM(scene);
       playerAuras.push({ dx: player.x - pWorldX, dy: player.y - pWorldY,
-        aura: { texture: UNIQUE_JEWELRY.comet_ring.cometAura.texture, radiusCells: comet.radiusCells,
-          alpha: 0.55 + 0.4 * comet.intensity } });
+        aura: { texture: comet.texture, radiusCells: cometR, alpha: 0.8 } });
     }
     Render.renderAuras(scene, scene.playerAuraPool, playerAuras, project);
   }
@@ -6520,8 +5260,7 @@ Render.drawObjects = function drawObjects(scene) {
       const size = ELITE_RING_PX * giantMul(item.c.kind) * creatureInstScale(item.c);
       const key = item.band === 'outer' ? 'elite_ring' : 'elite_ring_inner';
       const ring = Combat.eliteRank(item.c).ring;
-      s.setTexture(Render.canvasTint(scene, key, ring),
-        Render.groundMarkFrame(scene, key, (pulseNow / 1000) * ELITE_RING_SPIN[item.band]));
+      s.setTexture(key, Render.groundMarkFrame(scene, key, (pulseNow / 1000) * ELITE_RING_SPIN[item.band]));
       // The baked circle is drawn top-down; GROUND_MARK.tilt lays it flat on
       // the ground in the map's tilted view.
       s.setOrigin(0.5, 0.5).setDisplaySize(size, size * GROUND_MARK.tilt)
@@ -6529,10 +5268,6 @@ Render.drawObjects = function drawObjects(scene) {
        .setTint(ring)
        .setAlpha(0.8 + 0.2 * Math.sin(pulseNow / 450 + (strHash31(item.c.id || '') % 7)));
     });
-    Render.setEliteWarp(scene, elites.filter(({ c }) => Combat.eliteRank(c).warp).map(({ dx, dy, c }) => {
-      const { x, y } = project(dx, dy);
-      return { x, y: y + CREATURE_GROUND_DY - 6 * creatureInstScale(c), scale: giantMul(c.kind) * creatureInstScale(c) };
-    }));
   }
 
   // Shiny light sources work on every renderer. When pre-FX is unavailable,

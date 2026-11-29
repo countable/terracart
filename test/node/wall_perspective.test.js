@@ -324,31 +324,6 @@
     WallPerspective.finish(s, 'polygon');
     assert.lt(0, group.gfx.triangles.length, 'retained geometry still renders');
   });
-  test('wall perspective: tiled cache compares exact scratch inputs and snapshots only on changes', () => {
-    const s = scene();
-    const types = new Int8Array([12, 12, 0]), owners = new Int32Array([1, 1, 0]);
-    const unclaimed = new Uint8Array([1, 1, 0]), synthetic = new Uint8Array([1, 1, 0]);
-    const phases = new Float32Array([0, 0, 0]);
-    const dirty = key => Render.tiledWallsDirty(s, key, types, owners, unclaimed, synthetic, phases);
-    assert.eq(dirty('cell|bands|mode|viewport'), true);
-    let frame = s._tiledWallFrame;
-    for (let i = 0; i < 10; i++) {
-      s.mapRot = i * 0.1;
-      assert.eq(dirty('cell|bands|mode|viewport'), false, 'compass frames retain tiled geometry');
-      assert.eq(s._tiledWallFrame, frame, 'no replacement snapshots on clean frames');
-    }
-    for (const array of [types, owners, unclaimed, synthetic, phases]) {
-      array[0] += 1;
-      assert.eq(dirty('cell|bands|mode|viewport'), true, 'each exact ring input invalidates');
-      assert.eq(dirty('cell|bands|mode|viewport'), false, 'new input stabilizes immediately');
-      frame = s._tiledWallFrame;
-    }
-    owners[0] += 1; owners[1] -= 1;
-    assert.eq(dirty('cell|bands|mode|viewport'), true, 'equal-sum ownership changes cannot collide');
-    assert.eq(dirty('new-cell|bands|mode|viewport'), true, 'projection key changes rebuild');
-    s._tiledWallFrame = null;
-    assert.eq(dirty('new-cell|bands|mode|viewport'), true, 'mode/depth invalidation rebuilds on return');
-  });
 
   test('wall perspective: a per-wall group draws one world-sorted part per block, anchored at its sort point', () => {
     // Home's interior without the low-poly path: the prism walls used to be

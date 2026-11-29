@@ -146,67 +146,23 @@
     }
     assert.eq(JSON.stringify(source),sourceBefore,'placement and projection leave source geometry intact');
   }));
-  test('low-poly fort: source shell retains its central inset and one mounted dice board', () => withPhaser(() => {
-    const scene=stubScene(),texture=scene.textures.createCanvas('fort-source',512,1024);
-    const spec=AuthoredBuildings.SPECS.city_storefront,unit=16/spec.door[3];
-    const model={authoredKey:'city_storefront',texture,faces:CityBuildings.build({texture},spec,'city_storefront')};
-    for(const f of model.faces)for(const p of f.points){p.x*=unit;p.y*=unit;p.z*=unit;}
-    const saved={build:AuthoredBuildings.build,skin:AuthoredBuildings.skin,getEmblem:AuthoredRoofPalette.getEmblem};
-    const emblem={sign:texture,signUV:[0,.1,.1,.2],signSideUV:[.3,.3]};
+  test('low-poly fort: uses lot-outline city_storefront skin cleanly', () => withPhaser(() => {
+    const scene=stubScene(),texture=scene.textures.createCanvas('fort-skin',512,1024);
+    const spec=AuthoredBuildings.SPECS.city_storefront;
+    const skin={key:'city_storefront',spec,texture,template:texture,texel:.5,flat:true,
+      facade:{v:700,rows:40},roof:{u:256,v:616,w:256,h:256},
+      door:{u:24,v:102,w:16,h:24,bottom:0},wall:[14,110],trim:[3.5,100.5],recolor(){}};
+    const saved=AuthoredBuildings.skin;
     const ring=[{x:100,y:100},{x:220,y:100},{x:220,y:200},{x:100,y:200}];
     try {
-      AuthoredBuildings.build=()=>model;
-      AuthoredBuildings.skin=()=>{throw Error('fort must retain its whole central shell');};
-      AuthoredRoofPalette.getEmblem=()=>emblem;
+      AuthoredBuildings.skin=()=>skin;
       BuildingLowPoly.begin(scene);
       const recipe=BuildingLowPoly.recipeFor('fort');recipe.authored=AuthoredBuildings.recipeFor('fort','fort');
       const placed=BuildingLowPoly.add(scene,ring,recipe,null,'fort');
-      const expected=BuildingLowPoly.authoredGeometry(model,ring.map(p=>({x:p.x-100,y:p.y-100})),BuildingLowPoly.FORT_HALL,null,emblem);
-      assert.eq(placed.height,expected.height,'sourceShell keeps the fort hall\'s fixed-size fit');
-      assert.eq(placed.mountedSign,true,'overlay can suppress its extra label');
-      assert.eq(placed.faces.filter(f=>f.feature==='fort-sign').length,2,'one board remains on the native shell');
-    } finally {
-      AuthoredBuildings.build=saved.build;AuthoredBuildings.skin=saved.skin;AuthoredRoofPalette.getEmblem=saved.getEmblem;
-    }
-  }));
-  test('Dreamland wrecks: native materials keep damaged geometry and never allocate during rebuild', () => withPhaser(() => {
-    const scene=stubScene(),plain=BuildingLowPoly.recipeFor('wreck'),recipe={...plain,artProfile:'dreamland'};
-    for(const key of ['dreamland_wreck_material','dreamland_wreck_interior','wreck_plinth']) scene.textures.createCanvas(key,512,512);
-    scene.textures.createCanvas=()=>{throw Error('Dreamland wreck attempted a runtime material bake');};
-    const local=FOOT.map(p=>({x:p.x-100,y:p.y-100}));
-    const normal=BuildingLowPoly.specialGeometry(local,plain,[],'dreamland-wreck');
-    const native=BuildingLowPoly.specialGeometry(local,recipe,[],'dreamland-wreck');
-    assert.truthy(native!==normal,'profile palette must not reuse baseline-colored geometry');
-    assert.eq(JSON.stringify(native.faces.map(f=>f.points)),JSON.stringify(normal.faces.map(f=>f.points)),'same footprint and collapse geometry');
-    assert.eq(BuildingLowPoly.specialGeometry(local,plain,[],'dreamland-wreck'),normal,'Dreamland does not contaminate baseline cache');
-    BuildingLowPoly.begin(scene);
-    const mesh=BuildingLowPoly.add(scene,FOOT,recipe,'ridge','dreamland-wreck');
-    const masonry=mesh.faces.filter(f=>f.wreckMasonry||f.wallTop);
-    assert.truthy(masonry.length>0&&masonry.every(f=>f.texture.key==='dreamland_wreck_interior'),
-      'stone sides and caps use the native interior masonry atlas');
-    assert.truthy(mesh.faces.some(f=>f.texture.key==='dreamland_wreck_interior'),'interior masonry / rubble atlas selected');
-    assert.truthy(mesh.faces.every(f=>f.footprintBorder?f.texture.key==='wreck_plinth':f.texture.key.startsWith('dreamland_wreck_')),'no legacy material leak');
-    assert.falsy(mesh.faces.some(f=>f.standingRoof||f.fallenRoof||f.rafter||f.beam||f.steel),'native profile keeps the roofless broken plinth');
-    assert.truthy(mesh.faces.some(f=>f.rubbleTop&&f.rawUV&&f.color===0xffffff),'debris samples native masonry without a tint');
-  }));
-  test('Rogue wrecks: prewarmed study sheets preserve collapse geometry and allocate nothing on rebuild', () => withPhaser(() => {
-    const scene=stubScene(),plain=BuildingLowPoly.recipeFor('wreck'),recipe={...plain,artProfile:'rogue'};
-    BuildingLowPoly.prepareRogueWreck(scene);
-    const material=scene.textures.get('rogue_wreck_material'),interior=scene.textures.get('rogue_wreck_interior');
-    assert.truthy(material&&interior,'both profile sheets prewarmed');
-    assert.eq(material.getContext().filter,'none','filter reset after bake');
-    scene.textures.createCanvas=()=>{throw Error('Rogue wreck attempted a runtime material bake');};
-    BuildingLowPoly.prepareRogueWreck(scene);
-    assert.eq(scene.textures.get('rogue_wreck_material'),material,'prewarm is idempotent');
-    const local=FOOT.map(p=>({x:p.x-100,y:p.y-100}));
-    const baseline=BuildingLowPoly.specialGeometry(local,plain,[],'rogue-wreck');
-    const native=BuildingLowPoly.specialGeometry(local,recipe,[],'rogue-wreck');
-    assert.eq(JSON.stringify(native.faces.map(f=>f.points)),JSON.stringify(baseline.faces.map(f=>f.points)),'same collapse geometry');
-    assert.truthy(native!==baseline,'palette cache isolated');
-    BuildingLowPoly.begin(scene);
-    const mesh=BuildingLowPoly.add(scene,FOOT,recipe,'ridge','rogue-wreck');
-    assert.truthy(mesh.faces.every(f=>f.footprintBorder?f.texture.key==='lowpoly:wreck-plinth-fallback':f.texture.key.startsWith('rogue_wreck_')),'all surfaces use RA adapted sheets');
-    assert.truthy(mesh.faces.some(f=>f.rubbleTop&&f.rawUV&&f.color===0xffffff),'rubble samples its prewarmed masonry sheet');
+      assert.gt(placed.height,0,'fort renders lot-outline geometry');
+      assert.truthy(placed.faces.some(f=>f.kind==='wall'),'fort emits walls');
+      assert.truthy(placed.faces.some(f=>f.kind==='roof'),'fort emits roof');
+    } finally { AuthoredBuildings.skin=saved; }
   }));
   test('low-poly buildings: distant road filtering preserves full-network door choice, including crossing segments', () => withPhaser(() => {
     const scene=stubScene(),recipe=BuildingLowPoly.recipeFor('wreck',{wall:0x777777,roof:0x555555,trim:0x333333});

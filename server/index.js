@@ -2,54 +2,43 @@
 //
 // One tiny WebSocket server that lets players SEE each other. It holds no game
 // state: every client keeps its own save, and the server only fans out
-// "where I am" messages, plus enemy frames (hit, damage, state, seen, dead,
-// battle, aggro, group) so nearby players' copies of the same deterministic enemy take the
-// same damage, die together, agree on encounter sizes, fight the same castle
-// battle and chase the same player. What it does own is the roster — it assigns
-// ids, pins each socket's name + colour from its hello, and tells everyone when a player
-// arrives or leaves — so a client can never impersonate another.
+// "where I am" messages, plus co-op enemy frames (hit, seen, dead, battle,
+// boss) so nearby players' copies of the same deterministic enemy take shared
+// hits, die together, and share citadel/boss fights. What it does own is the
+// roster — it assigns ids, pins each socket's name + colour from its hello,
+// and tells everyone when a player arrives or leaves — so a client can never
+// impersonate another.
 //
 // Wire protocol (JSON text frames, one object per frame):
 //   client → server
-//     { t:'hello', name, color, x, y, fx, fy, m, d, e, g, v }  first frame; name required
-//     { t:'p', x, y, fx, fy, m, d, e, g, v }          position update (≤ MAX_MSGS_PER_S)
-//     { t:'ping', x, y, label }                       "look here" (≤ 1 per PING_GAP_MS)
-//     { t:'hit', id, f, left, d, k? }                 my side damaged enemy `id`   ┐
-//     { t:'damage', id, f, left, d, o, u, gen, k? }  cumulative retry/world damage │
-//     { t:'state', id, d, gen, s }                  elected publisher's snapshot │
-//     { t:'seen', ids:[id...], d }                    these enemies are alive here │ ≤ MAX_ENEMY_FRAMES_PER_S
-//     { t:'dead', ids:[id...], d }                    these enemies are dead (reply)│ together; extras
-//     { t:'battle', key, startedAt, d }               my castle battle is on       │ dropped, not fatal
-//     { t:'boss', key, startedAt, d, tier, x, y, h }  my boss's head pose (feed)   │
-//     { t:'aggro', eid, pid, d }                      enemy `eid` is after player `pid` │
-//     { t:'group', groups:[{id,p}...], d }            encounter party-size high-water marks ┘
+//     { t:'hello', name, color, x, y, fx, fy, m, d, e }  first frame; name required
+//     { t:'p', x, y, fx, fy, m, d, e }                   position update (≤ MAX_MSGS_PER_S)
+//     { t:'ping', x, y, label }                          "look here" (≤ 1 per PING_GAP_MS)
+//     { t:'hit', id, f, left, d, k? }                    my side damaged enemy `id`    ┐
+//     { t:'seen', ids:[id...], d }                       these enemies are alive here  │ ≤ MAX_ENEMY_FRAMES_PER_S
+//     { t:'dead', ids:[id...], d }                       these enemies are dead (reply)│ together; extras
+//     { t:'battle', key, startedAt, d }                  my castle battle is on        │ dropped, not fatal
+//     { t:'boss', key, startedAt, d, tier, x, y, h }     my boss's head pose (feed)    ┘
 //   server → client
-//     { t:'welcome', id, peers:[<peer>...] }          reply to hello; peers = everyone else
-//     { t:'join',  ...<peer> }                        someone new said hello
-//     { t:'p',     id, x, y, fx, fy, m, d, e, g, v }  a peer moved (within INTEREST_PX only)
-//     { t:'ping',  id, name, color, x, y, label }     a peer pinged a spot (within INTEREST_PX)
-//     { t:'hit',   id, eid, f, left, d, k? }          a peer damaged enemy `eid` (within INTEREST_PX)
-//     { t:'damage', id, eid, f, left, d, o, u, gen, k? } cumulative damage evidence
-//     { t:'state', id, eid, d, gen, s }              event-driven enemy snapshot
-//     { t:'seen',  id, ids, d }                       a peer has these enemies loaded, alive (within INTEREST_PX)
-//     { t:'dead',  id, ids, d }                       a peer knows these enemies are dead (within INTEREST_PX)
-//     { t:'battle', id, key, startedAt, d }           a peer's castle battle (within INTEREST_PX)
-//     { t:'boss', id, key, startedAt, d, tier, x, y, h }  a peer's boss head pose (within INTEREST_PX)
-//     { t:'aggro', id, eid, pid, d }                  a peer's copy of `eid` targets `pid` (within INTEREST_PX)
-//     { t:'group', id, groups, d }                   a peer's encounter sizes (within INTEREST_PX)
-//     { t:'leave', id }                               a peer's socket closed
-//     { t:'error', reason }                           then the socket is closed
-//   <peer> = { id, name, color, x, y, fx, fy, m, d, e, g, v }
+//     { t:'welcome', id, peers:[<peer>...] }             reply to hello; peers = everyone else
+//     { t:'join',  ...<peer> }                           someone new said hello
+//     { t:'p',     id, x, y, fx, fy, m, d, e }           a peer moved (within INTEREST_PX only)
+//     { t:'ping',  id, name, color, x, y, label }        a peer pinged a spot (within INTEREST_PX)
+//     { t:'hit',   id, eid, f, left, d, k? }             a peer damaged enemy `eid` (within INTEREST_PX)
+//     { t:'seen',  id, ids, d }                          a peer has these enemies loaded, alive (within INTEREST_PX)
+//     { t:'dead',  id, ids, d }                          a peer knows these enemies are dead (within INTEREST_PX)
+//     { t:'battle', id, key, startedAt, d }              a peer's castle battle (within INTEREST_PX)
+//     { t:'boss', id, key, startedAt, d, tier, x, y, h } a peer's boss head pose (within INTEREST_PX)
+//     { t:'leave', id }                                  a peer's socket closed
+//     { t:'error', reason }                              then the socket is closed
+//   <peer> = { id, name, color, x, y, fx, fy, m, d, e }
 //
 // Coordinates are z=14 Web-Mercator world PIXELS (WorldGen.lonLatToWorldPx) —
 // absolute, so two saves anchored at different homes still agree on where a
 // player stands. fx/fy is the facing vector, m = 1 while walking, d = cave
 // depth (0 = surface). Clients only draw peers at their own depth.
 // e is the player's energy (their health) as a fraction of its cap, clamped to
-// [0, 1] (1 when absent — an old client); g the targeting flags the enemy AI
-// reads about a player (src/multiplayer.js TARGET_FLAGS: downed, hidden, kerb,
-// warded, fireside), an integer 0..MAX_FLAGS (0 when malformed); v the cells
-// the player's gear takes off an enemy's vision, an integer 0..MAX_VISION_CUT.
+// [0, 1] (1 when absent — an old client).
 // A hit's `id`/`eid` is the enemy's deterministic creature id, `f` the damage
 // as a fraction of its max HP (0 < f ≤ 1), `left` the sender's resulting HP
 // fraction, and `k: 1` says the sender's side KILLED it — authoritative: every
@@ -57,29 +46,6 @@
 // when the killing damage was already sent). A malformed enemy frame is
 // dropped, never fatal; a client that does not know a frame type ignores it,
 // so old clients keep working.
-// `seen` / `dead` carry 1..MAX_IDS enemy ids (same charset): a client
-// announces the enemies it has newly loaded, and any peer that knows one is
-// dead answers to everyone nearby, so a player who missed a kill learns it.
-// `battle` names a castle (CASTLE_KEY_RE — src/houses.js CASTLE_KEY_RE) and
-// the epoch-ms its battle started; receivers adopt or merge it (the earlier
-// start wins). `boss` names a boss fight (BOSS_KEY_RE — the serpent a Serpent
-// Idol raised, src/scene_boss.js), its epoch-ms start and its head's world-px
-// pose and heading (radians); receivers adopt the fight and follow it. `aggro` says the sender's copy of enemy `eid` chose player
-// `pid` (a relay id) as its target. `group` carries 1..MAX_IDS encounter IDs
-// (the same charset) and integer party sizes 2..MAX_GROUP_PARTY. Receivers
-// merge each encounter's size upward; the relay stores no encounter state.
-// Depth is carried unchanged, as for other enemy frames; clients filter it.
-//
-// New clients advertise enemySync:1 in hello; welcome advertises server
-// support, and peer views carry each client's capability. Upgraded hits also
-// carry o (stable page-session origin), u (cumulative normalized damage), gen
-// (0 or the castle battle start), and optional s. Retries and world damage
-// use `damage`, which old clients ignore instead of applying duplicate deltas.
-// State s={q,h,x,y,v,m,pid?}: publisher sequence, current HP fraction, world
-// pixel position, complete origin/total vector, bounded movement fields and
-// target. Timer fields in m are relative milliseconds. The relay validates
-// these fields; clients elect the publisher and enforce depth/life/sequence.
-// State is sent on hits and seen requests, with no position heartbeat.
 //
 // Run: node index.js            (PORT env, default 8787)
 // Test: node test.js
@@ -103,22 +69,14 @@ const PING_GAP_MS = 2000;
 // Inbound frames per second per socket before we cut it off — the client
 // sends at ≤ 10 Hz plus a 15 s heartbeat, so 30 is generous.
 const MAX_MSGS_PER_S = 30;
-// All enemy frames, including state and damage retries, share that budget.
-// The client reserves at most 12 frames for batched damage and coordinates
-// its other channels within the remaining allowance (src/multiplayer.js).
-// Frames past this cap are dropped silently rather
-// than closing the socket. 8 Hz positions + 20 stays inside MAX_MSGS_PER_S.
+// All enemy frames share one budget. Frames past this cap are dropped silently
+// rather than closing the socket. 8 Hz positions + 20 stays inside MAX_MSGS_PER_S.
 const MAX_ENEMY_FRAMES_PER_S = 20;
 const ENEMY_ID_RE = /^[A-Za-z0-9_:.%|,\/-]{1,96}$/;   // src/enemy_spawns.js SHARED_ID_RE
 const MAX_IDS = 32;
-const MAX_GROUP_PARTY = 32;
-// A full group batch can contain 32 × 96-character IDs plus party sizes
-// (under 4 KiB including JSON). Keep room for the largest legal batch.
 const MAX_PAYLOAD_BYTES = 4096;
 const CASTLE_KEY_RE = /^b_-?\d{1,9}_-?\d{1,9}$/;    // src/houses.js CASTLE_KEY_RE
 const BOSS_KEY_RE = /^serpent_\d{1,16}$/;          // src/multiplayer.js BOSS_KEY_RE
-const MAX_FLAGS = 255;        // presence `g`: a byte of targeting flags
-const MAX_VISION_CUT = 15;    // presence `v`: cells off an enemy's sight
 // A socket that has not answered a ping in this long is dead (phone locked,
 // tunnel dropped) — close it so its ghost leaves the roster.
 const PING_MS = 20000;
@@ -164,12 +122,8 @@ function cleanColor(raw) {
 function num(v, fallback = 0) {
   return Number.isFinite(v) ? v : fallback;
 }
-// Presence extras: a malformed value falls back rather than failing the frame.
 function cleanEnergy(v, fallback = 1) {
   return Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 100) / 100 : fallback;
-}
-function cleanSmallInt(v, max, fallback = 0) {
-  return Number.isInteger(v) && v >= 0 ? Math.min(max, v) : fallback;
 }
 // A well-formed battle's relayed fields, or null to drop it.
 function cleanBattle(msg) {
@@ -193,23 +147,6 @@ function cleanBoss(msg) {
   if (!coordinate(x) || !coordinate(y) || !Number.isFinite(h) || Math.abs(h) > 1000) return null;
   return { key, startedAt, d, x, y, h, tier };
 }
-// A well-formed aggro's relayed fields, or null to drop it.
-function cleanAggro(msg) {
-  const { eid, pid, d } = msg;
-  if (typeof eid !== 'string' || !ENEMY_ID_RE.test(eid)) return null;
-  if (!Number.isSafeInteger(pid) || pid <= 0) return null;
-  if (!Number.isInteger(d) || d < 0) return null;
-  return { eid, pid, d };
-}
-// Event-driven enemy state. Keep the complete damage vector or reject it:
-// truncating it would make a receiver count acknowledged damage again.
-const { cleanEnemyState, SYNC_ORIGIN_RE, SYNC_MAX_ORIGINS, SYNC_MAX_TOTAL } = require('../src/enemy_protocol.js');
-function cleanState(msg) {
-  if (typeof msg.id !== 'string' || !ENEMY_ID_RE.test(msg.id) || !Number.isInteger(msg.d) || msg.d < 0 ||
-      !Number.isSafeInteger(msg.gen) || msg.gen < 0) return null;
-  const s = cleanEnemyState(msg.s);
-  return s ? { eid: msg.id, d: msg.d, gen: msg.gen, s } : null;
-}
 // A well-formed hit's relayed fields, or null to drop it.
 function cleanHit(msg) {
   const { id, f, left, d, k } = msg;
@@ -219,18 +156,7 @@ function cleanHit(msg) {
   if (!Number.isFinite(f) || f < 0 || f > 1 || (f === 0 && !kill)) return null;
   if (!Number.isFinite(left) || left < 0 || left > 1) return null;
   if (!Number.isInteger(d) || d < 0) return null;
-  const out = kill ? { eid: id, f, left, d, k: 1 } : { eid: id, f, left, d };
-  if (msg.o !== undefined || msg.u !== undefined || msg.gen !== undefined || msg.s !== undefined) {
-    if (typeof msg.o !== 'string' || !SYNC_ORIGIN_RE.test(msg.o) || !Number.isFinite(msg.u) || msg.u < 0 || msg.u > SYNC_MAX_TOTAL ||
-        !Number.isSafeInteger(msg.gen) || msg.gen < 0) return null;
-    Object.assign(out, { o: msg.o, u: msg.u, gen: msg.gen });
-    if (msg.s !== undefined) {
-      const s = cleanEnemyState(msg.s);
-      if (!s) return null;
-      out.s = s;
-    }
-  }
-  return out;
+  return kill ? { eid: id, f, left, d, k: 1 } : { eid: id, f, left, d };
 }
 // A well-formed seen / dead list's relayed fields, or null to drop it.
 function cleanIds(msg) {
@@ -241,36 +167,24 @@ function cleanIds(msg) {
   return { ids, d };
 }
 
-// Reject a malformed group batch in full: never relay a partial agreement.
-function cleanGroups(msg) {
-  const { groups, d } = msg;
-  if (!Array.isArray(groups) || groups.length < 1 || groups.length > MAX_IDS) return null;
-  if (!Number.isInteger(d) || d < 0) return null;
-  if (!groups.every(g => g && typeof g === 'object' && !Array.isArray(g) &&
-      typeof g.id === 'string' && ENEMY_ID_RE.test(g.id) &&
-      Number.isInteger(g.p) && g.p >= 2 && g.p <= MAX_GROUP_PARTY)) return null;
-  return { groups: groups.map(({ id, p }) => ({ id, p })), d };
-}
-
 // The enemy frames: one shared budget, each with its own cleaner.
 // A Map, not an object literal: `constructor` or `__proto__` is no frame type.
-const ENEMY_FRAMES = new Map([['hit', cleanHit], ['damage', msg => msg.o === undefined ? null : cleanHit(msg)], ['state', cleanState], ['seen', cleanIds], ['dead', cleanIds],
-                              ['battle', cleanBattle], ['boss', cleanBoss], ['aggro', cleanAggro], ['group', cleanGroups]]);
+const ENEMY_FRAMES = new Map([['hit', cleanHit], ['seen', cleanIds], ['dead', cleanIds],
+                              ['battle', cleanBattle], ['boss', cleanBoss]]);
 
 function createRelay(server) {
   const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD_BYTES });
-  const clients = new Map();   // id → { ws, id, name, color, x, y, fx, fy, m, d, e, g, v, lastPingAt }
+  const clients = new Map();   // id → { ws, id, name, color, x, y, fx, fy, m, d, e, lastPingAt }
                                // (the liveness flag + frame budget live on ws itself: ws.alive / ws.budget)
   let nextId = 1;
 
-  const peerView = (c) => ({ id: c.id, name: c.name, color: c.color, x: c.x, y: c.y, fx: c.fx, fy: c.fy, m: c.m, d: c.d,
-                             e: c.e, g: c.g, v: c.v, ...(c.enemySync ? { enemySync: 1 } : {}) });
+  const peerView = (c) => ({ id: c.id, name: c.name, color: c.color, x: c.x, y: c.y, fx: c.fx, fy: c.fy, m: c.m, d: c.d, e: c.e });
   const broadcast = (msg, except) => { for (const c of clients.values()) if (c !== except) sendFrame(c.ws, msg); };
   const applyPos = (c, msg) => {
     c.x = num(msg.x, c.x); c.y = num(msg.y, c.y);
     c.fx = num(msg.fx, c.fx); c.fy = num(msg.fy, c.fy);
     c.m = msg.m ? 1 : 0; c.d = Math.max(0, num(msg.d, c.d) | 0);
-    c.e = cleanEnergy(msg.e); c.g = cleanSmallInt(msg.g, MAX_FLAGS); c.v = cleanSmallInt(msg.v, MAX_VISION_CUT);
+    c.e = cleanEnergy(msg.e);
   };
   const fail = (ws, reason) => { sendFrame(ws, { t: 'error', reason }); if (ws.readyState === ws.OPEN) ws.close(1008, reason); };
   // Fan a frame out to everyone within earshot of `me` (never back to me).
@@ -300,17 +214,16 @@ function createRelay(server) {
         if (msg.t !== 'hello') return fail(ws, 'hello-first');
         const name = cleanName(msg.name);
         if (!name) return fail(ws, 'name');
-        me = { ws, id: nextId++, name, color: cleanColor(msg.color), x: 0, y: 0, fx: 0, fy: 1, m: 0, d: 0, e: 1, g: 0, v: 0 };
-        me.enemySync = msg.enemySync === 1;
+        me = { ws, id: nextId++, name, color: cleanColor(msg.color), x: 0, y: 0, fx: 0, fy: 1, m: 0, d: 0, e: 1 };
         applyPos(me, msg);
         clients.set(me.id, me);
-        sendFrame(ws, { t: 'welcome', id: me.id, enemySync: 1, peers: [...clients.values()].filter(c => c !== me).map(peerView) });
+        sendFrame(ws, { t: 'welcome', id: me.id, peers: [...clients.values()].filter(c => c !== me).map(peerView) });
         broadcast({ t: 'join', ...peerView(me) }, me);
         return;
       }
       if (msg.t === 'p') {
         applyPos(me, msg);
-        nearby(me, { t: 'p', id: me.id, x: me.x, y: me.y, fx: me.fx, fy: me.fy, m: me.m, d: me.d, e: me.e, g: me.g, v: me.v });
+        nearby(me, { t: 'p', id: me.id, x: me.x, y: me.y, fx: me.fx, fy: me.fy, m: me.m, d: me.d, e: me.e });
         return;
       }
       if (msg.t === 'ping') {
@@ -363,36 +276,17 @@ function createRelay(server) {
 // Plain HTTP on the same port: GET / reports how many players are online, so a
 // browser tab (or a deploy check) can tell the service is up without a socket.
 function createServer(options = {}) {
-  const { createGeometryService, parseTile } = require('./geometry');
   const { createWeatherService, parsePoint } = require('./weather');
-  const geometry = options.geometry || createGeometryService(options.geometryOptions);
   const weather = options.weather || createWeatherService(options.weatherOptions);
   const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json');
-    if (req.url.startsWith('/geometry/')) {
-      res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-      if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
-      if (req.method !== 'GET') { res.writeHead(405); res.end(JSON.stringify({ error: 'GET required' })); return; }
-      try {
-        const tile = parseTile(new URL(req.url, 'http://localhost'));
-        const value = await geometry.get(tile);
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        res.end(JSON.stringify(value));
-      } catch (error) {
-        res.statusCode = error.status || 503;
-        res.setHeader('Cache-Control', 'no-store');
-        res.end(JSON.stringify({ error: error.status ? error.message : 'Geometry service unavailable' }));
-      }
-      return;
-    }
     if (req.url === '/weather' || req.url.startsWith('/weather?')) {
       res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
       if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
       if (req.method !== 'GET') { res.writeHead(405); res.end(JSON.stringify({ error: 'GET required' })); return; }
       try {
-        const point = parsePoint(new URL(req.url, 'http://localhost'));
-        const value = await weather.get(point);
+        const value = await weather.get(parsePoint(new URL(req.url, 'http://localhost')));
         res.setHeader('Cache-Control', 'public, max-age=300');
         res.end(JSON.stringify(value));
       } catch (error) {
@@ -414,7 +308,6 @@ if (require.main === module) {
 }
 
 // What server/test.js drives; nothing else requires this module.
-module.exports = { createServer, cleanName, cleanLabel, cleanHit, cleanIds, cleanBattle, cleanBoss, cleanAggro, cleanGroups, cleanEnemyState, cleanState, cleanEnergy, cleanSmallInt,
-                   SYNC_MAX_ORIGINS, SYNC_MAX_TOTAL,
-                   INTEREST_PX, MAX_MSGS_PER_S, MAX_ENEMY_FRAMES_PER_S, MAX_IDS, MAX_GROUP_PARTY, MAX_FLAGS, MAX_VISION_CUT,
+module.exports = { createServer, cleanName, cleanLabel, cleanHit, cleanIds, cleanBattle, cleanBoss, cleanEnergy,
+                   INTEREST_PX, MAX_MSGS_PER_S, MAX_ENEMY_FRAMES_PER_S, MAX_IDS,
                    sendFrame, checkSlowConsumer, POSITION_BUFFER_BYTES, MAX_OUTBOUND_BYTES, SLOW_PING_LIMIT };

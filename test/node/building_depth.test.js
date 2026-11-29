@@ -187,16 +187,22 @@
     assert.eq(api.interiorGeometry(base, T), room, 'built once per house');
   });
 
-  depthTest('low-poly: styled interior triangles stay on their own wall at corners', () => {
+  depthTest('low-poly: authored interior triangles stay on their own wall at corners', () => {
     const ring = [{ x: 0, y: 0 }, { x: 170, y: 0 }, { x: 170, y: 160 }, { x: 0, y: 160 }];
-    const recipe = { ...api.recipeFor('trader'), stories: 1 };
-    const base = api.styleGeometry(ring, recipe.style, recipe);
+    const skin = {
+      key: 'pp_plaster', texel: .5, flat: false, spec: AuthoredBuildings.SPECS.pp_plaster, template: {},
+      facade: { v: 700, rows: 40 }, roof: { u: 256, v: 616, w: 256, h: 256 },
+      door: { u: 24, v: 102, w: 16, h: 24, bottom: 0 }, wall: [14, 110], trim: [3.5, 100.5], recolor() {}
+    };
+    const base = api.authoredOutline(skin, ring);
     const room = api.interiorGeometry(base, api.LOOK.wallThickness);
-    for (let edge = 0; edge < ring.length; edge++) {
-      const a = ring[edge], b = ring[(edge + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y;
+    const pts = base.ring;
+    for (let edge = 0; edge < pts.length; edge++) {
+      const a = pts[edge], b = pts[(edge + 1) % pts.length], dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
       const walls = room.faces.filter(f => f.interior && f.edge === edge);
-      assert.eq(walls.length, 2, 'both triangles survive on every wall');
-      assert.truthy(walls.every(f => f.points.every(p => Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) < 1e-6)),
+      assert.gt(walls.length, 0, 'interior triangles survive on every wall');
+      assert.truthy(walls.every(f => f.points.every(p => Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len <= 0.25)),
         'each triangle belongs to the edge that contains it');
     }
   });

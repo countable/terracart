@@ -22,41 +22,43 @@
     for (const key of Object.keys(state.chests)) {
       if (!dungeonFloor(Number(key)) || !Number.isInteger(state.chests[key]) || state.chests[key] < 0) delete state.chests[key];
     }
+    // Migrate legacy level1Chests into chests[1] once.
+    if (Number.isInteger(state.level1Chests) && state.level1Chests > 0) {
+      state.chests[1] = Math.max(state.chests[1] || 0, state.level1Chests);
+    }
+    delete state.level1Chests;
     if (!Array.isArray(state.floors)) state.floors = [];
+    if (state.repaired === true) {
+      state.floors.push(1);
+      if (state.partsFound === true) for (const d of FLOORS) if (d > 0) state.floors.push(d);
+    }
     state.floors = [...new Set(state.floors.filter(dungeonFloor))].sort((a, b) => a - b);
     return state;
   }
   function unlockedFloors(save) {
-    const local = Array.isArray(save?.elevators?.floors) ? save.elevators.floors.filter(dungeonFloor) : [];
-    const repaired = isRepaired(save) ? (hasParts(save) ? FLOORS.filter(depth => depth > 0) : [1]) : [];
-    return [...new Set([...local, ...repaired])].sort((a, b) => a - b);
+    if (!save?.elevators) return [];
+    return normalize(save).floors.slice();
   }
   // With no floor argument this is the original L1 repair-parts lane. With a
   // floor and quota tier it is the independent permanent route for that floor.
   function partsDue(save, depth, tier) {
-    if (depth == null) return !hasParts(save) && (save?.elevators?.level1Chests || 0) >= CHESTS_REQUIRED - 1;
+    const e = save?.elevators;
+    if (depth == null) return !hasParts(save) && Math.max(e?.chests?.[1] || 0, e?.level1Chests || 0) >= CHESTS_REQUIRED - 1;
     return dungeonFloor(depth) && (tier === 1 || tier === 2)
       && !unlockedFloors(save).includes(depth)
-      && (save?.elevators?.chests?.[depth] || 0) >= CHESTS_REQUIRED - 1;
+      && (e?.chests?.[depth] || 0) >= CHESTS_REQUIRED - 1;
   }
   function recordChest(save, depth, tier) {
-    if (depth != null && !dungeonFloor(depth)) return false;
+    const legacy = depth == null && tier == null;
+    if (!legacy && !dungeonFloor(depth)) return false;
     const state = normalize(save);
-    if (depth == null) {
-      const found = partsDue(save);
-      state.level1Chests = (state.level1Chests || 0) + 1;
-      if (found) state.partsFound = true;
-      return found;
-    }
-    const found = partsDue(save, depth, tier);
-    state.chests[depth] = (state.chests[depth] || 0) + 1;
-    if (found) state.floors.push(depth);
-    // Level-one opens continue to feed the repaired lift's deeper-stop lane.
-    if (depth === 1) {
-      const legacyFound = partsDue(save);
-      state.level1Chests = (state.level1Chests || 0) + 1;
-      if (legacyFound) state.partsFound = true;
-    }
+    const floor = legacy ? 1 : depth;
+    const found = legacy ? partsDue(save) : partsDue(save, depth, tier);
+    const repairFound = floor === 1 && partsDue(save);
+    state.chests[floor] = (state.chests[floor] || 0) + 1;
+    if (repairFound) state.partsFound = true;
+    if (!legacy && found) state.floors.push(depth);
+    normalize(save);
     return found;
   }
   function canRepair(save) {
@@ -66,6 +68,7 @@
     if (!canRepair(save)) return false;
     for (const [id, n] of Object.entries(REPAIR_COST)) Inventory.remove(save, id, n);
     save.elevators = { ...save.elevators, repaired: true };
+    normalize(save);
     save.selSlot = -1;
     return true;
   }

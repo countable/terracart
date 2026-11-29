@@ -1,58 +1,6 @@
 (function () {
-  // Exercise the actual orchestration function while replacing expensive light
-  // collectors and canvas painters. This verifies immediate fallback, not pixels.
-  function lightingDrawFixture(success) {
-    const calls = { gpu: 0, refresh: 0, base: 0, reach: 0, copies: 0 };
-    const context = () => ({ clearRect() {}, fillRect() {}, drawImage() { calls.copies++; } });
-    const canvas = () => ({ width: 16, height: 16, getContext: context });
-    const noop = () => {};
-    const deps = {
-      document: { createElement: canvas }, window: {}, CELL_PX: 32, REACH_OUTPUT_K: 1,
-      lightClock: () => 0, pulseClock: () => 0,
-      collectMagicTraps: noop, collectFires: noop, collectLamps: noop, collectPlayer: noop, collectCometAura: noop,
-      collectBolts: noop, collectGps: noop, collectBlasts: noop, criticalLights: () => null,
-      critPaintProfile: (scene, p) => p, weatherPaintProfile: (scene, p) => p, profile: () => ({ lit: 1, edge: 0, litColour: 0xffffff }),
-      daylight: () => 1, radiusCells: () => 5, playerLightMul: () => 1,
-      reachRadiusM: () => 0, ensurePlayerCookie: () => ({}),
-      frameKey: () => 'frame',
-      playerCircleContribution: () => ({ items: [], rebuilt: false, deferred: false }),
-      worldCookieFrames: () => ({ items: [], excluded: [], cached: 0 }),
-      baseFrameKey: () => 'base',
-      paintStaticLayer: () => { calls.base++; }, blitStatic: noop,
-      paintReachContribution: () => { calls.reach++; },
-      LightingGPU: { active: () => true,
-        draw(scene, plan) { calls.gpu++; calls.plan = plan; return success; } },
-    };
-    const begin = LIGHTING_SRC.indexOf('  function draw(scene, ax, ay, halfM) {');
-    const end = LIGHTING_SRC.indexOf('\n  window.Lighting =', begin);
-    const draw = new Function(...Object.keys(deps), LIGHTING_SRC.slice(begin, end) + '; return draw;')(...Object.values(deps));
-    const scene = { cellM: 5, viewLeft: 0, viewTop: 0, viewCenterX: 8, viewCenterY: 8,
-      lightTex: { width: 16, height: 16, context: context(), refresh() { calls.refresh++; } } };
-    return { scene, calls, draw: () => draw(scene, 0, 0, 20) };
-  }
-
-  test('GPU lighting: successful composition avoids final Canvas upload and reuses a still frame', () => {
-    const f = lightingDrawFixture(true);
-    assert.eq(f.draw(), true);
-    assert.eq(f.calls.gpu, 1);
-    assert.eq(f.calls.refresh, 0, 'GPU composition does not refresh the Canvas texture');
-    assert.eq(f.calls.reach, 0, 'Canvas contribution compositor is bypassed');
-    assert.eq(f.calls.plan.base.revision, 1, 'first base canvas carries a revision');
-    assert.eq(f.calls.plan.cover, undefined, 'GPU lighting omits the grey-fog lane');
-    assert.eq(f.draw(), false, 'unchanged light key skips both backends');
-    assert.eq(f.calls.gpu, 1);
-  });
-
-  test('GPU lighting: failed composition paints Canvas immediately and invalidates the still key', () => {
-    const f = lightingDrawFixture(false);
-    assert.eq(f.draw(), true);
-    assert.eq(f.calls.gpu, 1);
-    assert.eq(f.calls.refresh, 1, 'failure falls through to Canvas in this frame');
-    assert.eq(f.calls.reach, 1, 'Canvas contribution is composed on failure');
-    assert.eq(f.calls.copies, 0, 'grey fog is never baked into multiply lighting');
-    assert.eq(f.scene.lightTex.__lightKey, null, 'failed GPU key cannot suppress recovery');
-    assert.eq(f.draw(), true, 'same visual input still retries after failure');
-    assert.eq(f.calls.refresh, 2);
+  test('GPU lighting: LightingGPU is detached from src/lighting.js', () => {
+    assert.falsy(/\bLightingGPU\b/.test(LIGHTING_SRC), 'Lighting.draw no longer references LightingGPU');
   });
   function gpuFixture() {
     let serial = 0;

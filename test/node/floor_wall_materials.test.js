@@ -102,7 +102,7 @@
       }
     }
   });
-  test('sewer wall curves stay inside every footprint with a crown matching the recessed face', () => {
+  test('sewer walls use straight vertical prisms with full-cell crowns and continuous UVs', () => {
     const points = [{x: 0, y: 0}, {x: 32, y: 0}, {x: 32, y: 32}, {x: 0, y: 32}];
     for (let mask = 0; mask < 16; mask++) for (let diagonal = 0; diagonal < 16; diagonal++) {
       const faces = FloorWallMaterials.geometry(points, mask, 0, 1, diagonal);
@@ -110,31 +110,16 @@
         assert.inRange(p.x, 0, 32); assert.inRange(p.y, 0, 32); assert.inRange(p.z, 0, 19);
         assert.truthy(Object.values(p).every(Number.isFinite));
       }
-      const shared = new Map();
-      for (const f of faces.filter(f => f.normal)) for (const p of f.points) {
-        const key = [f.normal.x, f.normal.y, p.x, p.y, p.z].join(',');
-        if (shared.has(key)) assert.eq(shared.get(key), [p.u, p.v].join(','), 'subdivision UVs meet exactly');
-        else shared.set(key, [p.u, p.v].join(','));
-      }
       const crown = faces.filter(f => !f.normal).flatMap(f => f.points);
       for (const p of faces.filter(f => f.normal).flatMap(f => f.points).filter(p => p.z === 19))
-        assert.truthy(crown.some(q => q.x === p.x && q.y === p.y), 'crown meets the recessed face');
-      if (mask === 15) for (const p of crown) {
-        assert.inRange(p.x, 5, 27); assert.inRange(p.y, 5, 27);
-      }
+        assert.truthy(crown.some(q => q.x === p.x && q.y === p.y), 'crown meets every vertical side face');
     }
     const faces = FloorWallMaterials.geometry(points, 15, 0, 1);
-    assert.eq(faces.length, 52, 'upright and five curve strips per side, plus inset crown');
-    // Every outer-corner profile joins exactly with its adjoining face.
+    assert.eq(faces.length, 10, 'four straight vertical sides plus two-triangle crown');
     const south = faces.filter(f => f.normal?.y === 1).flatMap(f => f.points);
     const east = faces.filter(f => f.normal?.x === 1).flatMap(f => f.points);
-    for (const p of south.filter(p => p.x >= 27))
-      assert.truthy(east.some(q => p.x === q.x && p.y === q.y && p.z === q.z), 'miter joins without a slit');
-    const levels = [...new Set(south.map(p => p.z))].sort((a, b) => a - b);
-    for (const z of levels) {
-      const row = south.filter(p => p.z === z);
-      assert.eq(new Set(row.map(p => p.v)).size, 1, 'one continuous UV row across strip boundaries');
-    }
+    for (const p of south.filter(p => p.x === 32))
+      assert.truthy(east.some(q => p.x === q.x && p.y === q.y && p.z === q.z), 'corner joins without a slit');
   });
   test('sewer wall recess joins straight runs and pins L/T inside corners', () => {
     const grid = [

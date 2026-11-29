@@ -119,8 +119,7 @@
     assert.eq(creates, 1); assert.eq(refreshes, 1); assert.eq(slots, 10, 'architecture slots painted once; grass reuses its native sprite texture');
     assert.truthy(WallMaterials.WHITE.u > .9 && WallMaterials.WHITE.v > .9, 'solid texel is outside material slots');
   });
-  test('wall materials: RA hedge and vine palettes match approved shades and keeps profile caches separate', () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, 'RogueObjects');
+  test('wall materials: hedge and vine palettes match approved Rogue shades and share one cached atlas', () => {
     const textures = new Map(), painted = new Map();
     let creates = 0;
     const scene = { textures: {
@@ -134,29 +133,15 @@
         painted.set(key, slots); textures.set(key, texture); return texture;
       }
     } };
-    try {
-      globalThis.RogueObjects = { enabled: false };
-      const baseline = WallMaterials.prepare(scene);
-      globalThis.RogueObjects = { enabled: true };
-      const rogue = WallMaterials.prepare(scene);
-      assert.truthy(rogue.key !== baseline.key, 'RA must never reuse the baseline material atlas');
-      assert.eq(WallMaterials.prepare(scene), rogue, 'RA atlas reused without canvas rebuild');
-      const baselineSlots = painted.get(baseline.key), rogueSlots = painted.get(rogue.key);
-      for (let i = 2; i < 8; i++) assert.eq(JSON.stringify(rogueSlots[i]), JSON.stringify(baselineSlots[i]), 'stone and wood paint unchanged');
-      assert.eq([...new Set(rogueSlots[8])].sort().join(','), '#70703e,#777740,#818143,#949445', 'approved top shades retain leaf highlights');
-      assert.eq([...new Set(rogueSlots[9])].sort().join(','), '#525130,#5c5c36,#656539,#787840', 'approved side shades retain depth');
-      const points = [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 8 }, { x: 0, y: 8 }];
-      const faces = WallMaterials.geometry('hedge', points, 5);
-      const crown = list => list.find(f => f.normal === null && f.points.every(p => p.z === 5));
-      assert.eq(crown(faces).flatColor, 0x999e4b, 'flat fallback shares the new hedge crown palette');
-      assert.eq(crown(WallMaterials.geometry('vine', points, 5)).flatColor, 0x818143, 'vine preserves former hedge crown palette');
-      globalThis.RogueObjects = { enabled: false };
-      assert.eq(WallMaterials.prepare(scene), baseline, 'baseline/Dreamland reuse the original atlas');
-      assert.eq(creates, 2, 'one atlas per distinct palette');
-      assert.eq(crown(WallMaterials.geometry('hedge', points, 5)).flatColor, 0x418161, 'baseline hedge crown uses the juniper ramp');
-    } finally {
-      if (previous) Object.defineProperty(globalThis, 'RogueObjects', previous);
-      else delete globalThis.RogueObjects;
-    }
+    const atlas = WallMaterials.prepare(scene);
+    assert.eq(WallMaterials.prepare(scene), atlas, 'atlas reused without canvas rebuild');
+    assert.eq(creates, 1, 'one shared material atlas');
+    const slots = painted.get(atlas.key);
+    assert.eq([...new Set(slots[8])].sort().join(','), '#70703e,#777740,#818143,#949445', 'approved top shades retain leaf highlights');
+    assert.eq([...new Set(slots[9])].sort().join(','), '#525130,#5c5c36,#656539,#787840', 'approved side shades retain depth');
+    const points = [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 8 }, { x: 0, y: 8 }];
+    const crown = list => list.find(f => f.normal === null && f.points.every(p => p.z === 5));
+    assert.eq(crown(WallMaterials.geometry('hedge', points, 5)).flatColor, 0x999e4b, 'flat fallback shares the hedge crown palette');
+    assert.eq(crown(WallMaterials.geometry('vine', points, 5)).flatColor, 0x818143, 'vine preserves former hedge crown palette');
   });
 })();

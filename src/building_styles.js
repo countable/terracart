@@ -36,40 +36,8 @@
     }
     return true;
   }
-  // Parallel-edge inset with a bounded miter. Invalid narrow wings terminate
-  // the roof, rather than scaling vertices toward a centroid outside an L.
-  function inset(ring, distance, miterLimit = null) {
-    if (!distance) return ring.map(p => ({ ...p }));
-    const result = [];
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[(i + ring.length - 1) % ring.length], b = ring[i], c = ring[(i + 1) % ring.length];
-      const lx = b.x - a.x, ly = b.y - a.y, rx = c.x - b.x, ry = c.y - b.y;
-      const ll = Math.hypot(lx, ly), rl = Math.hypot(rx, ry);
-      if (ll < EPS || rl < EPS) return null;
-      const nx = -ly / ll - ry / rl, ny = lx / ll + rx / rl;
-      const dot = nx * (-ly / ll) + ny * (lx / ll);
-      if (Math.abs(dot) < 0.05) return null;
-      let dx = nx * distance / dot, dy = ny * distance / dot;
-      const length = Math.hypot(dx, dy);
-      // Decorative roof bands need short joins at acute returns. Structural
-      // offsets retain their parallel edges and reject excessive miters.
-      if (miterLimit != null && length > Math.abs(distance) * miterLimit) {
-        const scale = Math.abs(distance) * miterLimit / length;
-        dx *= scale; dy *= scale;
-      } else if (length > Math.abs(distance) * 5) return null;
-      result.push({ x: b.x + dx, y: b.y + dy });
-    }
-    if (area(result) <= EPS || !simple(result)) return null;
-    for (let i = 0; i < result.length; i++) {
-      const a = result[i], b = result[(i + 1) % result.length], oldA = ring[i], oldB = ring[(i + 1) % ring.length];
-      if ((b.x - a.x) * (oldB.x - oldA.x) + (b.y - a.y) * (oldB.y - oldA.y) <= EPS) return null;
-      for (const t of [0, 0.25, 0.5, 0.75]) {
-        const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-        if (distance > 0 && !inside(p, ring)) return null;
-      }
-    }
-    return result;
-  }
+  // Delegate to PolygonGeometry.offsetRing until Batch 3 deletes building_styles.js.
+  const inset = (ring, distance, miterLimit = null) => PolygonGeometry.offsetRing(ring, distance, miterLimit);
   function triangulate(ring) {
     const remaining = ring.map((_, i) => i), triangles = [];
     let budget = ring.length * ring.length;

@@ -263,26 +263,22 @@ test('building overlay: a footprint Home cleared is only a 20% shadow, under eve
 
 // ─── Tier styling ───────────────────────────────────────────────────────────
 
-test('building overlay: a castle gets a rampart band, a house gets an outline', () => {
+test('building overlay: flat fallback fills castle and house footprints cleanly', () => {
   clearTiles();
   putShapes(0, 0, [rectShape(0, 0, 20, 20, T.BUILDING_LARGE, 'citadel')]);
   let scene = makeScene();
   BuildingOverlay.draw(scene);
-  const insets = scene.buildingGeomGfx.only('inset');
-  assert.eq(insets.length, 2, 'stone band + the merlon dashes over it');
-  assert.falsy(insets[0].dash, 'the band itself is solid');
-  assert.eq(insets[1].dash.join(','), '9.6,6.4', 'flat fallback shares the wider teeth and reduced gaps');
-  assert.gt(insets[0].width, 1, 'the band has real thickness');
+  assert.eq(scene.buildingGeomGfx.only('fill').length, 2, 'castle fallback draws wall face + floor');
+  assert.eq(scene.buildingGeomGfx.only('stroke').length, 1, 'castle fallback is outlined');
 
   clearTiles();
   putShapes(0, 0, [rectShape(0, 0, 20, 20, T.BUILDING)]);
   scene = makeScene();
   BuildingOverlay.draw(scene);
-  assert.eq(scene.buildingGeomGfx.only('inset').length, 0, 'a house has no rampart');
   assert.eq(scene.buildingGeomGfx.only('stroke').length, 1, 'a house is outlined');
 });
 
-test('building overlay: restored turret keeps its footprint and gets intact castle ramparts', () => {
+test('building overlay: restored turret keeps its footprint and upgrades to castle floor material', () => {
   clearTiles();
   const shape = { ring: Float32Array.from([0, 0, 20, 0, 20, 10, 10, 10, 10, 20, 0, 20]),
     tier: T.BUILDING, key: 'ruin' };
@@ -290,19 +286,17 @@ test('building overlay: restored turret keeps its footprint and gets intact cast
   entry.objects = [{ kind: 'house', id: 'ruin', tier: T.BUILDING, x: 5, y: 5 }];
   const scene = makeScene({ save: { restoredHouses: { ruin: 'turret' } } });
   BuildingOverlay.draw(scene);
-  const insets = scene.buildingGeomGfx.only('inset');
-  assert.eq(insets.length, 2, 'continuous castle wall and merlons');
-  assert.eq(insets[1].dash.length, 2, 'regular intact merlons, no broken gaps');
-  assert.eq(insets[0].pts.length, 6, 'walls follow the concave footprint');
+  const fills = scene.buildingGeomGfx.only('fill');
   const style = buildingBackgroundMaterial(CastleStyles.get('bastion'));
-  assert.eq(insets[0].color, style.stone.BODY);
-  assert.eq(insets[1].color, style.stone.LITE);
+  assert.eq(fills[0].color, style.stone.FACE);
+  assert.eq(fills[1].color, style.floor);
+  assert.eq(fills[1].pts.length, 6, 'walls follow the concave footprint');
   assert.eq(shape.tier, T.BUILDING, 'source geography retains its house tier');
   assert.falsy(scene._proceduralBuildings.has('ruin'), 'the intact tower sprite remains visible');
   clearTiles();
 });
 
-test('building overlay: restored castle floors and ramparts share the standing material', () => {
+test('building overlay: restored castle floors share the standing material', () => {
   for (const id of CastleStyles.ids) for (const claimed of [true, false]) {
     clearTiles();
     putShapes(0, 0, [rectShape(0, 0, 20, 20, T.BUILDING_LARGE, id)]);
@@ -313,10 +307,6 @@ test('building overlay: restored castle floors and ramparts share the standing m
     const fills = g.only('fill');
     assert.eq(fills[0].color, material.stone.FACE, `${id}: stone wall face`);
     assert.eq(fills[1].color, material.floor, `${id}: matching courtyard`);
-    const insets = g.only('inset');
-    assert.eq(insets[0].color, material.stone.BODY, `${id}: stone wall base`);
-    const top = material.rampart.woodTop ? material.wood : material.stone;
-    assert.eq(insets[insets.length - 1].color, top.LITE, `${id}: matching crenellations`);
   }
 });
 
@@ -933,356 +923,6 @@ test('building overlay: canvas adapter clears and fills the full padded backing 
 });
 
 clearTiles();
-test('building overlay: castle ramparts use short upright wall sections, leaving the court on the floor', () => {
-  clearTiles();
-  putShapes(0, 0, [rectShape(0, 0, 10, 10, T.BUILDING_LARGE, 'citadel')]);
-  const { scene, log } = makeWallScene();
-  BuildingOverlay.draw(scene);
-  assert.eq(scene.buildingGeomGfx.only('fill').length, 1, 'only the courtyard stays on the ground canvas');
-  assert.eq(scene.buildingGeomGfx.only('inset').length, 0, 'ramparts belong to the upright pieces');
-  assert.eq(scene._buildingUprightPieces.length, 16, 'one body and crown section per cell of perimeter');
-  assert.eq(log.sprites.length, 16, 'wall bodies and crowns are background sprites');
-  assert.eq(log.pages.length, 1, 'sections share the wall atlas');
-});
-
-test('building overlay: atlas wall bodies cannot overpaint crowns across section boundaries', () => {
-  for (const ring of [[0, 0, 35, 0, 35, 25, 0, 25], [8, 0, 35, 18, 25, 35, 0, 20]]) {
-    clearTiles();
-    putShapes(0, 0, [{ ring: Float32Array.from(ring), tier: T.BUILDING_LARGE, areaM2: 600, key: 'citadel' }]);
-    const { scene, log } = makeWallScene();
-    BuildingOverlay.draw(scene);
-    const material = buildingBackgroundMaterial(CastleStyles.get('citadel'));
-    const css = c => '#' + c.toString(16).padStart(6, '0');
-    let sawRoof = false, bodies = 0;
-    // Walk the actual sprite submission order and each baked frame's paint.
-    for (const sprite of log.sprites) {
-      const frame = log.frames.find(f => f.page === sprite.key && f.name === sprite.frame);
-      for (const polygon of frame.polygons) {
-        if (polygon.color === css(material.stone.LITE)) sawRoof = true;
-        if (polygon.color === css(material.stone.BODY)) {
-          assert.falsy(sawRoof, 'no later atlas cap may cover a neighboring tooth roof');
-          bodies++;
-        }
-      }
-    }
-    assert.truthy(sawRoof && bodies > 4, 'multiple atlas sections and their crowns were rendered');
-  }
-});
-
-test('building overlay: both horizontal castle boundaries expose thinner caps over full-height shaded faces', () => {
-  clearTiles();
-  putShapes(0, 0, [rectShape(0, 0, 10, 10, T.BUILDING_LARGE, 'citadel')]);
-  const { scene, log } = makeWallScene();
-  BuildingOverlay.draw(scene);
-  const material = buildingBackgroundMaterial(CastleStyles.get('citadel', true));
-  const css = c => '#' + c.toString(16).padStart(6, '0');
-  const faces = log.polygons.filter(p => p.color === css(material.stone.FACE)
-    && Math.max(...p.points.map(v => v.x)) - Math.min(...p.points.map(v => v.x)) > material.rampart.topDepth
-    && Math.max(...p.points.map(v => v.y)) - Math.min(...p.points.map(v => v.y)) > CastleStyles.renderStyle('citadel').geometry.merlonHeight + 1e-7);
-  assert.eq(faces.length, 4, 'two sections on each horizontal boundary, including the back wall');
-  const floorYs = scene.buildingGeomGfx.only('fill')[0].pts.map(p => p.y);
-  for (const face of faces) {
-    const ys = face.points.map(p => p.y);
-    assert.eq(Math.max(...ys) - Math.min(...ys), material.rampart.wallHeight, 'the face spans the full wall height');
-    if (Math.min(...ys) < Math.min(...floorYs)) {
-      assert.eq(Math.max(...ys), Math.min(...floorYs), 'north face still lands exactly at ground');
-    } else {
-      assert.eq(Math.min(...ys), Math.max(...floorYs), 'south face still starts at ground');
-    }
-  }
-  const caps = log.polygons.filter(p => p.color === css(material.stone.BODY) && p.points.length === 4);
-  assert.eq(caps.length, 12, 'continuous top surface on four sides plus four bounded corner joins');
-  for (const cap of caps.filter(p => new Set(p.points.map(v => v.y)).size === 2)) {
-    const xs = cap.points.map(p => p.x), ys = cap.points.map(p => p.y);
-    assert.lt(Math.abs(Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
-      - material.rampart.topDepth), 1e-7, 'top plane follows the thinner cap width');
-  }
-});
-
-test('building overlay: side highlights stay inside the horizontal wall silhouette', () => {
-  clearTiles();
-  putShapes(0, 0, [rectShape(0, 0, 10, 10, T.BUILDING_LARGE, 'citadel')]);
-  const { scene, log } = makeWallScene();
-  BuildingOverlay.draw(scene);
-  const vertices = scene.buildingGeomGfx.only('fill')[0].pts;
-  const minX = Math.min(...vertices.map(p => p.x)), maxX = Math.max(...vertices.map(p => p.x));
-  const vertical = log.strokes.filter(s => s.points.length === 2 && s.points[0].x === s.points[1].x);
-  assert.gt(vertical.length, 0, 'side highlights are drawn');
-  for (const s of vertical) {
-    assert.gte(s.points[0].x - s.width / 2, minX, 'west highlight stays inside the footprint');
-    assert.lte(s.points[0].x + s.width / 2, maxX, 'east highlight stays inside the footprint');
-  }
-});
-
-test('building overlay: angled and concave castle corners bridge adjacent top planes', () => {
-  for (const ring of [[10, 0, 20, 10, 10, 20, 0, 10], [0, 0, 20, 0, 20, 20, 10, 10, 0, 20]]) {
-    clearTiles();
-    putShapes(0, 0, [{ ring: Float32Array.from(ring), tier: T.BUILDING_LARGE, areaM2: 300, key: 'citadel' }]);
-    const { scene, log } = makeWallScene();
-    BuildingOverlay.draw(scene);
-    const material = buildingBackgroundMaterial(CastleStyles.get('citadel'));
-    const color = '#' + material.stone.BODY.toString(16).padStart(6, '0');
-    const caps = log.polygons.filter(p => p.color === color && p.points.length === 4).map(p => p.points);
-    const point = i => ({ x: 176 + ring[(i * 2 + ring.length) % ring.length] * PX_PER_M,
-      y: 176 + ring[(i * 2 + 1 + ring.length) % ring.length] * PX_PER_M });
-    const normal = (a, b) => { const len = Math.hypot(b.x - a.x, b.y - a.y);
-      return { x: -(b.y - a.y) / len, y: (b.x - a.x) / len }; };
-    for (let i = 0; i < ring.length / 2; i++) {
-      const vertex = point(i), previous = normal(point(i - 1), vertex), next = normal(vertex, point(i + 1));
-      const cap = material.rampart.topDepth;
-      const lift = ny => cap + (material.rampart.wallHeight - cap) * Math.max(0, ny);
-      const expected = [
-        { x: vertex.x, y: vertex.y - lift(previous.y) - cap * previous.y },
-        { x: vertex.x, y: vertex.y - lift(next.y) - cap * next.y },
-        { x: vertex.x + next.x * cap, y: vertex.y - lift(next.y) },
-        { x: vertex.x + previous.x * cap, y: vertex.y - lift(previous.y) },
-      ];
-      assert.truthy(caps.some(poly => poly.every((p, index) =>
-        Math.hypot(p.x - expected[index].x, p.y - expected[index].y) < 1e-8)),
-      'a filled bevel connects both neighboring top profiles at every convex and concave corner');
-      const previousFront = previous.y > 0 ? expected[3] : expected[0];
-      const nextFront = next.y > 0 ? expected[2] : expected[1];
-      if (Math.abs(previousFront.x - nextFront.x) > 1e-6) {
-        const face = [previousFront, nextFront,
-          { x: nextFront.x, y: nextFront.y + material.rampart.wallHeight },
-          { x: previousFront.x, y: previousFront.y + material.rampart.wallHeight }];
-        assert.truthy(log.polygons.some(poly => poly.color === '#' + material.stone.FACE.toString(16).padStart(6, '0')
-          && poly.points.every((p, index) => Math.hypot(p.x - face[index].x, p.y - face[index].y) < 1e-8)),
-        'a wall face supports the bevel instead of leaving a gap beneath the corner');
-      }
-    }
-  }
-});
-
-test('building overlay: rectangular merlon bases follow their caps at every wall angle and winding', () => {
-  const css = c => '#' + c.toString(16).padStart(6, '0');
-  const inside = (p, polygon) => {
-    const crosses = polygon.map((a, i) => {
-      const b = polygon[(i + 1) % polygon.length];
-      return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-    });
-    return crosses.every(c => c >= -1e-7) || crosses.every(c => c <= 1e-7);
-  };
-  const outlines = [
-    [[-8, -8], [8, -8], [8, 8], [-8, 8]],
-    [[-10, -6], [10, -6], [-5, 9]],
-    [[-10, -8], [9, -5], [4, 0], [10, 9], [-8, 6]],
-  ];
-  for (const outline of outlines) for (const angle of [0, 15, 30, 45, 60, 75]) for (const reversed of [false, true]) {
-    const radians = angle * Math.PI / 180;
-    const points = outline.map(([x, y]) =>
-      [12 + x * Math.cos(radians) - y * Math.sin(radians), 12 + x * Math.sin(radians) + y * Math.cos(radians)]);
-    if (reversed) points.reverse();
-    clearTiles();
-    putShapes(0, 0, [{ ring: Float32Array.from(points.flat()), tier: T.BUILDING_LARGE, areaM2: 256, key: 'citadel' }]);
-    const { scene, log } = makeWallScene();
-    BuildingOverlay.draw(scene);
-    const material = buildingBackgroundMaterial(CastleStyles.get('citadel'));
-    const caps = log.polygons.filter(p => p.color === css(material.stone.BODY)).map(p => p.points);
-    const roofs = log.polygons.filter(p => p.color === css(material.stone.LITE));
-    assert.gt(roofs.length, 0, 'merlons have visible roofs');
-    const crown = CastleStyles.renderStyle('citadel').geometry, toothWidth = crown.merlonWidth;
-    assert.eq(material.rampart.topDepth, 3.6, 'cap is 40 percent thinner');
-    for (const roof of roofs) {
-      const [a, b, c] = roof.points;
-      const along = { x: b.x - a.x, y: b.y - a.y };
-      const across = { x: c.x - b.x, y: c.y - b.y };
-      assert.lt(Math.abs(Math.hypot(along.x, along.y) - toothWidth), 1e-7,
-        'the tooth retains its full width, even at an edge end');
-      assert.lt(Math.abs(Math.hypot(across.x, across.y) - material.rampart.topDepth), 1e-7,
-        'the top reaches both edges of the thinner cap');
-      assert.lt(Math.abs(along.x * across.x + along.y * across.y), 1e-7,
-        'adjacent sides of the rectangular roof are perpendicular');
-      for (const v of roof.points) {
-        const base = { x: v.x, y: v.y + crown.merlonHeight };
-        assert.truthy(caps.some(cap => inside(base, cap)),
-          `every tooth corner is seated on stone at ${angle} degrees, reversed=${reversed}`);
-      }
-    }
-  }
-});
-
-test('building overlay: polygon winding does not change wall base anchors', () => {
-  const anchors = [];
-  for (const ring of [[0, 0, 10, 0, 10, 10, 0, 10], [0, 0, 0, 10, 10, 10, 10, 0]]) {
-    clearTiles();
-    putShapes(0, 0, [{ ring: Float32Array.from(ring), tier: T.BUILDING_LARGE, areaM2: 100, key: 'citadel' }]);
-    const { scene } = makeWallScene();
-    BuildingOverlay.draw(scene);
-    anchors.push(scene._buildingUprightPieces.map(p => p.groundY).sort((a, b) => a - b).join(','));
-  }
-  assert.eq(anchors[0], anchors[1], 'south face bases agree for either source ring order');
-});
-
-test('building overlay: angled walls stay in the background for every building tier', () => {
-  const ring = [10, 0, 20, 10, 10, 20, 0, 10];
-  for (const tier of [T.BUILDING, T.BUILDING_MED, T.BUILDING_LARGE]) {
-    clearTiles();
-    putShapes(0, 0, [{ ring: Float32Array.from(ring), tier, areaM2: 200, key: 'archive' }]);
-    const { scene, log } = makeWallScene();
-    BuildingOverlay.draw(scene);
-    const pieces = scene._buildingUprightPieces;
-    if (tier === T.BUILDING) {
-      assert.eq(pieces.length, 0, 'house foundation stays joined to the floor');
-      const fills = scene.buildingGeomGfx.only('fill');
-      assert.eq(fills.length, 2, 'foundation is painted before the raised floor');
-      for (let i = 0; i < fills[0].pts.length; i++) {
-        assert.eq(fills[0].pts[i].x, fills[1].pts[i].x);
-        assert.eq(fills[0].pts[i].y - fills[1].pts[i].y, Render.BUILDING_FACE_PX[tier]);
-      }
-      continue;
-    }
-    assert.gt(pieces.length, 4, `tier ${tier}: slanted edges split into short sections`);
-    assert.truthy(log.sprites.every(sprite => sprite.parentContainer === scene.buildingWallContainer),
-      `tier ${tier}: every wall is below the world layer`);
-    const first = pieces[0], ground = first.groundY, oldX = first.sprite.x;
-    scene.playerM.x = 5;
-    BuildingOverlay.draw(scene);
-    assert.eq(scene._buildingUprightPieces[0], first, 'camera movement reuses the section');
-    assert.eq(first.groundY, ground, 'camera movement preserves its world anchor');
-    assert.eq(first.sprite.x, oldX - CELL_PX, 'background walls follow the camera');
-    assert.eq(first.sprite.parentContainer, scene.buildingWallContainer, 'reused walls stay in the background');
-  }
-  clearTiles();
-});
-
-test('building overlay: canvas fallback keeps the temple foundation beneath its floor', () => {
-  clearTiles();
-  putShapes(0, 0, [{ ...rectShape(0, 0, 10, 10, T.BUILDING_LARGE), templeZone: 'sanctuary' }]);
-  const { scene } = makeWallScene();
-  BuildingOverlay.draw(scene);
-  assert.eq(scene._buildingUprightPieces.length, 0);
-  const fills = scene.buildingGeomGfx.only('fill');
-  assert.eq(fills[0].color, TempleArt.palette(false, false, true).face);
-  assert.eq(fills[1].color, TempleArt.palette(false, false, true).floor);
-  for (let i = 0; i < fills[0].pts.length; i++) {
-    assert.eq(fills[0].pts[i].y - fills[1].pts[i].y, TempleArt.geometry.foundationDepth);
-  }
-  clearTiles();
-});
-
-test('building overlay: a cell crossing reuses baked wall pieces instead of rebaking them', () => {
-  clearTiles();
-  putShapes(0, 0, [rectShape(0, 0, 10, 10, T.BUILDING_MED)]);
-  const { scene, log } = makeWallScene();
-  BuildingOverlay.draw(scene);
-  const first = scene._buildingUprightPieces.slice();
-  assert.eq(log.frames.length, 8, 'first pass bakes every piece in view');
-  assert.eq(log.pages.length, 1, 'all of them onto ONE atlas page');
-  assert.eq(log.refreshes, 1, 'uploaded once, not once per piece');
-  assert.truthy(first.every(p => p.sprite.key === log.pages[0].key && p.sprite.frame === p.frame), 'sprites draw their frame of the page');
-  const x0 = first[0].sprite.x;
-  scene.playerM.x = 5;                     // one whole cell east
-  BuildingOverlay.draw(scene);
-  assert.eq(log.frames.length, 8, 'crossing a cell bakes nothing new');
-  assert.eq(log.refreshes, 1, 'and uploads nothing');
-  assert.eq(log.removedFrames.length, 0, 'and releases nothing still in view');
-  assert.truthy(scene._buildingUprightPieces.every((p, i) => p === first[i]), 'same pieces, same order');
-  assert.eq(first[0].sprite.x, x0 - CELL_PX, 'cached piece moves with the world');
-  scene.save.restoredHouses = ['x'];       // claim epoch changes → rebuild
-  BuildingOverlay.draw(scene);
-  assert.eq(log.frames.length, 8, 'a rebuild with unchanged claim state keeps the pieces');
-});
-
-clearTiles();
-test('building overlay: polygon walls remain background and scroll independently of floors', () => {
-  clearTiles();
-  putShapes(0, 0, [rectShape(0, 0, 10, 10, T.BUILDING_MED)]);
-  let shutdown, shutdownRegistrations = 0;
-  const { scene, log } = makeWallScene({
-    events: { once(event, fn) { assert.eq(event, 'shutdown'); shutdown = fn; shutdownRegistrations++; } },
-  });
-  BuildingOverlay.draw(scene);
-  assert.eq(scene.buildingGeomGfx.only('fill').length, 1, 'only the floor stays on the ground canvas');
-  assert.eq(scene.buildingGeomGfx.only('inset').length, 0, 'upright building trim leaves the ground canvas');
-  assert.eq(scene._buildingUprightPieces.length, 8, 'perimeter divides into cell-length wall pieces');
-  const north = scene._buildingUprightPieces[0], south = scene._buildingUprightPieces.at(-1);
-  assert.lt(north.groundY, south.groundY, 'north and south walls have independent world anchors');
-  assert.eq(south.groundY, 10 + Render.BUILDING_FACE_PX[T.BUILDING_MED] / PX_PER_M,
-    'south anchor follows the lowest visible masonry base');
-  const oldX = north.sprite.x;
-  scene.playerM.x = 1;
-  BuildingOverlay.draw(scene);
-  assert.eq(north.sprite.x, oldX - Math.round(PX_PER_M), 'uprights follow pixel-aligned camera scrolling');
-  scene.depth = 1;
-  BuildingOverlay.draw(scene);
-  assert.eq(scene._buildingUprightPieces.length, 0, 'underground removes surface uprights');
-  assert.truthy(log.sprites.every(s => s.destroyed), 'old wall sprites are destroyed');
-  assert.eq(log.removedTextures.length, 1, 'the atlas page is released');
-  scene.depth = 0;
-  BuildingOverlay.draw(scene);
-  assert.eq(log.pages.length, 2, 'surfacing opens a fresh page');
-  assert.eq(shutdownRegistrations, 1, 'rebuilds share one shutdown cleanup');
-  shutdown();
-  assert.eq(scene._buildingUprightPieces.length, 0, 'scene shutdown releases cached pieces');
-  assert.eq(log.removedTextures.length, 2, 'shutdown releases the surviving page');
-  assert.eq(scene._buildingGeomKey, null, 'a restarted scene rebuilds its buildings');
-});
-
-test('building overlay: atlas slots fit the largest piece, and an emptied page is dropped', () => {
-  // A diamond footprint cuts diagonal edges, the widest pieces there are in
-  // both axes; the shared slot retains its maximum face padding. No
-  // frame may be clamped to its slot (that would crop a wall), so every
-  // frame is the piece's own box and every box fits the slot.
-  clearTiles();
-  putShapes(0, 0, [{ ring: Float32Array.from([10, 0, 20, 10, 10, 20, 0, 10]), tier: T.BUILDING_MED, areaM2: 200, key: null }]);
-  const { scene, log } = makeWallScene();
-  BuildingOverlay.draw(scene);
-  const A = scene._buildingWallAtlas;
-  assert.truthy(A && A.slotW > 0 && A.slotH > 0, 'the atlas geometry is on the scene');
-  const pad = 2 * Math.ceil(Math.max(...CastleStyles.ids.map(id => {
-    const r=CastleStyles.get(id).rampart;
-    return r.topDepth + Math.max(r.topDepth, r.wallHeight) + Math.max(r.toothHeight,CastleStyles.renderStyle(id).geometry.merlonHeight);
-  })) + 2) + 2;
-  assert.truthy(Number.isInteger(A.slotW) && Number.isInteger(A.slotH), 'fractional caps retain integer atlas slots');
-  assert.eq(A.slotW, CELL_PX + pad, 'a slot is a cell plus the bake padding wide');
-  assert.eq(A.slotH, CELL_PX + Render.BUILDING_FACE_PX[T.BUILDING_LARGE] + pad, 'and the deepest face taller');
-  assert.gt(log.frames.length, 4, 'the diamond cut into several pieces');
-  for (const p of scene._buildingUprightPieces) {
-    const f = log.pages[0].frames.get(p.frame);
-    assert.eq(f.w, p.width, `frame ${p.frame} is the piece's own width`);
-    assert.eq(f.h, p.height, `frame ${p.frame} is the piece's own height`);
-    assert.eq(f.w <= A.slotW && f.h <= A.slotH, true, `frame ${p.frame} fits its slot`);
-    assert.eq(f.x % A.slotW === 0 && f.y % A.slotH === 0, true, `frame ${p.frame} sits on a slot corner`);
-  }
-  // Walk far enough that every piece leaves the padded view: each frame is
-  // released, and the page, with nothing left on it, goes with them.
-  const baked = log.frames.length;
-  scene.playerM.x = 5 * 40;
-  BuildingOverlay.draw(scene);
-  assert.eq(scene._buildingUprightPieces.length, 0, 'nothing in view');
-  assert.eq(log.removedFrames.length, baked, 'every frame released');
-  assert.eq(log.removedTextures.join(), log.pages[0].key, 'the emptied page is dropped');
-  scene.playerM.x = 0;
-  BuildingOverlay.draw(scene);
-  assert.eq(log.pages.length, 2, 'walking back opens a page again');
-  assert.eq(log.frames.length, baked * 2, 'and rebakes the pieces');
-});
-
-test('building overlay: cached offscreen walls skip rendering and reappear on subcell scrolling', () => {
-  clearTiles();
-  putShapes(0, 0, []);
-  const scene = makeScene();
-  BuildingOverlay.draw(scene);
-  const right = { x: 354, y: 176, width: 12, height: 12, sprite: makeContainer() };
-  const leftEdge = { x: -11, y: 176, width: 10, height: 12, sprite: makeContainer() };
-  const above = { x: 176, y: -14, width: 12, height: 12, sprite: makeContainer() };
-  const below = { x: 176, y: 354, width: 12, height: 12, sprite: makeContainer() };
-  scene._buildingUprightPieces = [right, leftEdge, above, below];
-  BuildingOverlay.draw(scene);
-  assert.falsy(right.sprite.visible, 'right of the mask');
-  assert.truthy(leftEdge.sprite.visible, 'retain a filtered edge pixel');
-  assert.falsy(above.sprite.visible, 'above the mask');
-  assert.falsy(below.sprite.visible, 'below the mask');
-  scene.playerM.x = 1; // Within the same cell; no cache rebuild.
-  BuildingOverlay.draw(scene);
-  assert.truthy(right.sprite.visible, 'the retained wall enters immediately');
-  assert.falsy(leftEdge.sprite.visible, 'the opposite wall leaves');
-  assert.eq(scene._buildingUprightPieces[0], right, 'reuse the same piece');
-  scene.playerM.x = 0;
-  BuildingOverlay.draw(scene);
-  assert.falsy(right.sprite.visible, 'hide it again without rebuilding');
-});
 
 function makePerspectiveScene() {
   const fixture = makeWallScene({ _headingUp: true, mapRot: 0 });
@@ -1303,6 +943,7 @@ test('building overlay: isolated castle and fort walls remain visible north-up',
       putShapes(0, 0, [rectShape(0, 0, 10, 10, tier, 'isolated')]);
       const { scene } = makePerspectiveScene();
       scene._headingUp = false;
+      scene.save = { unlockedForts: { isolated: true } };
       BuildingOverlay.draw(scene);
       const group = scene._wallPerspective.polygon;
       assert.gt(group.blocks.length, 0, 'the isolated building has wall geometry');
@@ -1325,7 +966,6 @@ test('building overlay: heading-up castle uses retained prisms without an atlas 
   assert.gt(group.gfx.triangles.length, 0, 'real projection paints triangles');
   assert.eq(log.pages.length, 0, 'no wall atlas allocated');
   assert.eq(log.refreshes, 0, 'no wall canvas uploaded');
-  assert.eq(scene._buildingUprightPieces.length, 0, 'old atlas pieces stay absent');
   assert.eq(group.gfx.parentContainer, scene.buildingWallContainer, 'walls remain background');
   const first = group.blocks[0], clears = group.gfx.clears;
   const commits = scene.buildingGeomGfx.commits;
@@ -1385,18 +1025,16 @@ test('building overlay: generated castles sort between props one cell behind and
 });
 
 test('building overlay: castle fallback crowns keep artwork spacing for every wall length', () => {
-  for (const meters of [13, 27, 41]) for (const perspective of [false, true]) {
+  for (const meters of [13, 27, 41]) {
     clearTiles();
     putShapes(0, 0, [{ring: Float32Array.from([1,1,1+meters,1,1+meters,21,1,21]),
       tier: T.BUILDING_LARGE, key: 'citadel'}]);
-    const {scene, log} = perspective ? makePerspectiveScene() : makeWallScene();
+    const {scene} = makePerspectiveScene();
     scene.isClaimedKey = () => true;
     scene.viewLeft = scene.viewTop = -2048; scene.viewSize = 4096;
     BuildingOverlay.draw(scene);
-    const material = buildingBackgroundMaterial(CastleStyles.get('citadel'));
-    const teeth = perspective ? scene._wallPerspective.polygon.blocks.filter(b=>b.bottom>0).map(b=>b.points)
-      : log.polygons.filter(p=>p.color==='#'+material.stone.LITE.toString(16).padStart(6,'0')).map(p=>p.points);
-    if(perspective)for(const tooth of scene._wallPerspective.polygon.blocks.filter(b=>b.bottom>0))
+    const teeth = scene._wallPerspective.polygon.blocks.filter(b=>b.bottom>0).map(b=>b.points);
+    for(const tooth of scene._wallPerspective.polygon.blocks.filter(b=>b.bottom>0))
       assert.lt(Math.abs(tooth.top-tooth.bottom-5.6),1e-6,'fallback crown shares the shorter tooth height');
     const rows = new Map();
     for(const tooth of teeth) {
@@ -1412,11 +1050,11 @@ test('building overlay: castle fallback crowns keep artwork spacing for every wa
       row.sort((a,b)=>a-b);
       for(let i=1;i<row.length;i++) {
         const steps=(row[i]-row[i-1])/16;
-        assert.lt(Math.abs(steps-Math.round(steps)),1e-6,'damage can remove teeth but cannot fit gaps to wall length');
+        assert.lt(Math.abs(steps-Math.round(steps)),1e-6,'spacing follows fixed 16px pitch');
         if(Math.abs(steps-1)<1e-6)neighbours++;
       }
     }
-    assert.gt(neighbours,0,'at least one intact 16px repeat survives the damage pattern');
+    assert.gt(neighbours,0,'intact 16px repeat preserved');
   }
   clearTiles();
 });
@@ -1430,21 +1068,17 @@ test('building overlay: mapped castle fallback stays contained when the FDR atla
       const source = MVT.decodeTile(FIXTURE_TILES[tile]).find(l => l.name === 'building')
         .features.find(f => f.id === id).geom[index];
       const meters = Float32Array.from(source.flatMap(p => [p.x / 4096 * edge, p.y / 4096 * edge]));
-      // Translate into this test's tile and preserve the production pixel
-      // scale despite its five-metre scene cells. No contour is simplified.
       const points = Array.from({length: meters.length / 2}, (_, i) => [
         (meters[i * 2] - meters[0]) * 5 / cellM,
         (meters[i * 2 + 1] - meters[1]) * 5 / cellM]);
-      for (const reverse of [false, true]) for (const claimed of [false, true]) {
+      for (const reverse of [false, true]) {
         clearTiles();
         putShapes(0, 0, [{ring: Float32Array.from((reverse ? points.slice().reverse() : points).flat()),
           tier: T.BUILDING_LARGE, key: family}]);
         const {scene, log} = makePerspectiveScene();
-        // This fixture has no FDR atlas. These detailed rings now support the
-        // new renderer, but the missing-asset fallback must remain contained.
         assert.falsy(scene.textures.exists('fdr_castle_atlas'));
         scene.viewLeft = scene.viewTop = -2048; scene.viewSize = 4096;
-        scene.isClaimedKey = () => claimed;
+        scene.isClaimedKey = () => true;
         BuildingOverlay.draw(scene);
         const group = scene._wallPerspective.polygon;
         assert.gt(group.blocks.length, 0, 'fallback still emits visible architecture');
@@ -1527,26 +1161,16 @@ test('building overlay: heading-up house foundations follow the camera without r
   } finally { Render.buildingArtStyle = previousStyle; }
 });
 
-test('building overlay: Canvas wrecks retain broken walls in north-up mode', () => {
-  clearTiles();const previousStyle=Render.buildingArtStyle;Render.buildingArtStyle='procedural';
-  try {
-    const entry=putShapes(0,0,[rectShape(0,0,12,10,T.BUILDING,'canvas-wreck')]);
-    entry.objects=[{kind:'house',id:'canvas-wreck',tier:9,x:6,y:5,area:120}];
-    const {scene}=makePerspectiveScene();scene._headingUp=false;scene.save={};
-    scene.game={renderer:{type:1}};
-    BuildingOverlay.draw(scene);WallPerspective.update(scene);
-    const group=scene._wallPerspective.polygon;
-    assert.truthy(scene._proceduralBuildings.has('canvas-wreck'),'procedural wreck owns its footprint');
-    assert.gt(group.blocks.filter(b=>b.top>0).length,0,'broken walls stand above the floor');
-    assert.truthy(group.gfx.visible,'north-up Canvas walls are visible');
-    assert.gt(group.gfx.triangles.length,0,'wreck walls submit faces');
-  } finally {Render.buildingArtStyle=previousStyle;clearTiles();}
-});
-
 test('building overlay: a shared sandbox block never becomes one oversized house', () => {
   clearTiles();
   const previousStyle = Render.buildingArtStyle;
+  const saved = { active: BuildingLowPoly.active, begin: BuildingLowPoly.begin, add: BuildingLowPoly.add,
+    update: BuildingLowPoly.update, clear: BuildingLowPoly.clear };
+  const added = [];
   Render.buildingArtStyle = 'procedural';
+  BuildingLowPoly.active = () => true;
+  BuildingLowPoly.begin = BuildingLowPoly.update = BuildingLowPoly.clear = () => {};
+  BuildingLowPoly.add = (scene, pts, recipe, variant, id) => { added.push({ id, pts }); return { faces: [1], height: 18 }; };
   try {
     const entry = putShapes(0, 0, [rectShape(0, 0, 25, 40, T.BUILDING, 'sb_first')]);
     entry.objects = [
@@ -1557,20 +1181,23 @@ test('building overlay: a shared sandbox block never becomes one oversized house
     scene.save = { restoredHouses: { sb_first: 'plain', sb_second: 'plain' } };
     BuildingOverlay.draw(scene);
     assert.eq(scene._proceduralBuildings.size, 2, 'each fixture gets its own model');
-    const aboveGround = scene._wallPerspective.polygon.blocks.filter(b => b.top > 0);
-    assert.gt(aboveGround.length, 0);
-    for (const b of aboveGround) {
-      const xs = b.points.map(p => p.x), ys = b.points.map(p => p.y);
+    for (const a of added) {
+      const xs = a.pts.map(p => p.x), ys = a.pts.map(p => p.y);
       assert.lte(Math.max(...xs) - Math.min(...xs), CELL_PX + 0.01);
       assert.lte(Math.max(...ys) - Math.min(...ys), CELL_PX + 0.01);
     }
-  } finally { Render.buildingArtStyle = previousStyle; clearTiles(); }
+  } finally { Object.assign(BuildingLowPoly, saved); Render.buildingArtStyle = previousStyle; clearTiles(); }
 });
 
 test('building overlay: procedural houses follow source footprints and same-count role changes', () => {
   clearTiles();
   const previousStyle = Render.buildingArtStyle;
+  const saved = { active: BuildingLowPoly.active, begin: BuildingLowPoly.begin, add: BuildingLowPoly.add,
+    update: BuildingLowPoly.update, clear: BuildingLowPoly.clear };
   Render.buildingArtStyle = 'procedural';
+  BuildingLowPoly.active = () => true;
+  BuildingLowPoly.begin = BuildingLowPoly.update = BuildingLowPoly.clear = () => {};
+  BuildingLowPoly.add = (scene, pts, recipe) => ({ faces: [1], height: recipe.role === 'trader' ? 24 : 18 });
   try {
     const entry = putShapes(0, 0, [rectShape(0, 0, 10, 10, T.BUILDING, 'styled-house')]);
     entry.objects = [{ kind: 'house', id: 'styled-house', tier: 9, x: 5, y: 5 }];
@@ -1584,18 +1211,14 @@ test('building overlay: procedural houses follow source footprints and same-coun
     BuildingOverlay.draw(scene);
     WallPerspective.update(scene);
     assert.eq(scene.buildingGeomGfx.commits, commits, 'compass reuses geometry');
-    scene.save.restoredHouses['styled-house'] = 'trader'; // japanese: a different style height
+    scene.save.restoredHouses['styled-house'] = 'trader';
     BuildingOverlay.draw(scene);
     assert.gt(scene.buildingGeomGfx.commits, commits, 'same number of houses still changes roof');
     assert.truthy(scene._proceduralBuildings.get('styled-house').height !== height);
-    // Wizard towers keep their sprite art: no generated shell, no sign height.
-    scene.save.restoredHouses['styled-house'] = 'wizard';
-    BuildingOverlay.draw(scene);
-    assert.falsy(scene._proceduralBuildings.has('styled-house'), 'sprite-art roles leave no procedural entry');
     Render.buildingArtStyle = 'rounded';
     BuildingOverlay.draw(scene);
     assert.eq(scene._proceduralBuildings.size, 0, 'rollback restores sprite authority');
-  } finally { Render.buildingArtStyle = previousStyle; clearTiles(); }
+  } finally { Object.assign(BuildingLowPoly, saved); Render.buildingArtStyle = previousStyle; clearTiles(); }
 });
 
 test('building overlay: heading-up temple uses temple wall palette without castle teeth', () => {
@@ -1843,7 +1466,7 @@ test('building overlay: Home without a prism group falls back to a flat roof', (
   clearTiles();
 });
 
-test('building overlay: castle entry replaces towers and keep with carpeted interior walls', () => {
+test('building overlay: castle entry replaces towers and keep with interior walls', () => {
   const previousStyle=Render.buildingArtStyle;Render.buildingArtStyle='procedural';
   try {
     for(const atlas of [false,true])for(const claimed of [false,true]) {
@@ -1853,8 +1476,6 @@ test('building overlay: castle entry replaces towers and keep with carpeted inte
       const {scene}=makePerspectiveScene();scene._headingUp=false;
       scene.isClaimedKey=()=>claimed;
       scene.textures.exists=key=>atlas&&key==='fdr_castle_atlas';scene.textures.get=()=>({});
-      const carpets=[];
-      scene.buildingGeomGfx.castleCarpet=(...args)=>carpets.push(args);
       let room={kind:'castle',key:shape.key,buildingKey:shape.key,
         ring:[{x:0,y:0},{x:30,y:0},{x:30,y:25},{x:0,y:25}],holes:[]};
       scene.activeInterior=()=>room;
@@ -1866,10 +1487,8 @@ test('building overlay: castle entry replaces towers and keep with carpeted inte
       assert.gt(walls.blocks.length,0);
       assert.truthy(walls.blocks.every(b=>b.top<=HomeArea.HOUSE.wallPx),'only open interior walls, no towers or roofs');
       assert.eq(scene._proceduralBuildings.get(shape.key).height,HomeArea.HOUSE.wallPx,'lighting uses the actual interior wall height');
-      assert.eq(carpets.length,1);assert.eq(carpets[0][2],shape.key);assert.eq(carpets[0][3],claimed);
       room=null;BuildingOverlay.draw(scene);
       assert.eq(scene._wallPerspective.home.blocks.length,0,'exit removes the interior');
-      assert.eq(carpets.length,1,'carpets stay indoors');
       assert.gt(atlas?scene._wallPerspective.castles.blocks.length:scene._wallPerspective.polygon.blocks.length,0,
         'exit restores exterior architecture with either renderer');
     }
@@ -1953,7 +1572,7 @@ test('building overlay: low-poly Home upgrade uses two-storey geometry inside an
     scene.homeInside = () => false;
     BuildingOverlay.draw(scene);
     assert.eq(added.at(-1).stories, 2);
-    assert.falsy(added.at(-1).authored, 'the one-storey cabin cannot replace the upgraded geometry');
+    assert.eq(added.at(-1).authored.key, 'pp_cabin', 'two-storey Home double-stacks its pp_cabin authored skin');
   } finally { Object.assign(BuildingLowPoly, saved); clearTiles(); }
 });
 
@@ -2016,9 +1635,8 @@ test('building overlay: a fort is a palisade rim round its footprint, with its h
     const { scene } = makePerspectiveScene();
     scene.save = { restoredHouses: { house: 'plain' }, unlockedForts: { fort: true } };
     BuildingOverlay.draw(scene);
-    assert.falsy(scene._proceduralBuildings.has('fort'), 'the fort has no generated body');
+    assert.falsy(scene._proceduralBuildings.has('fort'), 'the fort has no generated body without WebGL');
     assert.falsy(Render.proceduralHouse(fort, scene), 'so its gambling-hall sprite stays visible');
-    assert.truthy(Render.proceduralHouse(house, scene), 'while the house beside it is a model');
     // Fort planks under the hall, as before.
     assert.truthy(scene.buildingGeomGfx.only('texture').some(t => t.tier === T.BUILDING_MED), 'plank floor');
     // The rim: short posts, not continuous wall strips. A 64px side carries
@@ -2063,12 +1681,10 @@ test('building overlay: forts retain their palisades and mount the sign for thei
     const { scene } = makePerspectiveScene();
     scene.save = { unlockedForts: { fort: true, secondFort: true } };
     BuildingOverlay.draw(scene);
-    assert.eq(added.find(a => a.id === 'fort').authored.emblem, 'delivery');
-    assert.eq(added.find(a => a.id === 'secondFort').authored.emblem, 'fort');
     assert.eq(added.find(a => a.id === 'fort').authored.key, 'city_storefront');
-    assert.truthy(added.find(a => a.id === 'fort').authored.sourceShell, 'hall stays a separate central building');
+    assert.eq(added.find(a => a.id === 'fort').authored.palette, 'copper');
+    assert.eq(added.find(a => a.id === 'secondFort').authored.key, 'city_storefront');
     assert.truthy(scene._proceduralBuildings.has('fort'), 'the copper hall replaces the fort sprite');
-    assert.truthy(scene._proceduralBuildings.get('fort').mountedSign);
     const pickets = scene._wallPerspective.polygon.blocks.filter(b => b.building?.key === 'fort');
     assert.gte(pickets.length, 4 * Math.round(64 / WallMaterials.WOOD.pitch), 'the palisade still rims the fort');
   } finally {

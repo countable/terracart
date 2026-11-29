@@ -6,44 +6,24 @@
   // Square sixth-cell posts; alternate logs are 10% taller with equal carved tips.
   const WOOD = Object.freeze({ height: 14, tipHeight: 8.5, thickness: 32 / 6, width: 32 / 6, pitch: 32 / 6, shadeHeight: 11.25, staggerScale: 1.1, lowerTint: 0xe4e4e4 });
   const slots = { hedgeTop: 0, hedgeSide: 1, stoneTop: 2, stoneSide: 3, woodTop: 4, woodSide: 5, stoneEnd: 6, stonePlain: 7, vineTop: 8, vineSide: 9 };
-  const colors = { vineTop: 0x4f813b, vineSide: 0x35633a, hedgeTop: 0x418161, hedgeSide: 0x36634d, stoneTop: 0xc6baa4,
+  const colors = { vineTop: 0x818143, vineSide: 0x656539, hedgeTop: 0x999e4b, hedgeSide: 0x727b40, stoneTop: 0xc6baa4,
     stonePlain: 0xc6baa4, stoneSide: 0x968a76, stoneEnd: 0x968a76, woodTop: 0xb59969, woodSide: 0x9e7e50 };
-  // The former hedge ramp, retained for creeping vines, interpolated by source luminance
-  // (+12), then given the review's 20% saturation lift. Bake the eight painted
-  // shades instead of reading back or recoloring a canvas during scene rebuilds.
-  const rogueHedge = {
-    '#294d30': '#525130', '#2f5934': '#5c5c36',
-    '#35633a': '#656539', '#3f7035': '#70703e',
-    '#457744': '#787840', '#477735': '#777740',
-    '#4f813b': '#818143', '#629347': '#949445'
-  };
-  const rogueEnabled = () => typeof RogueObjects !== 'undefined' && RogueObjects.enabled;
-  const materialColor = material => {
-    if (!rogueEnabled()) return colors[material];
-    if (material === 'hedgeTop') return 0x999e4b;
-    if (material === 'hedgeSide') return 0x727b40;
-    return material.startsWith('vine')
-      ? parseInt(rogueHedge['#' + colors[material].toString(16)].slice(1), 16) : colors[material];
-  };
   const hash = (x, y) => hash2U01(x, y, 173, 97);
-  // Clipped hedge faces are a leaf-clump mottle in a juniper ramp (the approved
-  // clipped-hedge greens pulled toward blue-green, hue ~150), the side one step
-  // darker; creeping vines keep the former warmer greens. The approved strip the slots used to tile
-  // carried its sawtooth divider into every repeat and read as stripes.
+  // Clipped hedge faces are a leaf-clump mottle; creeping vines use warm mossy leaves.
   const LEAF = Object.freeze({
     texel: 2, pitch: 4,
     // One clump on the texel grid: 1 body, 2 lit cap (upper left), 3 shaded underside.
     clump: ['.222.', '21113', '11133', '.333.'],
     ramps: {
-      hedgeTop: ['#36634d', '#387054', '#418161', '#4c9470'], hedgeSide: ['#294c3b', '#36634d', '#387054', '#418161'],
-      rogueTop: ['#66663a', '#7f7f42', '#999946', '#b2b23f'], rogueSide: ['#4c5132', '#66663a', '#7f7f42', '#999946']
+      hedgeTop: ['#66663a', '#7f7f42', '#999946', '#b2b23f'],
+      hedgeSide: ['#4c5132', '#66663a', '#7f7f42', '#999946']
     }
   });
   // Clumps sit on a jittered lattice, painted top to bottom so lower clumps
   // overlap the ones behind, and wrap at the slot edges so the world-keyed
   // repeat (HEDGE.repeat) tiles without a seam.
-  function paintLeafClumps(g, n, side, rogue) {
-    const ramp = LEAF.ramps[(rogue ? 'rogue' : 'hedge') + (side ? 'Side' : 'Top')], cells = Math.floor(n / LEAF.texel), salt = side ? 11 : 0;
+  function paintLeafClumps(g, n, side) {
+    const ramp = LEAF.ramps[side ? 'hedgeSide' : 'hedgeTop'], cells = Math.floor(n / LEAF.texel), salt = side ? 11 : 0;
     const texel = (x, y, color) => { g.fillStyle = color; g.fillRect(((x % cells) + cells) % cells * LEAF.texel, ((y % cells) + cells) % cells * LEAF.texel, LEAF.texel, LEAF.texel); };
     g.fillStyle = ramp[2]; g.fillRect(0, 0, n, n);
     const clumps = [];
@@ -67,30 +47,24 @@
   }
   function prepare(scene) {
     if (!scene.textures?.createCanvas || !scene.textures?.exists) return null;
-    const rogue = rogueEnabled();
-    const key = KEY + (rogue ? '-rogue' : '');
-    if (scene.textures.exists(key)) return scene.textures.get(key);
-    const texture = scene.textures.createCanvas(key, SIZE, SIZE), g = texture.getContext();
+    if (scene.textures.exists(KEY)) return scene.textures.get(KEY);
+    const texture = scene.textures.createCanvas(KEY, SIZE, SIZE), g = texture.getContext();
     for (const name of Object.keys(slots)) {
       const slot = slots[name], ox = slot % 4 * TILE + PAD, oy = Math.floor(slot / 4) * TILE + PAD, n = TILE - PAD * 2;
       g.save(); g.translate(ox, oy); g.beginPath(); g.rect(0, 0, n, n); g.clip();
-      const fill = (color, x, y, w, h) => {
-        g.fillStyle = rogue && name.startsWith('vine') ? (rogueHedge[color] || color) : color;
-        g.fillRect(x, y, w, h);
-      };
+      const fill = (color, x, y, w, h) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
       fill('#' + colors[name].toString(16).padStart(6, '0'), 0, 0, n, n);
       if (name.startsWith('hedge')) {
-        paintLeafClumps(g, n, name === 'hedgeSide', rogue);
+        paintLeafClumps(g, n, name === 'hedgeSide');
       } else if (name.startsWith('vine')) {
-        // The former hedge's procedural leaves now belong to creeping vines.
         const side = name === 'vineSide';
-        fill(side ? '#2f5934' : '#477735', 0, 0, n, n);
+        fill(side ? '#5c5c36' : '#777740', 0, 0, n, n);
         for (let y = -8; y < n; y += 10) for (let x = -8; x < n; x += 12) {
           const v = hash(x, y), xx = x + Math.floor(hash(y, x) * 7), yy = y + Math.floor(v * 5);
-          fill(side ? '#35633a' : '#4f813b', xx + 1, yy + 1, 8, 5);
-          fill(side ? '#35633a' : '#4f813b', xx + 3, yy, 4, 7);
-          if (v > .24) fill(side ? '#457744' : '#629347', xx + 2, yy + 1, 4, 1);
-          if (v > .4) fill(side ? '#294d30' : '#3f7035', xx + 6, yy + 6, 2, 1);
+          fill(side ? '#656539' : '#818143', xx + 1, yy + 1, 8, 5);
+          fill(side ? '#656539' : '#818143', xx + 3, yy, 4, 7);
+          if (v > .24) fill(side ? '#787840' : '#949445', xx + 2, yy + 1, 4, 1);
+          if (v > .4) fill(side ? '#525130' : '#70703e', xx + 6, yy + 6, 2, 1);
         }
       } else if (name === 'stoneTop' || name === 'stonePlain') {
         for (let y = 3; y < n; y += 11) for (let x = 3; x < n; x += 13) {
@@ -157,7 +131,7 @@
       ring = clip(clip(ring, 't', t, true), 't', t + 1, false);
       if (ring.length < 3) continue;
       ring = ring.map(p => ({ x: p.x, y: p.y, z: p.z, ...texel(material, p.s - s, p.t - t) }));
-      for (let i = 1; i + 1 < ring.length; i++) result.push({ points: [ring[0], ring[i], ring[i + 1]], normal, color: tint, flatColor: multiplyColors(materialColor(material), tint) });
+      for (let i = 1; i + 1 < ring.length; i++) result.push({ points: [ring[0], ring[i], ring[i + 1]], normal, color: tint, flatColor: multiplyColors(colors[material], tint) });
     }
   }
   // Clipped hedges are bushes, not masonry: convex corners round off in plan,

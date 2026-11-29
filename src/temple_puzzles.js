@@ -28,7 +28,13 @@
     return hash;
   };
   const same = (a, b) => a.x === b.x && a.y === b.y;
-  const copy = state => JSON.parse(JSON.stringify(state));
+  const copy = s => ({
+    ...s,
+    player: { ...s.player },
+    blocks: s.blocks.map(b => ({ ...b })),
+    enemies: s.enemies.map(e => ({ ...e })),
+    shots: s.shots.map(sh => ({ ...sh })),
+  });
   const inside = (s, p) => p.x >= 0 && p.y >= 0 && p.x < s.size && p.y < s.size;
   const occupied = (list, p) => list.some(o => same(o, p));
   function enemy(s, id, x, y, hp, elite = false) {
@@ -359,11 +365,10 @@
       const p = projection(e);
       if (p.along >= 0 && p.along < range && p.across < .5) { range = p.along; victim = e; }
     }
-    s.shots.push({ x: s.player.x, y: s.player.y, dx: d.x, dy: d.y, range, ttl: .25, frost: s.kind === 'ballista' });
+    s.shots.push({ x: s.player.x, y: s.player.y, dx: d.x, dy: d.y, range, ttl: .25, frost: false });
     if (victim) {
       victim.hp -= damage;
-      if (s.kind === 'ballista') victim.frost = 1.5;
-      if (victim.hp <= 0) { s.enemies = s.enemies.filter(e => e !== victim); if (s.kind === 'ballista') s.defeated++; }
+      if (victim.hp <= 0) s.enemies = s.enemies.filter(e => e !== victim);
     }
     return finish(s);
   }
