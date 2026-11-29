@@ -425,12 +425,16 @@ All building wrecks share the house's broken masonry display, including locked f
 and quest castles. Castles retain their larger source footprint. `Houses.isBuildingWreck`
 owns the display verdict; active Hives and Citadels remain enemy-controlled buildings.
 House, fort and castle restoration retain separate gameplay routes.
-`Render.buildingShines` adds the existing warm shiny light and twinkle to sites
-with a `Houses.wreckOffer`; completed Blessed sites keep this glow. These visual
-marks apply only to house wrecks, never forts or castles, and never write Magic
-Hammer state or grant its price/damage effects. Procedural buildings keep their
-twinkle under WebGL because they have no billboard for the
-pre-FX shine sweep.
+`Render.buildingShines` marks Magic Hammer houses, sites with a
+`Houses.wreckOffer` and completed Blessed sites. These visual marks apply only
+to houses, never forts or castles, and never write Magic Hammer state or grant
+its price/damage effects. A shining building offers the warm shiny light but
+never the sparkle star; its cue is its material, one `Render.SHINY_BUILDING`
+row: a gilded colour lean plus a screen-space diagonal band. Low-poly meshes
+(a `BuildingMaterial…Shiny` pipeline) and authored shells apply it in their
+fragment shaders from `Render.shinyBuildingGlsl`; legacy sprites take the lean
+as a multiply tint plus Phaser's shine FX, and canvas prisms tint their palette.
+The overlay's `claimEpoch` includes the shine ledgers so a change rebuilds.
 Wrecks follow option B of the October 23 “Broken walls. Open ground” study.
 Individual 3D blocks extend inward from the old wall line, with eight-unit
 thickness, half-unit joints and one-unit clipped corners. Bays are clipped to

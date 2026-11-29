@@ -109,15 +109,15 @@ test('magic hammer: the restore dialog offers it beside Restore, spends it only 
   const house = h('hammer-glow');
   const save = { restoredHouses: { [house.id]: 'shop' }, shinyHouses: { [house.id]: true } };
   assert.truthy(Render.buildingShines(save, house), 'the hammer building retains its sprite glint');
-  const sparks = Render.buildingSparkItems({ save }, [{ o: house, dx: 3, dy: 4 }]);
-  assert.eq(sparks.length, 1, 'the hammer building retains its shiny light and sparkle');
+  const sparks = Render.buildingShineItems({ save }, [{ o: house, dx: 3, dy: 4 }]);
+  assert.eq(sparks.length, 1, 'the hammer building retains its shiny light');
   assert.eq(sparks[0].id, house.id);
   assert.eq(sparks[0].dx, 3);
   assert.eq(sparks[0].dy, 4);
-  assert.truthy(sparks[0].building, 'procedural hammer buildings keep their visible twinkle');
+  assert.truthy(sparks[0].building, 'marked as a building, so it draws no sparkle star');
   delete save.shinyHouses[house.id];
   assert.falsy(Render.buildingShines(save, house), 'an ordinary restored building has no glint');
-  assert.eq(Render.buildingSparkItems({ save }, [{ o: house, dx: 3, dy: 4 }]).length, 0);
+  assert.eq(Render.buildingShineItems({ save }, [{ o: house, dx: 3, dy: 4 }]).length, 0);
 
 });
 })();
