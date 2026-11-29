@@ -238,47 +238,90 @@ const NPC = (() => {
   // pace and take it as their wander centre when the old one is unreachable.
   const EXIT_SEARCH_CELLS = 12;
   const EXIT_RETRY_MS = 2000;
-  function exitPassable(scene, x, y) {
-    const cell = scene.cellAt(x, y);
-    return cell.loaded && !cell.underRoad && !WorldGen.isRoadTerrain(cell.type)
-      && (WorldGen.isBuildingTerrain(cell.type) || !Combat.faunaBlocksCell(cell.type));
+  const DIRS_4 = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const DIRS_8 = [...DIRS_4, [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  function cellOpen(entry, ix, iy, opts = WorldGen.spawnOptsOf(entry)) {
+    const N = entry.cellsPerEdge;
+    return ix >= 0 && iy >= 0 && ix < N && iy < N
+      && !Combat.faunaBlocksCell(entry.grid[iy * N + ix])
+      && WorldGen.isSpawnCell(entry.grid, N, N, ix, iy, opts, 'npc');
   }
-  function exitSeat(scene, c, x, y) {
+  function canStandAt(scene, c, x, y, { anchor, maxDistM = Infinity, checkMoat, checkStep, requireEntry, depth = scene.depth || 0, spawnOpts } = {}) {
     const cell = scene.cellAt(x, y);
-    if (!cell.loaded || cell.underRoad || Combat.faunaBlocksCell(cell.type) || WorldGen.isRoadTerrain(cell.type)
-      || inBuildingMoatAt(scene, x, y) || creatureStepRefused(scene, c, x, y)) return false;
-    const entry = cell.tx != null && WorldGen.tileCacheFor(scene.depth || 0).get(WorldGen.tileKey(cell.tx, cell.ty));
-    return !entry?.grid || WorldGen.isSpawnCell(entry.grid, entry.cellsPerEdge, entry.cellsPerEdge,
-      cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'npc');
+    if (!cell?.loaded || cell.underRoad || Combat.faunaBlocksCell(cell.type) || WorldGen.isRoadTerrain(cell.type)) return false;
+    if (anchor && Math.hypot(x - anchor.x, y - anchor.y) > maxDistM) return false;
+    if ((checkMoat && inBuildingMoatAt(scene, x, y)) || (checkStep && creatureStepRefused(scene, c, x, y))) return false;
+    const entry = cell.tx != null && WorldGen.tileCacheFor(depth).get(WorldGen.tileKey(cell.tx, cell.ty));
+    if (!entry?.grid) return !requireEntry;
+    return WorldGen.isSpawnCell(entry.grid, entry.cellsPerEdge, entry.cellsPerEdge, cell.ix, cell.iy, spawnOpts || WorldGen.spawnOptsOf(entry), 'npc');
   }
-  function exitRoute(scene, c) {
-    const R = EXIT_SEARCH_CELLS, W = 2 * R + 1, cellM = scene.cellM;
-    const parent = new Int32Array(W * W).fill(-1);
-    const at = k => ({ x: c.x + ((k % W) - R) * cellM, y: c.y + (Math.floor(k / W) - R) * cellM });
-    const open = k => { const p = at(k); return exitPassable(scene, p.x, p.y); };
-    const start = R * W + R, queue = [start];
-    parent[start] = start;
-    for (let head = 0; head < queue.length; head++) {
-      const k = queue[head], kx = k % W, ky = Math.floor(k / W);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        const nx = kx + dx, ny = ky + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= W) continue;
-        const n = ny * W + nx;
-        if (parent[n] >= 0) continue;
-        if (!open(n)) continue;
-        // A diagonal never cuts the corner of an impassable cell.
-        if (dx && dy && !(open(ky * W + nx) && open(ny * W + kx))) continue;
-        parent[n] = k;
-        const p = at(n);
-        if (exitSeat(scene, c, p.x, p.y)) {
-          const path = [];
-          for (let j = n; j !== start; j = parent[j]) path.unshift(at(j));
-          return path;
+  function findGridRoute(scene, start, isGoal, allow, { radius = Infinity, maxNodes = 1600, diagonal = false, absCell = false, includeStart = false } = {}) {
+    const dirs = diagonal ? DIRS_8 : DIRS_4, cellM = scene.cellM;
+    const startNode = absCell ? worldMetersToAbsCell(scene, start.x, start.y) : { dx: 0, dy: 0 };
+    const keyOf = absCell ? n => cellKeyFromAbsCell(n.cellIX, n.cellIY) : n => `${n.dx},${n.dy}`;
+    const ptOf = absCell ? n => absCellCenterMeters(scene, n.cellIX, n.cellIY) : n => ({ x: start.x + n.dx * cellM, y: start.y + n.dy * cellM });
+    const stepOf = absCell ? (n, dx, dy) => absCellOffset(scene, n.cellIX, n.cellIY, dx, dy) : (n, dx, dy) => ({ dx: n.dx + dx, dy: n.dy + dy });
+    const openCache = diagonal ? new Map() : null;
+    const isOpen = (n, pt) => {
+      if (!openCache) return allow(pt.x, pt.y, n);
+      const k = keyOf(n);
+      if (!openCache.has(k)) openCache.set(k, !!allow(pt.x, pt.y, n));
+      return openCache.get(k);
+    };
+    const queue = [{ node: startNode, pt: ptOf(startNode), parent: -1 }], seen = new Set([keyOf(startNode)]);
+    const hitAt = idx => {
+      const hit = isGoal(queue[idx].pt, queue[idx].node);
+      if (hit === false || hit === undefined) return null;
+      const path = [];
+      for (let j = idx; j >= 0 && (includeStart || queue[j].parent >= 0); j = queue[j].parent) path.push(queue[j].pt);
+      return { path: path.reverse(), goal: hit };
+    };
+    if (includeStart) { const r = hitAt(0); if (r) return r; }
+    for (let head = 0; head < queue.length && head < maxNodes; head++) {
+      const cur = queue[head];
+      for (const [dx, dy] of dirs) {
+        const next = stepOf(cur.node, dx, dy);
+        if (!absCell && (Math.abs(next.dx) > radius || Math.abs(next.dy) > radius)) continue;
+        const nk = keyOf(next);
+        if (seen.has(nk)) continue;
+        const pt = ptOf(next);
+        if (!isOpen(next, pt)) { seen.add(nk); continue; }
+        if (diagonal && dx && dy) {
+          const a = stepOf(cur.node, dx, 0), b = stepOf(cur.node, 0, dy);
+          if (!(isOpen(a, ptOf(a)) && isOpen(b, ptOf(b)))) continue;
         }
-        queue.push(n);
+        seen.add(nk);
+        const r = hitAt(queue.push({ node: next, pt, parent: head }) - 1);
+        if (r) return r;
       }
     }
     return null;
+  }
+  function stepRoute(c, route, speed, dt, { scene = null, now = 0, allow = null } = {}) {
+    let budget = speed * Math.min(0.1, Math.max(0, dt || 0)) * Combat.paceMul(c);
+    if (scene && allow) {
+      while (route.length && Math.hypot(c.x - route[0].x, c.y - route[0].y) < 0.08) route.shift();
+      return (c._moving = route.length ? characterMove(scene, c, route[0].x, route[0].y, now, { pace: budget, allow }) : false);
+    }
+    const sx = c.x, sy = c.y;
+    while (budget > 0 && route.length) {
+      const goal = route[0], d = Math.hypot(goal.x - c.x, goal.y - c.y);
+      if (d <= budget) { c.x = goal.x; c.y = goal.y; budget -= d; route.shift(); }
+      else { c.x += (goal.x - c.x) / d * budget; c.y += (goal.y - c.y) / d * budget; budget = 0; }
+    }
+    c._moving = c.x !== sx || c.y !== sy;
+    if (c._moving) SpriteLayout.updateCreatureFacing(c, c.x - sx, c.y - sy, now);
+    return c._moving;
+  }
+  function exitRoute(scene, c) {
+    return findGridRoute(scene, c,
+      pt => canStandAt(scene, c, pt.x, pt.y, { checkMoat: true, checkStep: true }),
+      (x, y) => {
+        const cell = scene.cellAt(x, y);
+        return cell.loaded && !cell.underRoad && !WorldGen.isRoadTerrain(cell.type)
+          && (WorldGen.isBuildingTerrain(cell.type) || !Combat.faunaBlocksCell(cell.type));
+      },
+      { radius: EXIT_SEARCH_CELLS, maxNodes: (2 * EXIT_SEARCH_CELLS + 1) ** 2, diagonal: true })?.path || null;
   }
   // True while this tick was spent leaving (or waiting to retry the search).
   // Out: an unreachable wander centre (inside, or past the leash) moves here.
@@ -300,15 +343,7 @@ const NPC = (() => {
       c._npcExit = exitRoute(scene, c);
       if (!c._npcExit) { c._npcExitRetry = now + EXIT_RETRY_MS; c._moving = false; return true; }
     }
-    let budget = WALK_MPS * Math.min(0.1, Math.max(0, dt)) * Combat.paceMul(c);
-    const sx = c.x, sy = c.y;
-    while (budget > 0 && c._npcExit.length) {
-      const goal = c._npcExit[0], d = Math.hypot(goal.x - c.x, goal.y - c.y);
-      if (d <= budget) { c.x = goal.x; c.y = goal.y; budget -= d; c._npcExit.shift(); }
-      else { c.x += (goal.x - c.x) / d * budget; c.y += (goal.y - c.y) / d * budget; budget = 0; }
-    }
-    c._moving = c.x !== sx || c.y !== sy;
-    if (c._moving) SpriteLayout.updateCreatureFacing(c, c.x - sx, c.y - sy, now);
+    stepRoute(c, c._npcExit, WALK_MPS, dt, { now });
     if (!c._npcExit.length || !inBuildingMoatAt(scene, c.x, c.y)) settleOutside(scene, c);
     return true;
   }
@@ -326,16 +361,8 @@ const NPC = (() => {
     // The home leash and the road band are this closure's; terrain, the
     // building moat and every other refusal are THE ONE STEP TEST's
     // (creature_ai.js creatureStepRefused), asked on every swept sample.
-    const allow = (x, y) => {
-      const dest = scene.cellAt(x, y);
-      if (!dest.loaded || dest.underRoad || Combat.faunaBlocksCell(dest.type) || WorldGen.isRoadTerrain(dest.type)
-        || Math.hypot(x - (c.homeX ?? c.x), y - (c.homeY ?? c.y)) > scene.cellM * WANDER_CELLS) return false;
-      // The gate of the LEVEL the neighbour stands on: a dwarf's or the
-      // lost miner's shaft, not the surface tile above it.
-      const entry = dest.tx != null && WorldGen.tileCacheFor(scene.depth || 0).get(WorldGen.tileKey(dest.tx, dest.ty));
-      return !entry?.grid || WorldGen.isSpawnCell(entry.grid, entry.cellsPerEdge, entry.cellsPerEdge,
-        dest.ix, dest.iy, WorldGen.spawnOptsOf(entry), 'npc');
-    };
+    const anchor = { x: c.homeX ?? c.x, y: c.homeY ?? c.y };
+    const allow = (x, y) => canStandAt(scene, c, x, y, { anchor, maxDistM: scene.cellM * WANDER_CELLS });
     if (now < (c._npcRestUntil || 0)) {
       c._moving = characterMove(scene, c, c.x, c.y, now, { pace: WALK_MPS * dt * Combat.paceMul(c), allow });
       return;
@@ -469,9 +496,8 @@ const NPC = (() => {
     const cells = [];
     for (let cy = ay - reach; cy <= ay + reach; cy++) {
       for (let cx = ax - reach; cx <= ax + reach; cx++) {
-        if (cx < 0 || cy < 0 || cx >= N || cy >= N || (cx === ax && cy === ay) || occupied.has(cx + ',' + cy) || reserved.has(cx + ',' + cy)) continue;
-        if (Combat.faunaBlocksCell(entry.grid[cy * N + cx])) continue;
-        if (!WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'npc')) continue;
+        if ((cx === ax && cy === ay) || occupied.has(cx + ',' + cy) || reserved.has(cx + ',' + cy)
+          || !cellOpen(entry, cx, cy, spawnOpts)) continue;
         const x = tx0 + (cx + 0.5) * cellM, y = ty0 + (cy + 0.5) * cellM;
         if (a.start) {
           const distance = Math.hypot(x - a.x, y - a.y) / cellM;
@@ -499,9 +525,7 @@ const NPC = (() => {
     const reserved = new Set(Object.entries(scene.save.npcVillagePins || {}).filter(([otherId]) => otherId !== id)
       .map(([, p]) => { const c = f.cellOf(p.x, p.y); return `${c.ix},${c.iy}`; }));
     for (let iy = ay - maxCells; iy <= ay + maxCells; iy++) for (let ix = ax - maxCells; ix <= ax + maxCells; ix++) {
-      const d = Math.max(Math.abs(ix - ax), Math.abs(iy - ay));
-      if (d < minCells || !f.inTile(ix, iy) || reserved.has(`${ix},${iy}`) || Combat.faunaBlocksCell(entry.grid[iy * f.N + ix])
-        || !WorldGen.isSpawnCell(entry.grid, f.N, f.N, ix, iy, opts, 'npc')) continue;
+      if (Math.max(Math.abs(ix - ax), Math.abs(iy - ay)) < minCells || reserved.has(`${ix},${iy}`) || !cellOpen(entry, ix, iy, opts)) continue;
       cells.push({ ...f.centre(ix, iy), ix, iy });
     }
     const pin = id && scene.save.npcVillagePins?.[id];
@@ -539,7 +563,7 @@ const NPC = (() => {
       }
       return occupied;
     };
-    const spawnOpts = entry._spawnOpts || { roadMask: entry.roadMask, spawnWhy: entry.spawnWhy, gameplayTiers: entry.gameplayTiers };
+    const spawnOpts = WorldGen.spawnOptsOf(entry);
     const housed = new Set(Object.values(scene.save.npcHomes || {}).map(h => h.houseId).filter(Boolean));
     let anchors = null;
     const added = [];
@@ -555,9 +579,7 @@ const NPC = (() => {
         const pin = scene.save.npcVillagePins?.[r.id];
         if (pin) {
           const cx = Math.floor((pin.x - tx0) / cellM), cy = Math.floor((pin.y - ty0) / cellM);
-          if (cx >= 0 && cy >= 0 && cx < N && cy < N && !occupancy().has(cx + ',' + cy)
-            && !Combat.faunaBlocksCell(entry.grid[cy * N + cx])
-            && WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'npc')) seat = pin;
+          if (!occupancy().has(cx + ',' + cy) && cellOpen(entry, cx, cy, spawnOpts)) seat = pin;
         }
         seat ||= lingerSeat(scene, entry, tx, ty, r, anchors, occupancy(), spawnOpts);
         if (!seat) return;
@@ -674,8 +696,7 @@ const NPC = (() => {
       const opts = WorldGen.spawnOptsOf(entry, { occupied });
       const legal = (x, y) => {
         const { ix, iy } = frame.cellOf(x, y);
-        return frame.inTile(ix, iy) && !Combat.faunaBlocksCell(entry.grid[iy * frame.N + ix])
-          && WorldGen.isSpawnCell(entry.grid, frame.N, frame.N, ix, iy, opts, 'npc');
+        return cellOpen(entry, ix, iy, opts);
       };
       if (record.houseId && legal(record.x, record.y)) return { x: record.x, y: record.y };
       const front = houseFront(scene, entry, tx, ty, house.object) || house;
@@ -1006,22 +1027,11 @@ const NPC = (() => {
               answered = true;
               // Validate before granting: a stale dialog cannot duplicate a gift.
               if (MemoryStory.archaeologistConversation(scene.save).id !== conversation.id) return;
-              const gift = conversation.gift;
-              if (gift && scene.addToInv(gift.id, gift.qty, false, { notWild: true, deferRefresh: true }) !== gift.qty) {
-                scene.showMessageModal({ ...speech(c), body: 'Make room in your bag. I will keep the table here for you.',
-                  portrait: face, source: dialogSource(scene, c) });
-                return;
-              }
-              const reply = MemoryStory.acknowledgeArchaeologist(scene.save, conversation.id, choice.id);
-              if (!reply) return;
-              Save.persist(scene.save);
-              if (gift) {
-                scene._finishInventoryChange?.();
-                Rewards.present(scene, gift, { extra: { kind: 'talk', header: speech(c).kindLabel,
-                  portrait: face, source: dialogSource(scene, c), sub: reply.body } });
-              } else {
-                scene.showMessageModal({ ...speech(c), body: reply.body, portrait: face, source: dialogSource(scene, c) });
-              }
+              MemoryStory.grantGiftDialog(scene, {
+                speaker: c, gift: conversation.gift, portrait: face,
+                fullBody: 'Make room in your bag. I will keep the table here for you.',
+                onCommit: () => MemoryStory.acknowledgeArchaeologist(scene.save, conversation.id, choice.id)?.body ?? null,
+              });
             },
           })),
           ...(offerAction ? [{ label: offerAction.label, onClick: () => { answered = true; offerAction.onClick(); } }] : []),
@@ -1053,5 +1063,5 @@ const NPC = (() => {
     if (offerAction) say([{ label: 'Trade', onClick: trade }]);
     else trade();
   }
-  return { REST_MS_AFTER_HIT, RESTING_LINE, restore, isDormant, hit, canTarget, prepareTargets, enemyTarget, COUNT, CULTURES, LABELS, WALK_MPS, WANDER_CELLS, WARDEN_LINE, CHILD_SCALE, STORY_ROLES, STORY_NEIGHBOURS, storyNeighbour, warden, storyNeighbourDue, RETURN_PER_MEMORY, LINGER_CELLS, returnedCount, stayers, anchorsIn, arrivals, spreadSeat, startingSeat, rememberPin, meetHomeNeighbour, residentOf, houseResident, houseFront, houseNeighbours, homeOffer, offerHome, moveInLine, MOVE_IN_LINE, OFFER_HOME_LABEL, offscreenAt, tickArrivals, KEEPER_DEFAULT, nearestWreck, identity, cultureFor, spawn, seatKeepers, shrineResidents, restoreShrine, tick, sightings, dialogue, portrait, speech, dialogSource, offerArt, interact };
+  return { REST_MS_AFTER_HIT, RESTING_LINE, restore, isDormant, hit, canTarget, prepareTargets, enemyTarget, canStandAt, findGridRoute, stepRoute, COUNT, CULTURES, LABELS, WALK_MPS, WANDER_CELLS, WARDEN_LINE, CHILD_SCALE, STORY_ROLES, STORY_NEIGHBOURS, storyNeighbour, warden, storyNeighbourDue, RETURN_PER_MEMORY, LINGER_CELLS, returnedCount, stayers, anchorsIn, arrivals, spreadSeat, startingSeat, rememberPin, meetHomeNeighbour, residentOf, houseResident, houseFront, houseNeighbours, homeOffer, offerHome, moveInLine, MOVE_IN_LINE, OFFER_HOME_LABEL, offscreenAt, tickArrivals, KEEPER_DEFAULT, nearestWreck, identity, cultureFor, spawn, seatKeepers, shrineResidents, restoreShrine, tick, sightings, dialogue, portrait, speech, dialogSource, offerArt, interact };
 })();

@@ -918,9 +918,6 @@ const SPEED_POTION_WALK_COST_TIER = CONSUMABLE_SPEC.speed_potion.movementTier;
 // for a while after the constant went to 2, and so did the item-effect line
 // the player reads (items.js ITEM_EFFECTS); both quote the constant now.
 const COFFEE_BOOT_BOOST = CONSUMABLE_SPEC.coffee.speedTierBoost;
-// THE REFUSAL that keeps the item: "<why> — <noun> kept." — a cast with no
-// foe in sight, an Antidote with nothing to cure, a map with no chest.
-function kept(why, noun) { return `${why} — ${noun} kept.`; }
 // ONE <style> per rule set, injected once under `id` (the HUD chips, the
 // status row, the move pad): a second call with the same id is a no-op.
 function ensureStyle(id, css) {

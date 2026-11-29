@@ -136,21 +136,74 @@
     return Math.min(1, Math.max(0, area));
   }
 
+  // Squared distance from (px, py) to segment (ax, ay)-(bx, by).
+  function pointSegmentD2(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+    const ex = px - ax - t * dx, ey = py - ay - t * dy;
+    return ex * ex + ey * ey;
+  }
+
+  // Closest point on a polyline (vertices optionally scaled by `scale`) to (px, py).
+  // Returns { d2, d, s, x, y, t, i, a, b } or null when fewer than 2 vertices.
+  function projectOnPolyline(pts, px, py, scale = 1) {
+    if (!pts || pts.length < 2) return null;
+    let best = null, bestLen2 = 0, acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const ax = a.x * scale, ay = a.y * scale, dx = b.x * scale - ax, dy = b.y * scale - ay;
+      const len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+      const x = ax + t * dx, y = ay + t * dy;
+      const d2 = (px - x) * (px - x) + (py - y) * (py - y);
+      if (!best || d2 < best.d2 || (d2 === best.d2 && bestLen2 === 0 && len2 > 0)) {
+        best = { d2, s: acc + t * len, x, y, t, i, a, b };
+        bestLen2 = len2;
+      }
+      acc += len;
+    }
+    best.d = Math.sqrt(best.d2);
+    return best;
+  }
+
+  // Liang-Barsky segment clip against axis-aligned box [x0, x1] × [y0, y1].
+  // Returns [t0, t1] in [0, 1] when intersecting (touching counts), else null.
+  function clipSegmentBox(ax, ay, bx, by, x0, y0, x1, y1) {
+    const dx = bx - ax, dy = by - ay;
+    let lo = 0, hi = 1;
+    for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+      if (p === 0) { if (q < 0) return null; continue; }
+      const r = q / p;
+      if (p < 0) { if (r > hi) return null; if (r > lo) lo = r; }
+      else { if (r < lo) return null; if (r < hi) hi = r; }
+    }
+    return [lo, hi];
+  }
+
+  // Sutherland-Hodgman clip of a polygon against half-plane evalFn(p) >= -epsilon.
+  function clipHalfPlane(poly, evalFn, lerpFn = null, epsilon = 0) {
+    if (!poly || !poly.length) return [];
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const dp = evalFn(p), dq = evalFn(q);
+      const ip = dp >= -epsilon, iq = dq >= -epsilon;
+      if (ip) out.push(p);
+      if (ip !== iq) {
+        const t = Math.max(0, Math.min(1, dp / (dp - dq)));
+        out.push(lerpFn ? lerpFn(p, q, t) : { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+      }
+    }
+    return out;
+  }
+
   // Intersect a convex subject with a counterclockwise convex clip ring.
   // Match castle clipping tolerance and never extrapolate near-parallel edges.
   function intersectConvex(subject, clip) {
     let polygon = subject;
     for (let i = 0; polygon.length && i < clip.length; i++) {
-      const a = clip[i], b = clip[(i + 1) % clip.length], out = [];
-      for (let j = 0; j < polygon.length; j++) {
-        const p = polygon[j], q = polygon[(j + 1) % polygon.length];
-        const dp = cross(a, b, p), dq = cross(a, b, q), ip = dp >= -1e-6, iq = dq >= -1e-6;
-        if (ip) out.push(p);
-        if (ip !== iq) {
-          const t = Math.max(0, Math.min(1, dp / (dp - dq)));
-          out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
-        }
-      }
+      const a = clip[i], b = clip[(i + 1) % clip.length];
+      const out = clipHalfPlane(polygon, p => cross(a, b, p), null, 1e-6);
       polygon = out.filter((p, j) => Math.hypot(p.x - out[(j + out.length - 1) % out.length].x,
         p.y - out[(j + out.length - 1) % out.length].y) > 1e-6);
       if (polygon.length < 3 || Math.abs(polyArea(polygon)) <= 1e-6) polygon = [];
@@ -293,5 +346,6 @@
   }
 
   root.PolygonGeometry = { cross, polyArea, ensureCCW, pointInPolygon,
+    pointSegmentD2, projectOnPolyline, clipSegmentBox, clipHalfPlane,
     removeCollinear, triangulate, pointInRings, unionAreaInCell, intersectConvex, createFootprintClipper, offsetRing };
 })(globalThis);

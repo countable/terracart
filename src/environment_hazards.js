@@ -29,19 +29,16 @@
     confusion: { row: 3, gas: 'confusion' } });
   function ventKinds(depth) { return depth ? [...(root.WorldGen.floorProfile(depth).vents || [])] : []; }
   function state(scene) {
-    scene._environmentHazards ||= new Map();
-    const depth = scene.depth || 0;
-    if (!scene._environmentHazards.has(depth)) {
+    return depthMapState(scene, '_environmentHazards', depth => {
       const s = { vents: [], sinkholes: [], caveins: [], visits: new Set(), elapsedMs: 0 };
-      scene._environmentHazards.set(depth, s);
       for (const [id, saved] of Object.entries(scene.save?.caveIns || {})) {
         if (saved.depth !== depth || !Number.isInteger(saved.cellIX) || !Number.isInteger(saved.cellIY)) continue;
         const h = create(scene, 'cavein', saved, id);
         h.elapsedMs = Math.max(0, Number(saved.elapsedMs) || 0);
         update(h); s.caveins.push(h);
       }
-    }
-    return scene._environmentHazards.get(depth);
+      return s;
+    });
   }
   function lists(scene) { return state(scene); }
   function footprint(scene, h) {
@@ -81,21 +78,9 @@
       // Saved pits retain the current ground/tier policy; old interior
       // strip-mine pits therefore remain inert.
       if (h.type === 'cavein' && !caveInGround(scene, p)) return false;
-      const opts = { ...e._spawnOpts, spawnWhy: e.spawnWhy || e._spawnOpts.spawnWhy,
-        gameplayTiers: e.gameplayTiers || e._spawnOpts.gameplayTiers,
-        roadMask: e.roadMask || e._spawnOpts.roadMask, roadClass: e.roadClass || e._spawnOpts.roadClass };
       // Authored seats own their generation occupancy, but never bypass land
       // safety or a structure subsequently placed over the vent.
-      if (pathVent && opts.occupied) {
-        const occupied = opts.occupied, own = p.iy * e.cellsPerEdge + p.ix;
-        opts.occupied = { has: i => i !== own && occupied.has(i) };
-      }
-      if (!W.isSpawnCell(e.grid, e.cellsPerEdge, e.cellsPerEdge, p.ix, p.iy, opts, 'hazard')) return false;
-      if (W.privateVetoAt(p.tx, p.ty, p.ix, p.iy)) return false;
-      // Live placed structures may be newer than the generated occupancy mask.
-      const occupied = o => { const at = scene.cellAt(o.x, o.y); return at.cellIX === p.cellIX && at.cellIY === p.cellIY; };
-      if ((e.objects || []).some(occupied)) return false;
-      return !checkCharacters || !(e.creatures || []).some(c => !c._spent && !c._surfaceInactive && occupied(c));
+      return isHazardCellFree(scene, e, p, { ignoreOwnSeat: pathVent, checkProps: ['objects'], checkCharacters });
     });
   }
   function create(scene, type, cell, id, rng = () => .5, kind = 'poison') {
@@ -134,7 +119,7 @@
     return h.frame;
   }
   function overlaps(scene, h) {
-    const p = scene.cellAt(scene.startWorldM.x + scene.playerM.x, scene.startWorldM.y + scene.playerM.y + (scene.feetOffsetM || 0));
+    const f = playerFeetWorldM(scene), p = scene.cellAt(f.x, f.y);
     return (h.footprintCells || footprint(scene, h)).some(c => c.cellIX === p.cellIX && c.cellIY === p.cellIY);
   }
   function zoneAnchorAt(entry, ix, iy) {
@@ -167,23 +152,21 @@
     let cached = quarryExteriors.get(entry);
     if (cached && cached.coverage === coverage && cached.anchors === field?.anchors) return cached.cells;
     const quarry = i => field?.anchors?.[coverage?.[i] - 1]?.kind === 'quarry';
-    const cells = new Uint8Array(N * N), pending = [];
-    const put = i => { if (!cells[i] && !quarry(i)) { cells[i] = 1; pending.push(i); } };
+    const cells = new Uint8Array(N * N), seeds = [];
     // Flood from the outside, so a building/private hole inside a quarry
     // never becomes a second rim. Ownership masks are fixed after generation.
-    for (let n = 0; n < N; n++) { put(n); put((N - 1) * N + n); put(n * N); put(n * N + N - 1); }
-    for (let n = 0; n < pending.length; n++) {
-      const i = pending[n], x = i % N, y = Math.floor(i / N);
-      if (x) put(i - 1); if (x + 1 < N) put(i + 1);
-      if (y) put(i - N); if (y + 1 < N) put(i + N);
-    }
+    for (let n = 0; n < N; n++) for (const i of [n, (N - 1) * N + n, n * N, n * N + N - 1]) if (!quarry(i)) seeds.push(i);
+    gridBFS(seeds, (i, _d, add) => {
+      const x = i % N, y = Math.floor(i / N);
+      if (x && !quarry(i - 1)) add(i - 1); if (x + 1 < N && !quarry(i + 1)) add(i + 1);
+      if (y && !quarry(i - N)) add(i - N); if (y + 1 < N && !quarry(i + N)) add(i + N);
+    }, { seen: cells });
     quarryExteriors.set(entry, { coverage, anchors: field?.anchors, cells });
     return cells;
   }
   function outerQuarryCaveIn(scene, cell, entry) {
     const W = root.WorldGen, N = entry.cellsPerEdge;
-    const opts = { ...entry._spawnOpts, gameplayTiers: entry.gameplayTiers || entry._spawnOpts?.gameplayTiers };
-    if (W.spawnTierAt(entry.grid, cell.iy * N + cell.ix, opts) !== root.GameplayTiers.CALM) return null;
+    if (W.spawnTierAt(entry.grid, cell.iy * N + cell.ix, mergeTileSpawnOpts(entry)) !== root.GameplayTiers.CALM) return null;
     const here = zoneAnchorAt(entry, cell.ix, cell.iy);
     const own = here?.kind === 'quarry' && root.ZoneVariants.pick(here);
     if (own && own.caveIns?.edge !== 'outer') return null;
@@ -221,6 +204,16 @@
     return edge ? { ...CONFIG.cavein, ...edge.caveIns } : streetCaveInRule(e, cell.ix, cell.iy);
   }
   function caveInGround(scene, cell) { return !!caveInRule(scene, cell); }
+  function reservedHazardCells(scene, s) {
+    const pressure = root.PressureTraps?.lists(scene), reserved = new Set();
+    for (const h of [...s.vents, ...s.sinkholes, ...s.caveins]) {
+      for (const c of footprint(scene, h)) reserved.add(`${c.cellIX}:${c.cellIY}`);
+    }
+    for (const h of [...(pressure?.plates || []), ...(pressure?.traps || [])]) {
+      const c = scene.cellAt(h.x, h.y); reserved.add(`${c.cellIX}:${c.cellIY}`);
+    }
+    return reserved;
+  }
   function observeCaveIn(scene, s, at, key) {
     const cfg = caveInRule(scene, at);
     if (!cfg) return;
@@ -231,13 +224,7 @@
     if (rng() >= cfg.chance) return;
     const count = cfg.clusterMinCells + Math.min(cfg.clusterMaxCells - cfg.clusterMinCells,
       Math.floor(rng() * (cfg.clusterMaxCells - cfg.clusterMinCells + 1)));
-    const pressure = root.PressureTraps?.lists(scene), reserved = new Set();
-    for (const h of [...s.vents, ...s.sinkholes, ...s.caveins]) {
-      for (const c of footprint(scene, h)) reserved.add(`${c.cellIX}:${c.cellIY}`);
-    }
-    for (const h of [...(pressure?.plates || []), ...(pressure?.traps || [])]) {
-      const c = scene.cellAt(h.x, h.y); reserved.add(`${c.cellIX}:${c.cellIY}`);
-    }
+    const reserved = reservedHazardCells(scene, s);
     const pending = [at], seen = new Set(), cluster = [];
     while (pending.length && cluster.length < count) {
       const cell = pending.splice(Math.floor(rng() * pending.length), 1)[0];
@@ -265,16 +252,16 @@
     if (![0, CONFIG.cavein.dungeonDepth].includes(scene.depth || 0)
         || !scene.cellAt || !scene.save || !(scene.cellM > 0) || root.Conditions.flying?.(actor)
         || actor?._spent || actor?._surfaceInactive || ![x0, y0, x1, y1].every(Number.isFinite)) return;
-    const s = state(scene), steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (scene.cellM * .2)));
+    const s = state(scene);
     let previous = null;
-    for (let i = 0; i <= steps; i++) {
-      const at = scene.cellAt(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps);
-      if (!at.loaded) continue;
+    sweepSegmentSteps(x0, y0, x1, y1, scene.cellM * .2, (x, y) => {
+      const at = scene.cellAt(x, y);
+      if (!at.loaded) return;
       const key = `${scene.depth}:${at.tx}:${at.ty}:${at.ix}:${at.iy}`;
-      if (key === previous) continue;
+      if (key === previous) return;
       previous = key;
       observeCaveIn(scene, s, at, key);
-    }
+    }, { includeStart: true });
   }
   // Visible warning cells and permanent gaps use the same AI detour lane as
   // walk hazards, without pretending that harmless cracks deal contact damage.
@@ -322,8 +309,7 @@
     }
   }
   function observe(scene) {
-    const s = state(scene), px = scene.startWorldM.x + scene.playerM.x,
-      py = scene.startWorldM.y + scene.playerM.y + (scene.feetOffsetM || 0), at = scene.cellAt(px, py);
+    const s = state(scene), { x: px, y: py } = playerFeetWorldM(scene), at = scene.cellAt(px, py);
     syncPathVents(scene, s, px, py);
     if (!at.loaded) return;
     const key = `${scene.depth}:${at.tx}:${at.ty}:${at.ix}:${at.iy}`;
@@ -338,13 +324,11 @@
     }
     // Keep the vent budget local. A deterministic evicted seat can be
     // rediscovered in its harmless inactive phase when the player returns.
-    s.vents = s.vents.filter(h => {
-      const keep = Math.hypot(h.x - px, h.y - py) <= CONFIG.vent.retainRadiusCells * scene.cellM
-        && scene.cellAt(h.x, h.y).loaded;
-      if (!keep && h.visitKey) s.visits.delete(h.visitKey);
-      return keep;
+    s.vents = retainHazardsNear(scene, s.vents, px, py, CONFIG.vent.retainRadiusCells * scene.cellM, h => {
+      if (h.visitKey) s.visits.delete(h.visitKey);
     });
     const kinds = ventKinds(scene.depth);
+    let reserved = null;
     for (const type of ['vent', 'sinkhole']) {
       if (type === 'vent' && !kinds.length) continue;
       if (type === 'sinkhole' && (noSinkholeHere || scene.depth === CONFIG.cavein.dungeonDepth)) continue;
@@ -357,20 +341,18 @@
       if (rng() >= cfg.chance) continue;
       const draw = rng();
       const kind = type === 'vent' ? kinds[Math.min(kinds.length - 1, Math.floor(draw * kinds.length))] : 'poison';
+      reserved ||= reservedHazardCells(scene, s);
       for (let attempt = 0; attempt < 12; attempt++) {
         const cell = absCellOffset(scene, at.cellIX, at.cellIY, Math.floor(rng() * 5) - 2, Math.floor(rng() * 5) - 2);
         const h = create(scene, type, cell, id, rng, kind);
         if (!eligible(scene, h)) continue;
-        if (type === 'sinkhole' && footprint(scene, h).some(p =>
+        const fp = footprint(scene, h);
+        if (type === 'sinkhole' && fp.some(p =>
           noSinkhole(root.WorldGen.tileCache.get(root.WorldGen.tileKey(p.tx, p.ty)), p.ix, p.iy))) continue;
-        const cells = new Set(footprint(scene, h).map(c => `${c.cellIX}:${c.cellIY}`));
-        if ([...s.vents, ...s.sinkholes, ...s.caveins].some(other => footprint(scene, other).some(c => cells.has(`${c.cellIX}:${c.cellIY}`)))) continue;
-        const pressure = root.PressureTraps?.lists(scene);
-        if ([...(pressure?.plates || []), ...(pressure?.traps || [])].some(other => {
-          const c = scene.cellAt(other.x, other.y);
-          return cells.has(`${c.cellIX}:${c.cellIY}`);
-        })) continue;
-        h.visitKey = visitKey; list.push(h); break;
+        if (fp.some(c => reserved.has(`${c.cellIX}:${c.cellIY}`))) continue;
+        h.visitKey = visitKey; list.push(h);
+        for (const c of fp) reserved.add(`${c.cellIX}:${c.cellIY}`);
+        break;
       }
     }
   }
@@ -393,7 +375,7 @@
   // Reuse the plant rule and canonical feet cell; a slick never poisons from a neighbouring cell.
   function wildplantContact(scene, s) {
     if (root.Conditions.flying(scene.save) || root.Combat.playerDowned(scene.save.energy)) return;
-    const p = playerWorldM(scene), c = worldMetersToTileCell(scene, p.x, p.y + (scene.feetOffsetM || 0));
+    const p = playerFeetWorldM(scene), c = worldMetersToTileCell(scene, p.x, p.y);
     const e = root.WorldGen.tileCache.get(root.WorldGen.tileKey(c.tx, c.ty));
     if (!e || e.status !== 'ready' || (e.depth || 0) !== (scene.depth || 0)) return;
     const key = `${c.tx}:${c.ty}:${c.ix}:${c.iy}`;
@@ -442,9 +424,7 @@
       s.damageMs += ms;
       if (s.damageMs >= cfg.damageMs) {
         s.damageMs -= cfg.damageMs;
-        const damage = root.Combat.incomingDamage(scene.save, cfg.damage);
-        const lost = damage > 0 ? scene._losePlayerEnergy(damage, { closeShop: true }) : 0;
-        if (lost > 0) scene._popEnergy?.(-lost);
+        applyEnvironmentalDamage(scene, cfg.damage);
       }
     }
     scene._quicksand = root.Combat.playerDowned(scene.save.energy) ? null : s;
@@ -494,10 +474,7 @@
       if (h.type === 'vent' && h.phase === 'active' && h.elapsedMs >= h.nextContactMs) {
         h.nextContactMs = h.elapsedMs + CONFIG.contactMs;
         const now = Date.now();
-        const damage = h.kind === 'fire' ? root.Conditions.fireDamage(scene.save, CONFIG.damage, now)
-          : root.Conditions.damageImmune(scene.save, now) ? 0 : root.Combat.incomingDamage(scene.save, CONFIG.damage);
-        const lost = damage > 0 ? scene._losePlayerEnergy(damage, { closeShop: true }) : 0;
-        if (lost > 0) scene._popEnergy(-lost);
+        applyEnvironmentalDamage(scene, CONFIG.damage, { fire: h.kind === 'fire' ? 'only' : false, checkImmune: h.kind !== 'fire', now });
         const v = VENTS[h.kind];
         // Standing in the eruption is CONTACT: it lights or tops the row up
         // each contact beat and never banks (the fire vent's burning grows

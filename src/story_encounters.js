@@ -21,9 +21,7 @@ const StoryEncounters = (() => {
     persist(scene);
     return true;
   }
-  const busy = scene => MemoryStory.dialogOpen(scene);
-  // Her unprompted greeting waits out the player's taps too (the story hold).
-  const held = scene => MemoryStory.storyHeld(scene);
+  const canRun = (scene, held = true) => MemoryStory.canRunBeat(scene, { held });
   function surfaceEntries() { return WorldGen.tileCacheFor(0); }
   function find(id) {
     for (const entry of surfaceEntries().values()) {
@@ -45,7 +43,7 @@ const StoryEncounters = (() => {
     if (WorldGen.privateVetoAt?.(cell.tx, cell.ty, cell.ix, cell.iy)) return null;
     if (kind === 'npc') {
       if ((entry.creatures || []).some(c => !(scene.save.caught || []).includes(c.id) && Math.hypot(c.x - px, c.y - py) < cm * .8)) return null;
-      if (!WorldGen.isSpawnCell(entry.grid, n, n, cell.ix, cell.iy, entry._spawnOpts, 'npc')) return null;
+      if (!NPC.canStandAt(scene, null, px, py, { requireEntry: true, depth: 0, spawnOpts: entry._spawnOpts })) return null;
     } else if (!CreatureSpawns.canPlaceAt(scene, entry, px, py, kind, { clearance: cm * .8 })) return null;
     return { x: px, y: py, tx: cell.tx, ty: cell.ty };
   }
@@ -119,7 +117,7 @@ const StoryEncounters = (() => {
     }
     const needsEnemy = q.status === 'hunted' && !(scene.save.caught || []).includes(q.enemyId);
     if (!q.npc || (needsEnemy && !q.enemy)) {
-      if (!MemoryStory.atHome(scene) || busy(scene)) return;
+      if (!MemoryStory.atHome(scene) || !canRun(scene, false)) return;
       const npc = q.npc || choose(scene, 'npc', null, q.homeAnchor);
       const enemy = q.enemy || (needsEnemy && npc && choose(scene, 'goblin_archer', npc, q.homeAnchor));
       if (!npc || (needsEnemy && !enemy)) return;
@@ -130,39 +128,28 @@ const StoryEncounters = (() => {
     const c = materialize(scene, q, 'npc', 'npc', q.npcId);
     if (q.status === 'hunted') materialize(scene, q, 'enemy', 'goblin_archer', q.enemyId);
     const near = c && Math.hypot(c.x - scene.startWorldM.x - scene.playerM.x, c.y - scene.startWorldM.y - scene.playerM.y) <= scene.cellM * 5;
-    if (!q.greeted && near && find(q.enemyId) && !held(scene) && !NPC.isDormant?.(c)) {
-      q.greeted = true;
-      persist(scene);
-      scene.showMessageModal({ ...NPC.speech(c), body: WORRIED, portrait: NPC.portrait(scene, c), source: NPC.dialogSource(scene, c) });
+    if (!q.greeted && near && find(q.enemyId) && canRun(scene) && !NPC.isDormant?.(c)) {
+      MemoryStory.grantGiftDialog(scene, { speaker: c, body: WORRIED, onCommit: () => { q.greeted = true; } });
     }
   }
   function interact(scene, c) {
     const q = scene.save.storyEncounter;
     // Once the seed is given she speaks as the survivor (MemoryStory).
     if (!q || c.id !== q.npcId || q.status === 'rewarded') return false;
-    if (busy(scene) || NPC.isDormant?.(c)) return true;
+    if (!canRun(scene, false) || NPC.isDormant?.(c)) return true;
     defeated(scene, { id: q.enemyId });
-    let body = WORRIED;
     if (q.status === 'grateful') {
       // Defer refresh so the gift and its spent flag persist together. A full
       // bag leaves the reward claimable on the player's next visit.
-      const accepted = scene.addToInv('starfruit_seed', 1, false, { notWild: true, deferRefresh: true });
-      if (accepted === 1) {
-        q.status = 'rewarded';
-        q.greeted = true;
-        persist(scene);
-        scene._finishInventoryChange?.();
-        // The gift is SHOWN — the seed's own card under her portrait, her
-        // thanks as its line — not described in a note (Rewards.present).
-        Rewards.present(scene, { kind: 'item', id: 'starfruit_seed', qty: 1 },
-          { extra: { kind: 'talk', header: NPC.speech(c).kindLabel, portrait: NPC.portrait(scene, c), source: NPC.dialogSource(scene, c), sub: THANKS } });
-        return true;
-      }
-      body = 'Thank you for stopping the archer. Make room in your bag; I have a starfruit seed for you.';
+      MemoryStory.grantGiftDialog(scene, {
+        speaker: c, gift: { kind: 'item', id: 'starfruit_seed', qty: 1 }, body: THANKS,
+        fullBody: 'Thank you for stopping the archer. Make room in your bag; I have a starfruit seed for you.',
+        onCommit: () => { q.status = 'rewarded'; q.greeted = true; },
+        onFull: () => { q.greeted = true; persist(scene); },
+      });
+    } else {
+      MemoryStory.grantGiftDialog(scene, { speaker: c, body: WORRIED, onCommit: () => { q.greeted = true; } });
     }
-    q.greeted = true;
-    persist(scene);
-    scene.showMessageModal({ ...NPC.speech(c), body, portrait: NPC.portrait(scene, c), source: NPC.dialogSource(scene, c) });
     return true;
   }
   return { arm, tick, defeated, interact, WORRIED, THANKS, armAtMemories };

@@ -88,22 +88,27 @@ test('rope: useRope moves one level either way and is consumed only once the mov
   const m = app.match(/\n  useRope\(delta\) \{\n([\s\S]*?)\n  \}\n  useRopeUp\(\)/);
   assert.truthy(m, 'useRope(delta) exists');
   const body = m[1];
+  const move = app.match(/\n  _moveDepthAtFeet\(delta,[\s\S]*?\n  \}\n/);
+  assert.truthy(move, '_moveDepthAtFeet exists');
+  const moveBody = move[0];
   assert.truthy(/useRopeUp\(\)\s*\{ return this\.useRope\(-1\); \}/.test(app), 'useRopeUp is delta -1');
   assert.truthy(/useRopeDown\(\)\s*\{ return this\.useRope\(\+1\); \}/.test(app), 'useRopeDown is delta +1');
   assert.truthy(/this\._selectedConsumable\('rope'\)/.test(body), 'only a selected rope (the one slot guard)');
   assert.truthy(/if \(target < 0\) \{[\s\S]*?return false;/.test(body), 'no climbing up from the surface');
   assert.truthy(/if \(delta > 0 && \(this\.save\.energy \?\? 0\) <= 0\) \{[\s\S]*?return false;/.test(body),
     'no climbing down on an empty tank (the staircase gate)');
-  const consumeAt = body.indexOf('consumeSelected(this.save);');
-  const moveAt = body.indexOf('this.changeDepth(delta, anchor);');
+  const callAt = body.indexOf('this._moveDepthAtFeet(delta,');
   const guardAt = body.lastIndexOf('return false;');
-  assert.truthy(consumeAt > guardAt, 'the rope is consumed AFTER every refusal');
-  assert.truthy(moveAt < consumeAt, 'the rope is spent only after the move succeeds');
+  assert.truthy(callAt > guardAt, 'the rope moves and spends AFTER every refusal');
+  const consumeAt = moveBody.indexOf('consumeSelected(this.save);');
+  const moveAt = moveBody.indexOf('this.changeDepth(delta, anchor);');
+  assert.truthy(moveAt > 0 && moveAt < consumeAt, 'the rope is spent only after the move succeeds');
 });
 
 test('rope: the landing cell is stamped into dugWalls at the TARGET depth, before the move', () => {
-  const m = app.match(/\n  useRope\(delta\) \{\n([\s\S]*?)\n  \}\n  useRopeUp\(\)/);
-  const body = m[1];
+  const move = app.match(/\n  _moveDepthAtFeet\(delta,[\s\S]*?\n  \}\n/);
+  assert.truthy(move, '_moveDepthAtFeet exists');
+  const body = move[0];
   const stamp = body.match(/if \(target > 0\) \{([\s\S]*?)\n    \}/);
   assert.truthy(stamp, 'a target-depth block');
   assert.truthy(/this\.dugWallSet = bindIdSet\(this\.save, 'dugWalls'\)/.test(app),

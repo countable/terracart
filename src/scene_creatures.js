@@ -53,17 +53,19 @@ const FIRE_WARD_MAX_DEPTH = 1;
 // its own way, so the verge beside it is what answers.
 const LAIR_POINT_SLACK_CELLS = 1;
 
+function registerHuntingHostile(entry, source, ownerId, kind, x, y, id, depth) {
+  return CreatureSpawns.register(entry, EnemySpawns.markShared(CreatureSpawns.createOwned(source, ownerId, kind, x, y, id, {
+    depth, shiny: EnemySpawns.rollsElite(entry, kind, id, x, y, entry.tileEdgeM / entry.cellsPerEdge), _hunting: true,
+  })));
+}
+
 class SceneCreatures {
   _raiseBoneCacheSkeleton(o) {
     const id = `bone-skeleton:${o.id}`;
     if ((this.save.caught || []).includes(id)) return;
-    const tx = Math.floor(o.x / this.tileEdgeM), ty = Math.floor(o.y / this.tileEdgeM);
-    const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-    if (!entry?.creatures) return;
-    if (!CreatureSpawns.canPlaceAt(this, entry, o.x, o.y, 'skeleton', { id })) return;
-    CreatureSpawns.register(entry, EnemySpawns.markShared(CreatureSpawns.createOwned('bone-cache', o.id, 'skeleton', o.x, o.y, id,
-      { depth: o.depth, shiny: EnemySpawns.rollsElite(entry, 'skeleton', id, o.x, o.y, entry.tileEdgeM / entry.cellsPerEdge),
-        _hunting: true })));
+    const entry = WorldGen.tileCache.get(WorldGen.tileKey(Math.floor(o.x / this.tileEdgeM), Math.floor(o.y / this.tileEdgeM)));
+    if (!entry?.creatures || !CreatureSpawns.canPlaceAt(this, entry, o.x, o.y, 'skeleton', { id })) return;
+    registerHuntingHostile(entry, 'bone-cache', o.id, 'skeleton', o.x, o.y, id, o.depth);
   }
 
   // A foe that was a container until tapped: the chest's mimic
@@ -72,17 +74,13 @@ class SceneCreatures {
   // id>`; a record without `kind` is a mimic from before the snake.
   _revealMimic(o, kind = 'mimic') {
     if (this.depth > 0 || !(this.tileEdgeM > 0)) return false;
-    const tx = Math.floor(o.x / this.tileEdgeM), ty = Math.floor(o.y / this.tileEdgeM);
-    const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-    if (!entry?.creatures) return false;
-    if (!CreatureSpawns.canPlaceAt(this, entry, o.x, o.y, kind)) return false;
+    const entry = WorldGen.tileCache.get(WorldGen.tileKey(Math.floor(o.x / this.tileEdgeM), Math.floor(o.y / this.tileEdgeM)));
+    if (!entry?.creatures || !CreatureSpawns.canPlaceAt(this, entry, o.x, o.y, kind)) return false;
     const id = kind + ':' + o.id;
     const revealed = (this.save.revealedMimics ||= []);
     if (!revealed.some(c => c.id === id)) revealed.push({ id, chestId: o.id, kind, x: o.x, y: o.y });
     if (!entry.creatures.some(c => c.id === id)) {
-      CreatureSpawns.register(entry, EnemySpawns.markShared(CreatureSpawns.createOwned(kind === 'snake' ? 'pot-snake' : 'mimic', o.id, kind, o.x, o.y, id, {
-        depth: 0, shiny: EnemySpawns.rollsElite(entry, kind, id, o.x, o.y, entry.tileEdgeM / entry.cellsPerEdge), _hunting: true,
-      })));
+      registerHuntingHostile(entry, kind === 'snake' ? 'pot-snake' : 'mimic', o.id, kind, o.x, o.y, id, 0);
     }
     return true;
   }
@@ -96,9 +94,7 @@ class SceneCreatures {
           || caught.has(c.id) || liveIds.has(c.id)) continue;
       const kind = c.kind || 'mimic';
       if (!CreatureSpawns.canPlaceAt(this, entry, c.x, c.y, kind, { id: c.id })) continue;
-      CreatureSpawns.register(entry, EnemySpawns.markShared(CreatureSpawns.createOwned(kind === 'snake' ? 'pot-snake' : 'mimic', c.chestId || c.id, kind, c.x, c.y, c.id, {
-        depth: 0, shiny: EnemySpawns.rollsElite(entry, kind, c.id, c.x, c.y, entry.tileEdgeM / entry.cellsPerEdge), _hunting: true,
-      })));
+      registerHuntingHostile(entry, kind === 'snake' ? 'pot-snake' : 'mimic', c.chestId || c.id, kind, c.x, c.y, c.id, 0);
       liveIds.add(c.id);
     }
   }
@@ -219,11 +215,7 @@ class SceneCreatures {
     entry.streetLairs = [];
     entry.slowCells = null;
     entry.streetMarks = null;
-    const cellIdx = (p) => {
-      const ix = Math.floor((p.x - tx * this.tileEdgeM) / cellM);
-      const iy = Math.floor((p.y - ty * this.tileEdgeM) / cellM);
-      return (ix >= 0 && iy >= 0 && ix < N && iy < N) ? iy * N + ix : -1;
-    };
+    const cellIdx = p => SpawnPipeline.tileCellIndex(p.x, p.y, tx, ty, this.tileEdgeM, N);
     const lay = (p, cls = 'minor') => {
       cls = GameplayTiers.classForRecord(p, cls);
       const cells = SpawnOwnership.tileCells(this, entry, p, tx, ty);
@@ -233,48 +225,45 @@ class SceneCreatures {
       for (const i of cells) _occupiedIdx.add(i);
       return true;
     };
-    const sDress = entry.scenicDress;
-    if (sDress && !testMode) {
-      entry.objects = entry.objects || [];
-      for (const o of sDress.objects) if (lay(o)) entry.objects.push(o);
-      entry.wildplants = entry.wildplants || [];
-      for (const wp of sDress.wildplants) if (lay(wp)) entry.wildplants.push(wp);
-    }
-    yield 'spawn scenic dressing';
     const zoneTraps = [], zoneGuards = [], zoneTreasures = [];
     const authoredCreatureCells = new Set();
     const layCreature = guard => {
       const kind = guard.kind;
       const cells = SpawnOwnership.tileCells(this, entry, guard, tx, ty);
       const opts = CreatureSpawns.passableOpts(this, entry,
-        { ..._spawnOpts, waterOnly: !!EnemyRoster.get(guard.kind)?.movement?.waterOnly },
+        { ..._spawnOpts, waterOnly: SpawnPipeline.isWaterOnly(guard.kind) },
         authoredCreatureCells, tx, ty);
       if (!cells.length || cells.some(i => !CreatureSpawns.isSpawnCell(genGrid, N, N,
         i % N, Math.floor(i / N), opts, kind))) return false;
       for (const i of cells) { authoredCreatureCells.add(i); _occupiedIdx.add(i); }
       return true;
     };
+    const layDress = (dress, { traps = false, guards = false, slowCells = false, onObject = null } = {}) => {
+      if (!dress || testMode) return;
+      entry.objects = entry.objects || [];
+      const slow = slowCells ? (entry.slowCells || new Map()) : null;
+      for (const o of dress.objects || []) {
+        if (!lay(o)) continue;
+        entry.objects.push(o);
+        onObject?.(o);
+        if (slow && StreetVariants.isSlowKind(o.kind)) slow.set(cellIdx(o), o.kind);
+      }
+      entry.wildplants = entry.wildplants || [];
+      for (const wp of dress.wildplants || []) if (lay(wp)) entry.wildplants.push(wp);
+      if (traps) for (const trap of dress.traps || []) if (lay(trap, 'hazard')) zoneTraps.push({ ...trap });
+      if (guards) for (const guard of dress.guards || []) if (layCreature(guard)) zoneGuards.push(guard);
+      if (slow) entry.slowCells = slow.size ? slow : null;
+    };
+    layDress(entry.scenicDress);
+    yield 'spawn scenic dressing';
     const zDress = entry.zoneDress;
     entry.reefCorals = !testMode ? (zDress?.corals || []).filter(o => {
       const cells = SpawnOwnership.tileCells(this, entry, o, tx, ty);
       return cells.length && cells.every(i => WorldGen.isSpawnCell(genGrid, N, N, i % N, Math.floor(i / N), _spawnOpts, 'minor'));
     }).map(o => ({ ...o, kind: 'reef_coral' })) : [];
     if (zDress && !testMode) {
-      entry.objects = entry.objects || [];
-      const slow = entry.slowCells || new Map();
       const placedZoneObjects = new Set();
-      for (const o of zDress.objects) {
-        if (!lay(o)) continue;
-        entry.objects.push(o);
-        placedZoneObjects.add(o.id);
-        if (StreetVariants.isSlowKind(o.kind)) slow.set(cellIdx(o), o.kind);
-      }
-      entry.wildplants = entry.wildplants || [];
-      for (const wp of zDress.wildplants) if (lay(wp)) entry.wildplants.push(wp);
-      // Claim every generated seat even after a kill/disarm. Player progress
-      // may hide a piece, but must never reveal a different spawn underneath.
-      for (const trap of (zDress.traps || [])) if (lay(trap, 'hazard')) zoneTraps.push({ ...trap });
-      for (const guard of (zDress.guards || [])) if (layCreature(guard)) zoneGuards.push(guard);
+      layDress(zDress, { traps: true, guards: true, slowCells: true, onObject: o => placedZoneObjects.add(o.id) });
       for (const treasure of (zDress.treasures || [])) {
         const cells = SpawnOwnership.tileCells(this, entry, treasure, tx, ty);
         const allowed = cells.length && cells.every(i => WorldGen.isSpawnCell(genGrid, N, N, i % N, Math.floor(i / N), { ..._spawnOpts, occupied: null }, 'reward'));
@@ -285,32 +274,17 @@ class SceneCreatures {
       // Empty hull and approach cells remain unavailable to later surface scatter.
       // Claim after laying the authored contents, including the wreck's chest.
       for (const i of zDress.reservedCells || []) _occupiedIdx.add(i);
-      entry.slowCells = slow.size ? slow : null;
     }
     yield 'spawn zone dressing';
     const dressing = entry.streetDress;
     entry.streetCreatureRequests = [];
     if (dressing && typeof StreetVariants !== 'undefined' && !testMode) {
-      entry.objects = entry.objects || [];
-      const slow = entry.slowCells || new Map();
-      for (const o of dressing.objects) {
-        if (!lay(o)) continue;
-        entry.objects.push(o);
-        if (StreetVariants.isSlowKind(o.kind)) slow.set(cellIdx(o), o.kind);
-      }
-      entry.wildplants = entry.wildplants || [];
-      for (const wp of dressing.wildplants) if (lay(wp)) entry.wildplants.push(wp);
-      for (const trap of (dressing.traps || [])) if (lay(trap, 'hazard')) zoneTraps.push({ ...trap });
-      // A street's authored residents (StreetVariants `guards` — the grassy
-      // lane's hidden pet) take the zone guards' lane below: the same gate,
-      // the same seat reservation, the same shiny, caught and hidden handling.
-      for (const guard of (dressing.guards || [])) if (layCreature(guard)) zoneGuards.push(guard);
+      layDress(dressing, { traps: true, guards: true, slowCells: true });
       entry.spiderPathWebs = (dressing.webs || []).filter(p => lay(p, 'hazard'));
       entry.pathVents = (dressing.vents || []).filter(p => lay(p, 'hazard'));
       streetTreasures = dressing.treasures.filter(p => lay(p, 'reward'));
       entry.streetLairs.push(...dressing.lairs);
       entry.streetCreatureRequests = dressing.creatureRequests || [];
-      entry.slowCells = slow.size ? slow : null;
       entry.streetMarks = dressing.marks;
     }
     yield 'spawn street dressing';
@@ -697,11 +671,7 @@ class SceneCreatures {
   _cullOffLiveGround(entry, tx, ty, N, cellM, genGrid, genObjects, creatures) {
     const grid = entry.grid;
     if (!grid) return;
-    const x0 = tx * this.tileEdgeM, y0 = ty * this.tileEdgeM;
-    const idxOf = (x, y) => {
-      const ix = Math.floor((x - x0) / cellM), iy = Math.floor((y - y0) / cellM);
-      return (ix >= 0 && iy >= 0 && ix < N && iy < N) ? iy * N + ix : -1;
-    };
+    const idxOf = (x, y) => SpawnPipeline.tileCellIndex(x, y, tx, ty, this.tileEdgeM, N);
     const gen = new Set(genObjects);
     const held = new Map();
     const footprintFrame = { cellsPerEdge: N };
@@ -723,7 +693,7 @@ class SceneCreatures {
       if (allowOverlap && creatureBlockers.has(i)) return true;
       if (!allowOverlap && held.has(i)
           && !(t.coverRockId && held.get(i) === t.coverRockId)) return true;
-      const waterOnly = EnemyRoster.get(t.kind)?.movement.waterOnly;
+      const waterOnly = SpawnPipeline.isWaterOnly(t.kind);
       return repainted && grid[i] !== genGrid[i]
         && !WorldGen.isSpawnCell(grid, N, N, i % N, Math.floor(i / N), {
           ...entry._spawnOpts, gameplayTiers: entry.gameplayTiers, spawnWhy: entry.spawnWhy,
@@ -803,6 +773,7 @@ class SceneCreatures {
     const genGrid = entry.baseGrid || entry.grid;
     const genObjects = (entry.genObjects || entry.objects || []).filter(o => !o._synthetic);
     const genWildplants = entry.genWildplants || entry.wildplants || [];
+    const caveCellIdx = (x, y) => SpawnPipeline.tileCellIndex(x, y, tx, ty, entry.tileEdgeM, N);
     const anchors = genObjects
       .filter(o => o.kind === 'staircase' && o.dir === 'up')
       .map(s => ({
@@ -820,9 +791,8 @@ class SceneCreatures {
     let occupiedIndex = 0;
     for (const o of [...genObjects, ...genWildplants]) {
       if ((occupiedIndex++ & 255) === 0) yield 'cave object occupancy';
-      const ox = Math.floor((o.x - tx * entry.tileEdgeM) / cellSizeM);
-      const oy = Math.floor((o.y - ty * entry.tileEdgeM) / cellSizeM);
-      if (ox >= 0 && oy >= 0 && ox < N && oy < N) occupiedIdx.add(oy * N + ox);
+      const idx = caveCellIdx(o.x, o.y);
+      if (idx >= 0) occupiedIdx.add(idx);
     }
     for (const i of entry.undergroundReserved || []) occupiedIdx.add(i);
     for (const resident of entry.undergroundResidents || []) {
@@ -839,9 +809,8 @@ class SceneCreatures {
     const creatureOpts = CreatureSpawns.passableOpts(this, entry, entry._spawnOpts, null, tx, ty);
     const creatureOccupied = creatureOpts.occupied;
     for (const c of creatures) {
-      const cx = Math.floor((c.x - tx * entry.tileEdgeM) / cellSizeM);
-      const cy = Math.floor((c.y - ty * entry.tileEdgeM) / cellSizeM);
-      if (cx >= 0 && cy >= 0 && cx < N && cy < N) creatureOccupied.add(cy * N + cx);
+      const idx = caveCellIdx(c.x, c.y);
+      if (idx >= 0) creatureOccupied.add(idx);
     }
     // Keep player-owned prop cells unavailable to coins and traps, including
     // passable stairs that creatures may share.
@@ -849,21 +818,16 @@ class SceneCreatures {
     const heldByPlayer = new Set();
     for (const o of (entry.objects || [])) {
       if (genSet.has(o)) continue;
-      const ox = Math.floor((o.x - tx * entry.tileEdgeM) / cellSizeM);
-      const oy = Math.floor((o.y - ty * entry.tileEdgeM) / cellSizeM);
-      if (ox >= 0 && oy >= 0 && ox < N && oy < N) heldByPlayer.add(oy * N + ox);
+      const idx = caveCellIdx(o.x, o.y);
+      if (idx >= 0) heldByPlayer.add(idx);
     }
     // Finite region seats are authored before the ambient passes. Their
     // reservations survive defeat; caught IDs never free ground for a reroll.
     for (const seat of entry.caveAreas?.encounters || []) {
       if (seat.depth !== depth || monsterSeats.has(seat.id)) continue;
-      const cx = Math.floor((seat.x - tx * entry.tileEdgeM) / cellSizeM);
-      const cy = Math.floor((seat.y - ty * entry.tileEdgeM) / cellSizeM);
-      const idx = cy * N + cx;
-      const cls = creatureSpawnClass(seat.kind);
-      if (cx < 0 || cy < 0 || cx >= N || cy >= N || genGrid[idx] !== 24
-          || creatureOccupied.has(idx)
-          || !WorldGen.isSpawnCell(genGrid, N, N, cx, cy, creatureOpts, cls)) continue;
+      const idx = caveCellIdx(seat.x, seat.y), cls = creatureSpawnClass(seat.kind);
+      if (idx < 0 || genGrid[idx] !== 24 || creatureOccupied.has(idx)
+          || !WorldGen.isSpawnCell(genGrid, N, N, idx % N, Math.floor(idx / N), creatureOpts, cls)) continue;
       occupiedIdx.add(idx); creatureOccupied.add(idx);
       monsterSeats.add(seat.id);
       if (caughtSet.has(seat.id)) continue;
@@ -877,9 +841,8 @@ class SceneCreatures {
     // A roost owns one fixed dragon seat even after defeat. Reserve before
     // ordinary pools so losing the dragon cannot regenerate another enemy.
     for (const dragon of EnemyHabitats.caveSites(entry, tx, ty, depth, creatureOccupied)) {
-      const cx = Math.floor((dragon.x - tx * this.tileEdgeM) / cellSizeM);
-      const cy = Math.floor((dragon.y - ty * this.tileEdgeM) / cellSizeM);
-      occupiedIdx.add(cy * N + cx);
+      const idx = SpawnPipeline.tileCellIndex(dragon.x, dragon.y, tx, ty, this.tileEdgeM, N);
+      if (idx >= 0) occupiedIdx.add(idx);
       if (!caughtSet.has(dragon.id)) creatures.push(dragon);
     }
     // Cave habitats provide per-species cell rates. Entrances no longer add
@@ -904,36 +867,26 @@ class SceneCreatures {
     }
     const generated = [], caveRequested = density.reduce((sum, group) => sum + group.size, 0);
     for (const group of density) {
-      const cells = HabitatSpawns.packCells(group.row.kind, group.id, group.index, N, group.size);
-      let anchorPlaced = false;
-      generated.push(...yield* SpawnPipeline.generateSteps(null, {
-        count: group.size,
-        member: ordinal => ({ ordinal, index: cells[ordinal], id: HabitatSpawns.packMemberId(group.id, ordinal, false) }),
-        seat: member => {
-          if (member.index == null || member.ordinal && !anchorPlaced || creatureOccupied.has(member.index)) return null;
-          const cx = member.index % N, cy = Math.floor(member.index / N);
-          if (genGrid[member.index] !== WorldGen.T.CAVE_FLOOR || WorldGen.variantOwnerAt(entry, member.index)) return null;
-          const habitat = contexts.get(member.index);
-          if (!habitat || habitat.id !== group.habitat.id) return null;
-          if (!rowsByHabitat.get(habitat.id)?.some(row => row.kind === group.row.kind)) return null;
+      generated.push(...yield* HabitatSpawns.spawnPackSteps({
+        kind: group.row.kind, key: group.id, anchorId: group.id, index: group.index, size: group.size,
+        N, tx, ty, tileM: this.tileEdgeM, cellM: cellSizeM,
+        legal: (i, cx, cy) => {
+          if (creatureOccupied.has(i) || genGrid[i] !== WorldGen.T.CAVE_FLOOR || WorldGen.variantOwnerAt(entry, i)) return false;
+          const habitat = contexts.get(i);
+          if (!habitat || habitat.id !== group.habitat.id) return false;
+          if (!rowsByHabitat.get(habitat.id)?.some(row => row.kind === group.row.kind)) return false;
           const cls = creatureSpawnClass(group.row.kind);
-          if (!WorldGen.isSpawnCell(genGrid, N, N, cx, cy,
-              eligibleOpts, cls)) return null;
-          return { ...tileCellCentre(this.tileEdgeM, tx, ty, cellSizeM, cx, cy), cx, cy };
+          return WorldGen.isSpawnCell(genGrid, N, N, cx, cy, eligibleOpts, cls);
         },
         create: (member, seat) => WorldGen.makeCreature(group.row.kind, seat.x, seat.y, member.id, {
           depth, habitat: group.habitat.theme, _spawnSource: 'zone-density',
           _spawnOwner: `Underground:${depth}:${group.habitat.id}`,
-          ...(HabitatSpawns.ENEMY_PACKS[group.row.kind] ? { _spawnPack: {
-            id: group.id, ordinal: member.ordinal, requested: group.size, cx: group.cx, cy: group.cy } } : {}),
+          ...HabitatSpawns.packTag(group.row.kind, group.id, member.ordinal, group.size, group.cx, group.cy),
           _legacyDefeatIds: [EnemySpawns.caveId(depth, tx, ty, seat.cx, seat.cy),
             ...(member.ordinal ? [`enemy_cave_${depth}_${tx}_${ty}_density_${group.row.kind}_${member.index}`] : [])],
           shiny: EnemySpawns.rollsElite(entry, group.row.kind, member.id, seat.x, seat.y, cellSizeM),
         }),
-        onPlaced: (_, member) => {
-          if (!member.ordinal) anchorPlaced = true;
-          occupiedIdx.add(member.index); creatureOccupied.add(member.index);
-        },
+        onPlaced: (_, member) => { occupiedIdx.add(member.index); creatureOccupied.add(member.index); },
       }));
       yield 'cave creature pack';
     }
@@ -953,8 +906,7 @@ class SceneCreatures {
       const foundSet = setOf(this.save.foundTreasures || []);
       for (const c of (entry.caveCoinSeeds || [])) {
         if (foundSet.has(c.id)) continue;
-        const idx = Math.floor((c.y - ty * entry.tileEdgeM) / cellSizeM) * N
-          + Math.floor((c.x - tx * entry.tileEdgeM) / cellSizeM);
+        const idx = caveCellIdx(c.x, c.y);
         if (taken.has(idx) || heldByPlayer.has(idx)) continue;
         coins.push(c);
       }
@@ -980,11 +932,7 @@ class SceneCreatures {
     // coin, trap or legacy-defeat layout every player sees on this tile.
     if (typeof LostMiner !== 'undefined') {
       const minerTaken = new Set(occupiedIdx);
-      const cellOf = (x, y) => {
-        const cx = Math.floor((x - tx * entry.tileEdgeM) / cellSizeM);
-        const cy = Math.floor((y - ty * entry.tileEdgeM) / cellSizeM);
-        if (cx >= 0 && cy >= 0 && cx < N && cy < N) minerTaken.add(cy * N + cx);
-      };
+      const cellOf = (x, y) => { const idx = caveCellIdx(x, y); if (idx >= 0) minerTaken.add(idx); };
       for (const c of creatures) cellOf(c.x, c.y);
       for (const c of coinDrops) cellOf(c.x, c.y);
       for (const t of traps) cellOf(t.x, t.y);
@@ -1216,22 +1164,16 @@ class SceneCreatures {
     // their movement and a caught/dead change are live. The array stamp uses
     // the same identity/length/tail rule as WorldGen's derived chunk indexes;
     // the one-second refresh also bounds an in-place mutation it cannot see.
-    const ringStamp = [];
-    for (let dty = -1; dty <= 1; dty++) {
-      for (let dtx = -1; dtx <= 1; dtx++) {
-        const entry = WorldGen.tileCache.get(WorldGen.tileKey(pcW.tx + dtx, pcW.ty + dty));
-        const list = entry?.creatures || null;
-        ringStamp.push({ entry, list, n: list?.length || 0, last: list?.[list.length - 1] });
-      }
-    }
+    const ringEntries = [];
+    for (let dty = -1; dty <= 1; dty++)
+      for (let dtx = -1; dtx <= 1; dtx++)
+        ringEntries.push(WorldGen.tileCache.get(WorldGen.tileKey(pcW.tx + dtx, pcW.ty + dty)));
     const oldBubble = this._activeCreatureMemo;
     const sameRing = !!oldBubble && oldBubble.tx === pcW.tx && oldBubble.ty === pcW.ty
       && oldBubble.depth === (this.depth || 0) && oldBubble.px === px && oldBubble.py === py
-      && oldBubble.stamp.length === ringStamp.length
-      && ringStamp.every((s, i) => {
-        const was = oldBubble.stamp[i];
-        return was.entry === s.entry && was.list === s.list && was.n === s.n && was.last === s.last;
-      });
+      && oldBubble.stamp.length === ringEntries.length
+      && ringEntries.every((entry, i) => oldBubble.stamp[i].entry === entry
+        && SpawnPipeline.sameArrayStamp(oldBubble.stamp[i], entry?.creatures));
     const refreshBubble = !sameRing || now - oldBubble.scannedAt >= SURFACE_RECHECK_MS;
     let bubble = refreshBubble ? [] : oldBubble.creatures;
     if (refreshBubble) {
@@ -1254,7 +1196,8 @@ class SceneCreatures {
       });
       this._activeCreatureMemo = {
         tx: pcW.tx, ty: pcW.ty, depth: this.depth || 0, px, py,
-        stamp: ringStamp, scannedAt: now, creatures: bubble,
+        stamp: ringEntries.map(entry => ({ entry, ...SpawnPipeline.arrayStamp(entry?.creatures) })),
+        scannedAt: now, creatures: bubble,
       };
     }
 
@@ -1684,17 +1627,9 @@ class SceneCreatures {
         // (its `prey`) or a scarecrow (its `avoids`) keeps it off without you.
         // Off the crop spatial index (Crops.forEachInBox) so a big farm costs
         // one bucket walk, not a scan of every crop ever planted.
-        let raidStep = null;
-        if (beh?.raidsCrops && !isTame && !sprinting && this.save.planted?.length && Math.random() < 0.5) {
-          const R = (isPest(c) ? CREATURE_SIM_CELLS * 4 : RAID_NOTICE_CELLS) * this.cellM;
-          let best = null, bestD2 = R * R;
-          Crops.forEachInBox(this.save, this.depth || 0, c.x - R, c.y - R, c.x + R, c.y + R, (p) => {
-            if (!this._cropRaidable(p)) return;
-            const ddx = p.x - c.x, ddy = p.y - c.y, d2 = ddx * ddx + ddy * ddy;
-            if (d2 < bestD2) { bestD2 = d2; best = p; }
-          });
-          raidStep = best;
-        }
+        const raidStep = beh?.raidsCrops && !isTame && !sprinting && Math.random() < 0.5
+          ? nearestRaidableCrop(this, c.x, c.y, (isPest(c) ? CREATURE_SIM_CELLS * 4 : RAID_NOTICE_CELLS) * this.cellM, p => this._cropRaidable(p))
+          : null;
         let tx = c.x, ty = c.y, angle = 0;
         let foundValidTarget = false;
         // Fight resolution: if chasing pet is in fight range, deal damage.
@@ -1841,21 +1776,10 @@ class SceneCreatures {
         // cells that it may (_cropRaidable — never potato). Scarecrows
         // already avert the deer before this point, so no extra scarecrow
         // check needed here.
-        if (beh?.raidsCrops && !isTame && this.save.planted?.length) {
-          const DR2 = (1.5 * this.cellM) * (1.5 * this.cellM);
-          if (Math.random() < 0.20) {
-            const idx = this.save.planted.findIndex(p => {
-              if (!this._cropRaidable(p)) return false;   // potato
-              const ddx = p.x - c.x, ddy = p.y - c.y;
-              return ddx * ddx + ddy * ddy <= DR2;
-            });
-            if (idx >= 0) {
-              this.save.planted.splice(idx, 1);
-              Crops.invalidateSpatialIndex(this.save);
-              Crops.reconcileTilled(this);
-              this.flash?.('🦌 crop eaten!', this.viewCenterX, this.viewCenterY - 60);
-            }
-          }
+        if (beh?.raidsCrops && !isTame && this.save.planted?.length && Math.random() < 0.20) {
+          const DR2 = (1.5 * this.cellM) ** 2;
+          const crop = this.save.planted.find(p => this._cropRaidable(p) && (p.x - c.x) ** 2 + (p.y - c.y) ** 2 <= DR2);
+          if (crop) eatRaidedCrop(this, crop, '🦌 crop eaten!');
         }
         launchStep(c, tx, ty, now);
         c._hopMs = stepMs;
@@ -1955,11 +1879,7 @@ class SceneCreatures {
       // Without that distinction the check below would keep gliding the crow along
       // its old pre-hit course instead of reacting on the very next tick.
       if (c._flightUntilT && now < c._flightUntilT && c._fleeDash) {
-        const dur = c._flightUntilT - c._flightT0;
-        const t = Math.min(1, (now - c._flightT0) / dur);
-        const u = creatureFlightEase(t);
-        c.x = c._startX + (c._targetX - c._startX) * u;
-        c.y = c._startY + (c._targetY - c._startY) * u;
+        advanceFlight(c, now);
         return;
       }
       // Between dashes (or reacting to the hit for the first time) — launch a
@@ -1998,11 +1918,7 @@ class SceneCreatures {
     }
     // (2) FLIGHT phase — interpolate with ease-in/out toward target.
     if (c._flightUntilT && now < c._flightUntilT) {
-      const dur = c._flightUntilT - c._flightT0;
-      const t = Math.min(1, (now - c._flightT0) / dur);
-      const u = creatureFlightEase(t);
-      c.x = c._startX + (c._targetX - c._startX) * u;
-      c.y = c._startY + (c._targetY - c._startY) * u;
+      advanceFlight(c, now);
       return;
     }
     // (3) FLIGHT completion — snap to final and start a new perch. Landed
@@ -2017,13 +1933,7 @@ class SceneCreatures {
       c._perchUntilT = now + 2000 + Math.random() * 2500;
       c._faceFlip = (c._targetX - c._startX) < 0;
       if (raids && !departing && this.save.planted?.length) {
-        const NEAR = 0.5 * this.cellM;
-        let landedOn = null;
-        Crops.forEachInBox(this.save, this.depth || 0, c.x - NEAR, c.y - NEAR, c.x + NEAR, c.y + NEAR, (p) => {
-          if (landedOn || !this._cropRaidable(p)) return;
-          const ddx = p.x - c.x, ddy = p.y - c.y;
-          if (ddx * ddx + ddy * ddy <= NEAR * NEAR) landedOn = p;
-        });
+        const landedOn = nearestRaidableCrop(this, c.x, c.y, 0.5 * this.cellM, p => this._cropRaidable(p), true);
         if (!landedOn) {
           c._destroyCropRef = null;
           c._destroyCyclesLeft = 0;
@@ -2031,13 +1941,7 @@ class SceneCreatures {
           if (c._destroyCropRef === landedOn) c._destroyCyclesLeft = (c._destroyCyclesLeft || 1) - 1;
           else { c._destroyCropRef = landedOn; c._destroyCyclesLeft = CROW_RAID_PERCHES; }
           if (c._destroyCyclesLeft <= 0) {
-            const idx = this.save.planted.indexOf(landedOn);
-            if (idx >= 0) {
-              this.save.planted.splice(idx, 1);
-              Crops.invalidateSpatialIndex(this.save);
-              Crops.reconcileTilled(this);
-              this.flash?.('🐦 crop eaten!', this.viewCenterX, this.viewCenterY - 60);
-            }
+            eatRaidedCrop(this, landedOn, '🐦 crop eaten!');
             c._destroyCropRef = null;
             c._destroyCyclesLeft = 0;
             this._crowDepart(c, now);
@@ -2061,16 +1965,8 @@ class SceneCreatures {
     // the nearest crop it may eat within RAID_NOTICE_CELLS (the crop spatial
     // index, one bucket walk) is the field it cases.
     const committed = !departing && c._destroyCropRef && c._destroyCyclesLeft > 0;
-    let casing = null;
-    if (raids && !departing && !committed && this.save.planted?.length) {
-      const R = RAID_NOTICE_CELLS * this.cellM;
-      let bestD2 = R * R;
-      Crops.forEachInBox(this.save, this.depth || 0, c.x - R, c.y - R, c.x + R, c.y + R, (p) => {
-        if (!this._cropRaidable(p)) return;
-        const ddx = p.x - c.x, ddy = p.y - c.y, d2 = ddx * ddx + ddy * ddy;
-        if (d2 < bestD2) { bestD2 = d2; casing = p; }
-      });
-    }
+    const casing = raids && !departing && !committed
+      ? nearestRaidableCrop(this, c.x, c.y, RAID_NOTICE_CELLS * this.cellM, p => this._cropRaidable(p)) : null;
     for (let attempt = 0; attempt < 6 && !chosen; attempt++) {
       if (departing) {
         // Long outbound hop directly away from the player, with a little
@@ -2119,12 +2015,8 @@ class SceneCreatures {
         tx = c.x + (legDX / legD) * MAX_LEG;
         ty = c.y + (legDY / legD) * MAX_LEG;
       }
-      // Reject targets on water / buildings / roads / placed rocks. Same gate
-      // the generic wander uses.
-      const dest = this.cellAt(tx, ty);
-      if (dest.loaded && Combat.faunaBlocksCell(dest.type)) continue;
-      const { cellIX, cellIY } = worldMetersToAbsCell(this, tx, ty);
-      if (this.placedRockSet && this.placedRockSet.has(cellKeyFromAbsCell(cellIX, cellIY))) continue;
+      // Reject targets on water / buildings / roads / placed rocks via the shared step test.
+      if (creatureStepRefused(this, c, tx, ty, { perched: true })) continue;
       // Scarecrow aversion — refuse any target within 4 cells of an active scarecrow.
       if (this._nearAny('scarecrows', tx, ty, 4)) continue;
       chosen = true;

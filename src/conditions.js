@@ -87,36 +87,25 @@
   function confusionSteering(save) {
     return Math.max(0, Math.min(1, (save?.conditions?.confused?.remainingMs || 0) / DEFINITIONS.confused.steeringTakeoverMs));
   }
-  function movementBlocked(save) {
-    return Object.entries(DEFINITIONS).some(([id, def]) => def.blocksMovement && active(save, id));
-  }
-  function attacksBlocked(save) {
-    return Object.entries(DEFINITIONS).some(([id, def]) => def.blocksAttacks && active(save, id));
-  }
-  function spellsBlocked(save) {
-    return Object.entries(DEFINITIONS).some(([id, def]) => def.blocksSpells && active(save, id));
-  }
+  const hasFlag = (save, flag) => Object.entries(DEFINITIONS).some(([id, def]) => def[flag] && active(save, id));
+  const productOf = (save, field, invert = false) => {
+    let mul = 1;
+    for (const [id, def] of Object.entries(DEFINITIONS)) {
+      if (def[field] && active(save, id)) mul = invert ? mul / def[field] : mul * def[field];
+    }
+    return mul;
+  };
+  function movementBlocked(save) { return hasFlag(save, 'blocksMovement'); }
+  function attacksBlocked(save) { return hasFlag(save, 'blocksAttacks'); }
+  function spellsBlocked(save) { return hasFlag(save, 'blocksSpells'); }
   function meleeOnly(save) { return active(save, 'slime_form'); }
   const CURSE_DEBUFFS = Object.freeze(['poison', 'blinded', 'confused', 'frozen', 'mute']);
   function curseDebuff(seed) { return CURSE_DEBUFFS[(Number(seed) >>> 0) % CURSE_DEBUFFS.length]; }
-  function attackIntervalMul(save) {
-    let mul = 1;
-    for (const [id, def] of Object.entries(DEFINITIONS)) if (def.attackSpeedMul && active(save, id)) mul /= def.attackSpeedMul;
-    return mul;
-  }
-  function movementMul(save) {
-    if (movementBlocked(save)) return 0;
-    let mul = 1;
-    for (const [id, def] of Object.entries(DEFINITIONS)) if (def.moveSpeedMul && active(save, id)) mul *= def.moveSpeedMul;
-    return mul;
-  }
+  function attackIntervalMul(save) { return productOf(save, 'attackSpeedMul', true); }
+  function movementMul(save) { return movementBlocked(save) ? 0 : productOf(save, 'moveSpeedMul'); }
   // How far the player's light and sight reach, as a fraction (1: whole).
   // The product of every active row's `lightMul` — the blindness.
-  function lightMul(save) {
-    let mul = 1;
-    for (const [id, def] of Object.entries(DEFINITIONS)) if (def.lightMul && active(save, id)) mul *= def.lightMul;
-    return mul;
-  }
+  function lightMul(save) { return productOf(save, 'lightMul'); }
   function fireRemainder(save) {
     const value = save.fireDamageRemainder;
     return Number.isFinite(value) && value >= 0 && value < 1 ? value : 0;
@@ -253,28 +242,41 @@
     delete save.conditions[id];
     return true;
   }
-  // Pure clock shared by player and units. Advance to each damage boundary so
-  // a delayed frame pays exactly what individual one-second updates would.
-  function advanceBurn(state, elapsedMs, exposed = false) {
-    const def = DEFINITIONS.burning;
-    let remainingMs = Math.max(0, Math.min(def.maxDurationMs, state.remainingMs || 0));
-    let nextTickMs = Number.isFinite(state.nextTickMs)
-      ? Math.max(0, Math.min(def.intervalMs, state.nextTickMs)) : def.intervalMs;
+  // Pure periodic clock shared by player and units. Advances to each tick
+  // boundary so delayed frames match steady updates.
+  function advancePeriodicTick(state, elapsedMs, intervalMs, opts = {}) {
+    const maxMs = opts.maxDurationMs > 0 ? opts.maxDurationMs : Infinity;
+    let remainingMs = Math.max(0, Math.min(maxMs, state.remainingMs || 0));
     let elapsed = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
+    if (!(intervalMs > 0)) {
+      return { remainingMs: Math.max(0, remainingMs - elapsed), nextTickMs: state.nextTickMs, ticks: 0, damage: 0 };
+    }
+    let nextTickMs = Number.isFinite(state.nextTickMs)
+      ? Math.max(0, Math.min(intervalMs, state.nextTickMs)) : intervalMs;
+    const growRate = opts.growRate || 0;
+    const tickLoss = opts.tickLoss;
     let ticks = 0, damage = 0;
     while (elapsed > 0 && remainingMs > 0) {
-      const step = Math.min(elapsed, nextTickMs, exposed ? Infinity : remainingMs);
-      remainingMs = exposed ? Math.min(def.maxDurationMs, remainingMs + step * def.exposureRate)
+      const step = Math.min(elapsed, nextTickMs, growRate > 0 ? Infinity : remainingMs);
+      remainingMs = growRate > 0 ? Math.min(maxMs, remainingMs + step * growRate)
         : Math.max(0, remainingMs - step);
       elapsed -= step;
       nextTickMs -= step;
       if (nextTickMs <= 0) {
-        damage += burnTickLoss(remainingMs);
+        if (tickLoss) damage += tickLoss(remainingMs);
         ticks++;
-        nextTickMs = def.intervalMs;
+        nextTickMs = intervalMs;
       }
     }
     return { remainingMs, nextTickMs, ticks, damage };
+  }
+  function advanceBurn(state, elapsedMs, exposed = false) {
+    const def = DEFINITIONS.burning;
+    return advancePeriodicTick(state, elapsedMs, def.intervalMs, {
+      maxDurationMs: def.maxDurationMs,
+      growRate: exposed ? def.exposureRate : 0,
+      tickLoss: burnTickLoss,
+    });
   }
   // What the next burn tick costs with this much time left (per intervalMs):
   // the charge advanceBurn levies, and what the HUD chip prints — one formula.
@@ -296,27 +298,17 @@
     for (const [id, def] of Object.entries(DEFINITIONS)) {
       if (!active(save, id)) continue;
       const state = save.conditions[id];
+      const result = id === 'burning'
+        ? advanceBurn(state, elapsedMs, !!options.burningExposure)
+        : advancePeriodicTick(state, elapsedMs, def.intervalMs);
+      state.remainingMs = result.remainingMs;
+      if (def.intervalMs) state.nextTickMs = result.nextTickMs;
       if (id === 'burning') {
-        const result = advanceBurn(state, elapsedMs, !!options.burningExposure);
-        state.remainingMs = result.remainingMs;
-        state.nextTickMs = result.nextTickMs;
         Energy.set(save, (save.energy ?? 0) - fireDamage(save, result.damage, now));
-        ticks += result.ticks;
-        if (state.remainingMs <= 0) {
-          delete save.conditions[id];
-          doseClock(save).ended[id] = doseClock(save).playedMs;
-          expired = true;
-        }
-        continue;
+      } else if (result.ticks > 0 && !damageImmune(save, now)) {
+        Energy.set(save, (save.energy ?? 0) - def.energyLoss * result.ticks);
       }
-      const elapsed = Math.min(elapsedMs, state.remainingMs);
-      state.remainingMs -= elapsed;
-      if (def.intervalMs) state.nextTickMs -= elapsed;
-      while (def.intervalMs && state.nextTickMs <= 0) {
-        if (!damageImmune(save, now)) Energy.set(save, (save.energy ?? 0) - def.energyLoss);
-        state.nextTickMs += def.intervalMs;
-        ticks++;
-      }
+      ticks += result.ticks;
       if (state.remainingMs <= 0) {
         delete save.conditions[id];
         doseClock(save).ended[id] = doseClock(save).playedMs;
@@ -369,5 +361,5 @@
     clearDebuffs(save);
     return true;
   }
-  root.Conditions = { DEFINITIONS, spellsBlocked, meleeOnly, CURSE_DEBUFFS, curseDebuff, FLICKER_MS, APPLY_DEBOUNCE_MS, conditionTintOn, normalize, active, confusionSteering, movementBlocked, attacksBlocked, attackIntervalMul, movementMul, lightMul, repeatDose, apply, cure, advanceBurn, burnTickLoss, damageImmune, setDialogShield, flying, fireImmune, fireDamage, tick, hasDebuffs, clearDebuffs, describe, useAntidote, useElixir };
+  root.Conditions = { DEFINITIONS, spellsBlocked, meleeOnly, CURSE_DEBUFFS, curseDebuff, FLICKER_MS, APPLY_DEBOUNCE_MS, conditionTintOn, normalize, active, confusionSteering, movementBlocked, attacksBlocked, attackIntervalMul, movementMul, lightMul, repeatDose, apply, cure, advancePeriodicTick, advanceBurn, burnTickLoss, damageImmune, setDialogShield, flying, fireImmune, fireDamage, tick, hasDebuffs, clearDebuffs, describe, useAntidote, useElixir };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

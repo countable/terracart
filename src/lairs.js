@@ -973,6 +973,56 @@
       (entry.objects || []).filter((obj) => !generated.has(obj) && root.PushBlocks?.isBlock(obj)));
   }
 
+  // Seat one guard on the generated layer, preserving exact seatPolar RNG draws
+  // and falling back to a deterministic frontage/ring scan when tries miss.
+  function seatGuardCell(ctx, spec, id, kind, rng) {
+    const { cand, N, cellM, ox, oy, radii, front, facing, genGrid, foeOpts, roadOwner, reservedSeats, sameOwner } = ctx;
+    const guardCell = (ix, iy) => (!roadOwner || roadOwner(ix, iy) === cand._street)
+      && root.CreatureSpawns.isSpawnCell(genGrid, N, N, ix, iy, foeOpts, kind);
+    const ringLike = !spec.place || spec.place === 'ring';
+    const frontage = front && ringLike;
+    const onFront = (lx, ly) => {
+      const dx = lx - front.x, dy = ly - front.y;
+      const out = dx * front.normal.x + dy * front.normal.y;
+      return out >= cellM * .5 && out <= front.depth
+        && Math.abs(dx * front.along.x + dy * front.along.y) <= front.halfSpan;
+    };
+    for (let a = 0; a < LAIR_SEAT_TRIES; a++) {
+      const p = seatPolar(spec, a, facing, rng);
+      const r = radii[p.base] * p.rMul;
+      const offset = frontage ? Math.sin(p.ang) * front.halfSpan : 0;
+      const outward = frontage ? Math.min(front.depth, cellM * p.rMul) : 0;
+      const lx = frontage ? front.x + front.normal.x * outward + front.along.x * offset : cand.lx + Math.cos(p.ang) * r;
+      const ly = frontage ? front.y + front.normal.y * outward + front.along.y * offset : cand.ly + Math.sin(p.ang) * r;
+      const ix = Math.floor(lx / cellM), iy = Math.floor(ly / cellM);
+      if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
+      if (frontage && (!onFront((ix + .5) * cellM, (iy + .5) * cellM) || reservedSeats.has(iy * N + ix))) continue;
+      if (!guardCell(ix, iy)) continue;
+      const seat = (p.core || p.over) ? { x: ox + lx, y: oy + ly, ix, iy }
+        : { x: ox + (ix + 0.5) * cellM, y: oy + (iy + 0.5) * cellM, ix, iy };
+      return { seat, inKeep: !!p.core };
+    }
+    if (!ringLike) return null;
+    const band = spec.band || [1, 1.35], outer = radii.ring * band[1];
+    const r = Math.ceil((frontage ? Math.hypot(front.halfSpan, front.depth) : outer) / cellM + 1);
+    const centreX = Math.floor((frontage ? front.x : cand.lx) / cellM), centreY = Math.floor((frontage ? front.y : cand.ly) / cellM);
+    let best = null, rank = Infinity;
+    for (let iy = Math.max(0, centreY - r); iy <= Math.min(N - 1, centreY + r); iy++) {
+      for (let ix = Math.max(0, centreX - r); ix <= Math.min(N - 1, centreX + r); ix++) {
+        const at = iy * N + ix, lx = (ix + .5) * cellM, ly = (iy + .5) * cellM;
+        const distance = Math.hypot(lx - cand.lx, ly - cand.ly);
+        if ((frontage ? !onFront(lx, ly) : distance < radii.ring * band[0] - cellM * Math.SQRT1_2
+            || distance > outer + cellM * Math.SQRT1_2)
+            || reservedSeats.has(at) || !sameOwner(at) || !guardCell(ix, iy)) continue;
+        const score = frontage ? Math.hypot(lx - front.x, ly - front.y) / cellM
+          + hashKey(`${id}:fallback:${ix}:${iy}`) / 0x100000000
+          : hashKey(`${id}:fallback:${ix}:${iy}`);
+        if (score < rank) { rank = score; best = { x: ox + lx, y: oy + ly, ix, iy }; }
+      }
+    }
+    return best ? { seat: best, inKeep: false } : null;
+  }
+
   function garrisonFor(entry, cand, opts) {
     const WG = root.WorldGen;
     const o = opts || {};
@@ -1094,6 +1144,7 @@
       }
       return true;
     };
+    const seatCtx = { cand, N, cellM, ox, oy, radii, front, facing, genGrid, foeOpts, roadOwner, reservedSeats, sameOwner };
     const out = [];
     // A DAILY tier's guard carries the UTC day in its id (see DAILY_TIERS).
     const day = DAILY_TIERS.has(cand.tier)
@@ -1105,65 +1156,9 @@
       const kind = plan ? spec.kind
         : family ? family[i % Math.min(family.length, 1 + Math.floor(t * family.length))] : legacyKind;
       if (!kind) continue;                    // no ladder for this tier
-      // Every member uses its actual roster profile; street ownership does
-      // not turn a slow guard into a fast one or grant an access exception.
-      const guardCell = (ix, iy) => (!roadOwner || roadOwner(ix, iy) === cand._street)
-        && root.CreatureSpawns.isSpawnCell(genGrid, N, N, ix, iy, foeOpts, kind);
-      let seat = null;
-      let inKeep = false;
-      const frontage = front && (!spec.place || spec.place === 'ring');
-      const onFront = (lx, ly) => {
-        const dx = lx - front.x, dy = ly - front.y;
-        const out = dx * front.normal.x + dy * front.normal.y;
-        return out >= cellM * .5 && out <= front.depth
-          && Math.abs(dx * front.along.x + dy * front.along.y) <= front.halfSpan;
-      };
-      for (let a = 0; a < LAIR_SEAT_TRIES && !seat; a++) {
-        // Spaced round the ring by the WORLD's count (nWorld, the spec's
-        // `of`), not the woken one, so a mode that wakes fewer (Difficulty
-        // lairGuardMax) seats its guards exactly where the full garrison's
-        // first ones stand. seatPolar is the one placement rule (two draws a
-        // try), for the plain ring / knot and every group placement alike.
-        const p = seatPolar(spec, a, facing, rng);
-        const r = radii[p.base] * p.rMul;
-        const offset = frontage ? Math.sin(p.ang) * front.halfSpan : 0;
-        const outward = frontage ? Math.min(front.depth, cellM * p.rMul) : 0;
-        const lx = frontage ? front.x + front.normal.x * outward + front.along.x * offset : cand.lx + Math.cos(p.ang) * r;
-        const ly = frontage ? front.y + front.normal.y * outward + front.along.y * offset : cand.ly + Math.sin(p.ang) * r;
-        const ix = Math.floor(lx / cellM), iy = Math.floor(ly / cellM);
-        if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
-        if (frontage && (!onFront((ix + .5) * cellM, (iy + .5) * cellM)
-          || reservedSeats.has(iy * N + ix))) continue;
-        // Authored keeps and clouds use the same tier gate as other seats.
-        // Excluded buildings never grant a special floor/roof spawn exception.
-        if (!guardCell(ix, iy)) continue;
-        seat = (p.core || p.over) ? { x: ox + lx, y: oy + ly, ix, iy }   // a knot, not a stack
-          : { x: ox + (ix + 0.5) * cellM, y: oy + (iy + 0.5) * cellM, ix, iy };
-        inKeep = !!p.core;
-      }
-      if (!seat && (!spec.place || spec.place === 'ring')) {
-        const band = spec.band || [1, 1.35], outer = radii.ring * band[1];
-        const r = Math.ceil((frontage ? Math.hypot(front.halfSpan, front.depth) : outer) / cellM + 1);
-        const centreX = Math.floor((frontage ? front.x : cand.lx) / cellM), centreY = Math.floor((frontage ? front.y : cand.ly) / cellM);
-        let best = null, rank = Infinity;
-        for (let iy = Math.max(0, centreY - r); iy <= Math.min(N - 1, centreY + r); iy++)
-          for (let ix = Math.max(0, centreX - r); ix <= Math.min(N - 1, centreX + r); ix++) {
-            const at = iy * N + ix, lx = (ix + .5) * cellM, ly = (iy + .5) * cellM;
-            const distance = Math.hypot(lx - cand.lx, ly - cand.ly);
-            // Frontage stays between the door and street. Other ring seats
-            // allow only half a cell diagonal of centre-sampling tolerance.
-            if ((frontage ? !onFront(lx, ly) : distance < radii.ring * band[0] - cellM * Math.SQRT1_2
-                || distance > outer + cellM * Math.SQRT1_2)
-                || reservedSeats.has(at) || !sameOwner(at)
-                || !guardCell(ix, iy)) continue;
-            const score = frontage ? Math.hypot(lx - front.x, ly - front.y) / cellM
-              + hashKey(`${id}:fallback:${ix}:${iy}`) / 0x100000000
-              : hashKey(`${id}:fallback:${ix}:${iy}`);
-            if (score < rank) { rank = score; best = { x: ox + lx, y: oy + ly, ix, iy }; }
-          }
-        seat = best;
-      }
-      if (!seat) continue;                    // no ground in the authored feature
+      const seated = seatGuardCell(seatCtx, spec, id, kind, rng);
+      if (!seated) continue;                  // no ground in the authored feature
+      const { seat, inKeep } = seated;
       reservedSeats.add(seat.iy * N + seat.ix);
       if (liveBlocks(seat.ix, seat.iy)) continue; // player overlay: drop, never reroll
       if (citadelIds) citadelIds.push(id);

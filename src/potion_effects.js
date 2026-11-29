@@ -10,26 +10,16 @@
     'flight_potion', 'giant_potion', 'fire_resistance_potion', 'blight_potion', 'immortal_potion', 'shrinking_potion']
     .map(id => [id, Buffs.KINDS[CONSUMABLE_SPEC[id].buff].save]));
   function active(c, id, now = Date.now()) { return (c?.[TIMERS[id]] || 0) > now; }
+  const specVal = (c, id, field, fallback, now = Date.now()) => active(c, id, now) ? CONSUMABLE_SPEC[id][field] : fallback;
   function speedMul(c, now = Date.now()) { return active(c, 'speed_potion', now) ? 2 : 1; }
   function scaleMul(c, now = Date.now()) {
-    return (active(c, 'giant_potion', now) ? CONSUMABLE_SPEC.giant_potion.scaleMul : 1)
-      * (active(c, 'shrinking_potion', now) ? CONSUMABLE_SPEC.shrinking_potion.scaleMul : 1);
+    return specVal(c, 'giant_potion', 'scaleMul', 1, now) * specVal(c, 'shrinking_potion', 'scaleMul', 1, now);
   }
-  function maxHpBonus(c, now = Date.now()) {
-    return active(c, 'giant_potion', now) ? CONSUMABLE_SPEC.giant_potion.maxHpBonus : 0;
-  }
-  function meleeBonus(c, now = Date.now()) {
-    return active(c, 'giant_potion', now) ? CONSUMABLE_SPEC.giant_potion.damageBonus : 0;
-  }
-  function maxHpMul(c, now = Date.now()) {
-    return active(c, 'shrinking_potion', now) ? CONSUMABLE_SPEC.shrinking_potion.maxHpMul : 1;
-  }
-  function meleeMul(c, now = Date.now()) {
-    return active(c, 'shrinking_potion', now) ? CONSUMABLE_SPEC.shrinking_potion.meleeDamageMul : 1;
-  }
-  function visionReduction(c, now = Date.now()) {
-    return active(c, 'shrinking_potion', now) ? CONSUMABLE_SPEC.shrinking_potion.visionCells : 0;
-  }
+  function maxHpBonus(c, now = Date.now()) { return specVal(c, 'giant_potion', 'maxHpBonus', 0, now); }
+  function meleeBonus(c, now = Date.now()) { return specVal(c, 'giant_potion', 'damageBonus', 0, now); }
+  function maxHpMul(c, now = Date.now()) { return specVal(c, 'shrinking_potion', 'maxHpMul', 1, now); }
+  function meleeMul(c, now = Date.now()) { return specVal(c, 'shrinking_potion', 'meleeDamageMul', 1, now); }
+  function visionReduction(c, now = Date.now()) { return specVal(c, 'shrinking_potion', 'visionCells', 0, now); }
   const REACH_CELLS = 3;
   function range(c, base, now = Date.now()) {
     return active(c, 'reach_potion', now) ? Math.max(base, REACH_CELLS) : base;
@@ -174,23 +164,6 @@
     }
     return out;
   }
-  function damage(scene, c, raw, owner, bypassArmor = false) {
-    if (c.id === 'player') {
-      // A foe's blight on the player: the one blow writer and roll-up
-      // (creature_ai.js foeBlowLands), like its melee.
-      if (typeof foeBlowLands === 'function') foeBlowLands(scene, owner, raw);
-    } else if (c.kind === 'npc') {
-      NPC.hit(scene, c, Date.now(), raw);
-    } else if (Combat.isEnemyKind(c.kind) && !Combat.isTame(c)) {
-      scene._damageEnemy?.(c, raw, Combat.isEnemy(owner) ? 'enemy' : 'ally', { bypassArmor });
-    } else {
-      // An ally or an animal: the number pops like any blow's, and a downed
-      // ally takes its kind's rule (Companions.knockedOut).
-      const dealt = Combat.damageDealt(c, raw, { bypassArmor });
-      if (dealt > 0) scene._popDamageNumber?.(c, dealt);
-      if (Combat.hp(c) <= 0) Companions.knockedOut(scene, c);
-    }
-  }
   function tick(scene, c, now = Date.now()) {
     if (now >= (scene._potionPruneAt || 0)) { prune(scene, now); scene._potionPruneAt = now + 60000; }
     restore(scene, c, now);
@@ -205,7 +178,7 @@
       if (Combat.isEnemy(c) && wards && wardTrip(c, wards.home, wards.castles, wards.radius2)) return false;
       for (const target of opponents(scene, c, units(scene))) {
         if (Math.hypot(target.x - c.x, target.y - c.y) <= auraRadiusCells(spec) * scene.cellM) {
-          damage(scene, target, spec.damagePerSecond * seconds, c, true);
+          applyAuraDamage(scene, c, target, spec.damagePerSecond * seconds, { bypassArmor: true });
         }
       }
     }

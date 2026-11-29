@@ -22,11 +22,7 @@
     giant_reaper: 'The giant reaper defeated.',
   });
   const winCondition = plan => WIN_CONDITIONS[plan?.enemyKind] || WIN_CONDITIONS[plan?.kind] || 'The temple trial completed.';
-  const seedNumber = value => {
-    if (Number.isFinite(value)) return Math.abs(Math.trunc(value));
-    let hash = 0; for (const ch of String(value || '')) hash = (Math.imul(hash, 31) + ch.charCodeAt(0)) >>> 0;
-    return hash;
-  };
+  const seedNumber = value => Number.isFinite(value) ? Math.abs(Math.trunc(value)) : strHash31(value || '');
   const same = (a, b) => a.x === b.x && a.y === b.y;
   const copy = s => ({
     ...s,
@@ -123,16 +119,12 @@
   }
   // Breadth-first walking distances from `from` through the open cells.
   function mazeDistances(s, from) {
-    const key = p => `${p.x},${p.y}`, distance = new Map([[key(from), 0]]), queue = [from];
-    for (let i = 0; i < queue.length; i++) {
-      const p = queue[i], d = distance.get(key(p));
+    return gridBFS([from], (p, _d, add) => {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const q = { x: p.x + dx, y: p.y + dy };
-        if (!inside(s, q) || occupied(s.walls, q) || distance.has(key(q))) continue;
-        distance.set(key(q), d + 1); queue.push(q);
+        if (inside(s, q) && !occupied(s.walls, q)) add(q);
       }
-    }
-    return distance;
+    }, { key: p => `${p.x},${p.y}` }).dist;
   }
   // One step of Medusa's stalk: the neighbouring open cell nearest the
   // player by maze distance, never onto the player's own cell.
@@ -148,12 +140,8 @@
   }
   // Is the straight line between two cell centres free of walls?
   function sightClear(s, a, b) {
-    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 4));
-    for (let i = 1; i < steps; i++) {
-      const p = { x: Math.round(a.x + (b.x - a.x) * i / steps), y: Math.round(a.y + (b.y - a.y) * i / steps) };
-      if (occupied(s.walls, p)) return false;
-    }
-    return true;
+    return sweepSegmentSteps(a.x, a.y, b.x, b.y, .25,
+      (x, y) => !occupied(s.walls, { x: Math.round(x), y: Math.round(y) }), { includeEnd: false });
   }
   const gazeRow = () => root.EnemyRoster?.get(TRIAL_FOE.maze)?.gaze || { condition: 'petrified', cells: 5, halfAngleDeg: 35 };
   const petrifySeconds = () => (root.Conditions?.DEFINITIONS?.petrified?.durationMs ?? 5000) / 1000;

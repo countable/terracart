@@ -30,12 +30,7 @@
     'COMMERCIAL', 'INDUSTRIAL', 'WETLAND', 'ORCHARD']);
   const HAUNTED_VARIANTS = new Set(['ordered_graves', 'overgrown_graves', 'silent_circle', 'black_ring']);
   const landCache = new Map(), variantCache = new Map(), roadCache = new Map();
-  const terrainNames = new Map();
-  function nameOf(type) {
-    if (typeof type === 'string') return type;
-    if (!terrainNames.has(type)) terrainNames.set(type, Object.keys(root.WorldGen.T).find(name => root.WorldGen.T[name] === type));
-    return terrainNames.get(type);
-  }
+  const nameOf = type => root.SpawnPipeline.terrainName(type);
   // Finalise nearby slot keys so sequential ordinals do not select long
   // runs of the same species or neighbouring seats.
   const unit = key => u01(avalanche32(root.EnemySpawns.hash('habitat|' + key)));
@@ -330,6 +325,31 @@
     // Nexus party encounters reserve their last ordinal for party extras.
     return nexus ? `${anchorId.slice(0, -2)}p${ordinal}_0` : `${anchorId}_p${ordinal}`;
   }
+  function packTag(kind, anchorId, ordinal, size, cx, cy) {
+    return ENEMY_PACKS[kind] ? { _spawnPack: { id: anchorId, ordinal, requested: size, cx, cy } } : {};
+  }
+  // Shared pack-seating generator for surface density rows and cave habitats.
+  // Anchors ordinal 0 first; pack followers only seat when their anchor lands.
+  function* spawnPackSteps({ kind, key, anchorId, index, size, N, tx, ty, tileM, cellM, nexus = false, legal, create, onPlaced }) {
+    const candidates = packCells(kind, key, index, N, size);
+    let anchorPlaced = false;
+    return yield* root.SpawnPipeline.generateSteps(null, {
+      count: size,
+      member: ordinal => ({ ordinal, index: candidates[ordinal], id: packMemberId(anchorId, ordinal, nexus) }),
+      seat: member => {
+        if (member.index == null || (member.ordinal && !anchorPlaced)) return null;
+        const cx = member.index % N, cy = Math.floor(member.index / N);
+        if (!legal(member.index, cx, cy, member)) return null;
+        return { index: member.index, cx, cy,
+          x: tx * tileM + (cx + .5) * cellM, y: ty * tileM + (cy + .5) * cellM };
+      },
+      create,
+      onPlaced: (record, member, seat) => {
+        if (!member.ordinal) anchorPlaced = true;
+        onPlaced?.(record, member, seat);
+      },
+    });
+  }
   // Independent cell/row draws: changing another owner's area cannot top up
   // this owner, and failed eligibility never moves a request to another cell.
   function* populationSteps(scene, entry, tx, ty, opts = {}) {
@@ -362,6 +382,12 @@
       regions.get(key).rawCells++;
     }
     const sectionAt = entry.streetIndex ? root.StreetVariants.variantOwner(entry.streetIndex, N, Infinity, true) : null;
+    const rowCellGate = (kind, cx, cy) => {
+      const movement = root.EnemyRoster.get(kind)?.movement;
+      const waterOnly = root.SpawnPipeline.isWaterOnly(kind);
+      if (waterOnly && movement?.shoreOnly && !WG.isShoreWaterCell(grid, N, N, cx, cy, spawnOpts)) return null;
+      return { ...creatureOpts, waterOnly };
+    };
     const out = [], requests = [];
     for (let index = 0; index < N * N; index++) {
       if ((index & 1023) === 0) yield 'spawn zone rate rows';
@@ -375,11 +401,9 @@
         if (row.beach && !beachCell(entry, grid, N, index)) continue;
         const fauna = row.category === 'fauna';
         if (fauna && !allows(row.kind, grid[index], habitat.profile)) continue;
-        const movement = root.EnemyRoster.get(row.kind)?.movement;
-        const waterOnly = !!movement?.waterOnly;
-        if (waterOnly && movement.shoreOnly && !WG.isShoreWaterCell(grid, N, N, cx, cy, spawnOpts)) continue;
-        const gate = { ...creatureOpts, waterOnly };
+        const gate = rowCellGate(row.kind, cx, cy);
         const cls = root.creatureSpawnClass(row.kind);
+        if (!gate) continue;
         if (!WG.isSpawnCell(grid, N, N, cx, cy, gate, cls)) continue;
         const key = `${tx}|${ty}|${owner.key}|${row.category}|${row.kind}|${index}`;
         const ownerHash = fnv1a(owner.key).toString(36);
@@ -400,34 +424,18 @@
       || keyOrder(a.id, b.id));
     for (const request of requests) {
       const { row, owner, habitat, region, field, index, cx, cy, id, size, key } = request;
-      const fauna = row.category === 'fauna', pack = !fauna && ENEMY_PACKS[row.kind];
-      const candidates = packCells(row.kind, key, index, N, size);
-      let anchorPlaced = false;
-      const records = yield* root.SpawnPipeline.generateSteps(null, {
-        count: size, member: ordinal => ({ ordinal, id: packMemberId(id, ordinal, owner.type === 'zone') }),
-        seat: member => {
-          if (member.ordinal && !anchorPlaced) return null;
-          const legal = i => {
-            if (reserved.has(i)) return false;
-            if (owners[i]?.key !== owner.key || habitats[i]?.key !== habitat.key) return false;
-            if (owner.type === 'road' && sectionAt && sectionAt(i % N, Math.floor(i / N))?.key !== sectionAt(cx, cy)?.key) return false;
-            if (!densityRows(owners[i], entry, i).some(candidate => candidate.kind === row.kind
-                && candidate.category === row.category)) return false;
-            if (row.beach && !beachCell(entry, grid, N, i)) return false;
-            if (fauna && (!allows(row.kind, grid[i], habitats[i].profile) || spacing.clearance(i) < FAUNA_SPACING_CELLS)) return false;
-            const movement = root.EnemyRoster.get(row.kind)?.movement;
-            const x = i % N, y = Math.floor(i / N);
-            if (movement?.waterOnly && movement.shoreOnly && !WG.isShoreWaterCell(grid, N, N, x, y, spawnOpts)) return false;
-            const cls = root.creatureSpawnClass(row.kind);
-            return WG.isSpawnCell(grid, N, N, x, y,
-              { ...creatureOpts, waterOnly: !!movement?.waterOnly }, cls);
-          };
-          const candidate = candidates[member.ordinal];
-          const seatIndex = candidate != null && legal(candidate) ? candidate : undefined;
-          if (seatIndex == null) return null;
-          const seatX = seatIndex % N, seatY = Math.floor(seatIndex / N);
-          return { index: seatIndex, cx: seatX, cy: seatY,
-            x: tx * tileM + (seatX + .5) * cellM, y: ty * tileM + (seatY + .5) * cellM };
+      const fauna = row.category === 'fauna';
+      const records = yield* spawnPackSteps({
+        kind: row.kind, key, anchorId: id, index, size, N, tx, ty, tileM, cellM,
+        nexus: owner.type === 'zone',
+        legal: (i, x, y) => {
+          if (reserved.has(i) || owners[i]?.key !== owner.key || habitats[i]?.key !== habitat.key) return false;
+          if (owner.type === 'road' && sectionAt && sectionAt(x, y)?.key !== sectionAt(cx, cy)?.key) return false;
+          if (!densityRows(owners[i], entry, i).some(c => c.kind === row.kind && c.category === row.category)) return false;
+          if (row.beach && !beachCell(entry, grid, N, i)) return false;
+          if (fauna && (!allows(row.kind, grid[i], habitats[i].profile) || spacing.clearance(i) < FAUNA_SPACING_CELLS)) return false;
+          const gate = rowCellGate(row.kind, x, y), cls = root.creatureSpawnClass(row.kind);
+          return !!gate && WG.isSpawnCell(grid, N, N, x, y, gate, cls);
         },
         create: (member, seat) => {
           const kind = !fauna && typeof Weather !== 'undefined'
@@ -438,7 +446,7 @@
             shiny: fauna && typeof faunaShiny === 'function' ? faunaShiny(kind, member.id) : false,
             _spawnOwner: owner.key, _spawnSource: 'zone-density', _habitatSpawn: point,
             _spawnTime: row.time || 'any', _spawnRowKind: row.kind, _parkCharacter: entry.parkCharacters?.[seat.index],
-            ...(pack ? { _spawnPack: { id, ordinal: member.ordinal, requested: size, cx, cy } } : {}),
+            ...(!fauna ? packTag(row.kind, id, member.ordinal, size, cx, cy) : {}),
             ...(member.ordinal ? { _legacyDefeatIds: [owner.type === 'zone'
               ? `zone_encounter_density_${tx}_${ty}_${fnv1a(owner.key).toString(36)}_${row.kind}_${seat.index}_0`
               : `enemy_habitat_density_${tx}_${ty}_${fnv1a(owner.key).toString(36)}_${row.kind}_${seat.index}`] } : {}),
@@ -448,8 +456,7 @@
               ...root.EnemySpawns.concealment(kind, member.id, owner.id) } : {}),
           });
         },
-        onPlaced: (_, member, seat) => {
-          if (!member.ordinal) anchorPlaced = true;
+        onPlaced: (_, __, seat) => {
           reserved.add(seat.index); occupied.add(seat.index);
           if (fauna) spacing.add(seat.index);
           region[field].placed++;
@@ -559,7 +566,7 @@
     return out;
   }
   const api = { FAUNA_DENSITY, faunaCount, FAUNA_SPACING_CELLS, faunaSpacing, LAND_ENEMY_MUL, reserveVisible, landProfile, shoreProfile, variantProfile, roadProfile, resolve,
-    faunaRows, pickFauna, allows, enemyRows, enemyKind, DENSITY_ROWS, densityRows, enemyDeclaration, ENEMY_PACKS, packMean, packSize, packCells, packMemberId, populationSteps };
+    faunaRows, pickFauna, allows, enemyRows, enemyKind, DENSITY_ROWS, densityRows, enemyDeclaration, ENEMY_PACKS, packMean, packSize, packCells, packMemberId, packTag, spawnPackSteps, populationSteps };
   root.HabitatSpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

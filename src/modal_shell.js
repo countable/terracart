@@ -105,8 +105,78 @@ class SceneModals {
   //   scrollContent — keep offer price/actions below the scrolling copy.
   //             Every dialog scrolls naturally when its content overflows.
   //   artTrimPx — shorten a utility panel's painting while keeping its minimum.
+  static _closeController(wrap, onClose) {
+    let closed = false;
+    const close = (cb = onClose) => {
+      if (closed) return false;
+      closed = true;
+      wrap.remove();
+      if (typeof cb === 'function') cb();
+      return true;
+    };
+    return { isClosed: () => closed, close };
+  }
+
+  static _el(tag, { cls, css, text, html, attrs, parent } = {}) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (css) n.style.cssText = css;
+    if (text != null) n.textContent = text;
+    if (html != null) n.innerHTML = html;
+    if (attrs) for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  // Shared card/choice picker for showPickGridModal, showOfferModal choices,
+  // and showChestRewardModal cards/actions.
+  static _renderCardPicker(box, mkBtn, {
+    items, mode = 'select', layoutCss, rowClass, cardClass, cardCss,
+    renderLabel, cardOpts, accent = '#ffe066', showInfo = false,
+    infoCss = 'font-size:12px;line-height:1.35;opacity:.9;min-height:1.35em;',
+    pickHint = 'Tap one to see what it does', initial = null,
+    isClosed = () => false, onImmediate, onSelect, confirmLabel,
+  }) {
+    const row = SceneModals._el('div', { cls: rowClass, css: layoutCss, parent: box });
+    const infoLine = showInfo ? SceneModals._el('div', { css: infoCss, parent: box }) : null;
+    let selected = initial, take = null;
+    const entries = [];
+    const paint = () => {
+      for (const { a, b } of entries) if (mode === 'select') {
+        b.ariaPressed = String(selected === a);
+        b.style.outline = selected === a ? `2px solid ${accent}` : (!selected && a.suggested) ? '2px dashed #a7ffb0' : '';
+      }
+      if (infoLine) infoLine.innerHTML = selected ? (selected.info || '') : `<span style="opacity:.6">${pickHint}</span>`;
+      onSelect?.(selected);
+    };
+    for (const a of items) {
+      const b = cardOpts ? mkBtn(renderLabel ? renderLabel(a) : a.label, cardOpts(a))
+        : (() => { const b = mkBtn(a.label, a.primary ? { accent, css: cardCss } : { variant: 'ghost', css: cardCss }); return b; })();
+      if (cardClass) b.classList.add(cardClass);
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isClosed() || a.disabled) return;
+        if (mode === 'immediate' || (onImmediate && a.onSelect)) { onImmediate(a); return; }
+        selected = a;
+        paint();
+        if (take) take._setEnabled(true);
+      });
+      row.appendChild(b);
+      entries.push({ a, b });
+    }
+    if (confirmLabel) {
+      take = mkBtn(confirmLabel, { accent, css:
+        'margin-top:6px;min-width:55%;padding:8px 18px;border-radius:7px;font:700 14px var(--font-ui);' });
+      take._setEnabled(false);
+      take.addEventListener('click', (e) => { e.stopPropagation(); if (selected) onImmediate(selected); });
+      box.appendChild(take);
+    }
+    if (mode === 'select') paint();
+    return { row, infoLine };
+  }
+
   makeModalShell(id, { zIndex = 50, borderColor = UI_CONTROL_DIM,
-    textAlign = 'center', wrapBg = '#0002', wrapExtra = '', boxExtra = '', onClose,
+    textAlign = 'center', wrapBg = '#0002', wrapExtra = '', boxExtra = '', onClose, closeLabel, closeVariant = 'ghost',
     kind, kindLabel, kindIcon, header = true, story = false, art, artTrimPx = 0, portrait, fullscreen = false, source, bookPage = false, scrollContent = false } = {}) {
     document.getElementById(id)?.remove();
     // Every dialog opens on a painting: the caller's, or its kind's default.
@@ -204,14 +274,8 @@ class SceneModals {
         img.onload = () => { artLayer.style.opacity = '1'; };
       }
     }
-    let closed = false;
-    const dismissShell = () => {
-      if (closed) return;
-      closed = true;
-      wrap.remove();
-      onClose?.();
-    };
-    wrap.closeModal = dismissShell;
+    const { close: dismissShell } = SceneModals._closeController(wrap, onClose);
+    wrap.closeModal = () => dismissShell();
     if (onClose !== undefined) {
       wrap.addEventListener('click', (e) => { if (e.target === wrap && !speech) dismissShell(); });
     }
@@ -302,6 +366,11 @@ class SceneModals {
         spacer.className = 'modal-art-spacer';
         spacer.style.cssText = 'position:relative;flex:0 0 auto;';
         spacer.append(toneLayer, artLayer);
+      }
+      if (closeLabel) {
+        const closeBtn = mkBtn(closeLabel, { variant: closeVariant });
+        closeBtn.addEventListener('click', (e) => { e.stopPropagation(); dismissShell(); });
+        box.appendChild(closeBtn);
       }
       const into = document.createElement('div');
       into.className = 'modal-content';
@@ -584,37 +653,23 @@ class SceneModals {
   // ingredients can be read. Backdrop and × close.
   //   items: [{ label, iconHTML, note, ready, onSelect }]
   showPickGridModal({ title, items, kind, kindLabel, kindIcon, tabs, topAction, art }) {
-    let closed = false;
-    const close = () => {
-      if (closed) return false;
-      closed = true;
-      wrap.remove();
-      return true;
-    };
+    let close = () => false, isClosed = () => false;
     const { wrap, box, mount, mkBtn } = this.makeModalShell('offer-modal',
-      { onClose: () => { closed = true; }, kind, kindLabel, kindIcon, art, scrollContent: true });
+      { onClose: () => close(), kind, kindLabel, kindIcon, art, scrollContent: true });
+    ({ isClosed, close } = SceneModals._closeController(wrap));
     wrap.classList.add('pick-grid-modal');
-    this._stationChrome(box, mkBtn, { topAction, tabs, isClosed: () => closed, leave: close });
-    if (title) {
-      const titleDiv = document.createElement('div');
-      titleDiv.style.cssText = 'opacity:.75;font-size:12px;margin:2px 0 8px';
-      titleDiv.textContent = title;
-      box.appendChild(titleDiv);
-    }
-    const grid = document.createElement('div');
-    grid.className = 'pick-grid';
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;margin:0 0 6px;';
-    for (const item of items) {
-      const card = mkBtn(`<div style="font-size:0;margin-bottom:3px">${item.iconHTML || ''}</div>`
+    this._stationChrome(box, mkBtn, { topAction, tabs, isClosed, leave: close });
+    if (title) SceneModals._el('div', { css: 'opacity:.75;font-size:12px;margin:2px 0 8px', text: title, parent: box });
+    SceneModals._renderCardPicker(box, mkBtn, {
+      items, mode: 'immediate', rowClass: 'pick-grid', cardClass: 'pick-card',
+      layoutCss: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;margin:0 0 6px;',
+      renderLabel: item => `<div style="font-size:0;margin-bottom:3px">${item.iconHTML || ''}</div>`
         + `<div style="line-height:1.2">${item.label}</div>`
         + (item.note ? `<div style="font:400 11px var(--font-ui);margin-top:2px;color:${item.ready ? '#a7ffb0' : '#bdb5a4'}">${item.note}</div>` : ''),
-        { variant: 'ghost', css: 'padding:8px 4px 6px;font:700 12px var(--font-ui);border-radius:7px;min-width:0;'
-          + (item.ready ? 'border-color:#6fae6f;' : 'opacity:.8;') });
-      card.classList.add('pick-card');
-      card.addEventListener('click', (e) => { e.stopPropagation(); if (close()) item.onSelect(); });
-      grid.appendChild(card);
-    }
-    box.appendChild(grid);
+      cardOpts: item => ({ variant: 'ghost', css: 'padding:8px 4px 6px;font:700 12px var(--font-ui);border-radius:7px;min-width:0;'
+        + (item.ready ? 'border-color:#6fae6f;' : 'opacity:.8;') }),
+      isClosed, onImmediate: item => { if (close()) item.onSelect(); },
+    });
     mount();
   }
 
@@ -627,49 +682,24 @@ class SceneModals {
     // action to a fresh set of buttons.
     if (document.getElementById(id)) return;
 
-    let wrap;
-    let settled = false;
-    const settle = (callback) => {
-      if (settled) return;
-      settled = true;
-      wrap.remove();
-      if (typeof callback === 'function') callback();
-    };
-    const shell = this.makeModalShell(id, {
-      zIndex: 60,
-      onClose: () => settle(onCancel),
-      kind,
-      kindIcon,
-      art, source,
+    let settle = () => {};
+    const { wrap, box, mount, mkBtn } = this.makeModalShell(id, {
+      zIndex: 60, onClose: () => settle(onCancel), kind, kindIcon, art, source,
     });
-    ({ wrap } = shell);
-    const { box, mount, mkBtn } = shell;
+    ({ close: settle } = SceneModals._closeController(wrap, onCancel));
 
-    if (title) {
-      const titleNode = document.createElement('div');
-      titleNode.className = 'modal-title';
-      titleNode.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:8px;color:#ffe066';
-      titleNode.textContent = title;
-      box.appendChild(titleNode);
-    }
+    if (title) SceneModals._el('div', { cls: 'modal-title', css: 'opacity:.85;font-size:13px;margin-bottom:8px;color:#ffe066', text: title, parent: box });
     if (body != null && body !== '') {
-      const bodyNode = document.createElement('div');
-      bodyNode.style.cssText = 'margin:6px 0 12px';
-      if (kind === 'spirit' || kind === 'talk') bodyNode.className = 'modal-speech';
-      bodyNode.innerHTML = body;
-      box.appendChild(bodyNode);
+      SceneModals._el('div', { cls: (kind === 'spirit' || kind === 'talk') ? 'modal-speech' : '', css: 'margin:6px 0 12px', html: body, parent: box });
     }
 
-    const row = document.createElement('div');
-    row.className = 'modal-confirm-actions';
-    row.style.cssText = 'display:flex;gap:8px;justify-content:center';
+    const row = SceneModals._el('div', { cls: 'modal-confirm-actions', css: 'display:flex;gap:8px;justify-content:center', parent: box });
     const cancel = mkBtn(cancelLabel, false);
     const accept = mkBtn(acceptLabel, true);
     cancel.addEventListener('click', (e) => { e.stopPropagation(); settle(onCancel); });
     accept.addEventListener('click', (e) => { e.stopPropagation(); settle(onAccept); });
     row.appendChild(cancel);
     row.appendChild(accept);
-    box.appendChild(row);
     mount();
   }
 
@@ -684,17 +714,16 @@ class SceneModals {
   // still runs) and then runs that choice.
   showMessageModal({ title, body, okLabel, onDismiss, art, portrait, kind = art ? 'story' : 'note', kindLabel, mustAcknowledge = false, source, bookPage = false, sections, keepOffer = false, actions }) {
     if (!keepOffer) document.getElementById('offer-modal')?.closeModal?.();
-    let dismissed = false;
-    const dismiss = () => {
-      if (dismissed) return;
-      dismissed = true;
+    let close = () => false;
+    const afterDismiss = () => {
       // The wrap is already gone. Post-story consequences run before the
       // next frame, so refresh immunity now while retaining any other story.
       Conditions.setDialogShield(this.save, this._storyDialogOpen?.() || false);
       if (typeof onDismiss === 'function') onDismiss();
     };
     const { wrap, box, mount, mkBtn } = this.makeModalShell('message-modal',
-      { zIndex: 60, onClose: mustAcknowledge ? undefined : dismiss, kind: kind, kindLabel, art: bookPage ? false : art, portrait, source, bookPage, header: !bookPage });
+      { zIndex: 60, onClose: mustAcknowledge ? undefined : () => close(), kind: kind, kindLabel, art: bookPage ? false : art, portrait, source, bookPage, header: !bookPage });
+    ({ close } = SceneModals._closeController(wrap, afterDismiss));
     const safeBody = String(body).replace(/\n/g, '<br>');
     // No title, no title line: a page whose own heading is in the body (the
     // Book's volume line) starts on it, with no empty gold row above.
@@ -705,28 +734,14 @@ class SceneModals {
     if (sections) {
       box.innerHTML = '';
       for (const panel of sections) {
-        const section = document.createElement('section');
-        section.className = 'modal-story-section';
-        section.style.cssText = 'margin:0 0 18px;';
+        const section = SceneModals._el('section', { cls: 'modal-story-section', css: 'margin:0 0 18px;', parent: box });
         if (panel.art) {
-          const painting = document.createElement('img');
+          const painting = SceneModals._el('img', { css: 'display:block;width:100%;height:auto;margin:0 0 10px;image-rendering:pixelated;', parent: section });
           painting.src = sceneArtUrl(panel.art);
           painting.alt = '';
-          painting.style.cssText = 'display:block;width:100%;height:auto;margin:0 0 10px;image-rendering:pixelated;';
-          section.appendChild(painting);
         }
-        if (panel.title) {
-          const heading = document.createElement('div');
-          heading.className = 'modal-title';
-          heading.style.cssText = 'color:#ffe066;margin-bottom:8px;';
-          heading.textContent = panel.title;
-          section.appendChild(heading);
-        }
-        const text = document.createElement('div');
-        text.style.whiteSpace = 'pre-wrap';
-        text.innerHTML = String(panel.body || '').replace(/\n/g, '<br>');
-        section.appendChild(text);
-        box.appendChild(section);
+        if (panel.title) SceneModals._el('div', { cls: 'modal-title', css: 'color:#ffe066;margin-bottom:8px;', text: panel.title, parent: section });
+        SceneModals._el('div', { css: 'white-space:pre-wrap;', html: String(panel.body || '').replace(/\n/g, '<br>'), parent: section });
       }
     }
     const speech = kind === 'spirit' || kind === 'talk';
@@ -735,21 +750,18 @@ class SceneModals {
       choice.style.margin = '0 8px 8px 0';
       choice.addEventListener('click', (e) => {
         e.stopPropagation();
-        wrap.remove();
-        dismiss();
-        action.onClick?.();
+        if (close()) action.onClick?.();
       });
       box.appendChild(choice);
     }
     const btn = mkBtn(okLabel || (speech ? 'Got it' : 'OK'));
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      wrap.remove();
-      dismiss();
+      close();
     });
     box.appendChild(btn);
     mount();
-    if (speech) this._armSpeechDismiss(wrap, () => { wrap.remove(); dismiss(); });
+    if (speech) this._armSpeechDismiss(wrap, close);
   }
 
   _armSpeechDismiss(wrap, onDismiss) {
@@ -948,81 +960,46 @@ class SceneModals {
     // toasts, captured by the accept below): those draw on the map behind
     // this dialog, so the dialog that reopens prints them as its receipt.
     const offerToasts = this._offerToasts; this._offerToasts = null;
-    let closed = false;
-    const close = (reason = 'cancel') => {
-      if (closed) return false;
-      closed = true;
-      wrap.remove();
-      if (reason === 'cancel' || reason === 'hit') onCancel?.();
-      return true;
-    };
+    let ctrl = { isClosed: () => false, close: () => false };
+    const close = (reason = 'cancel') => ctrl.close(reason === 'cancel' || reason === 'hit' ? onCancel : null);
     const { wrap, box, mount, mkBtn } = this.makeModalShell('offer-modal',
       { onClose: () => close(), kind, kindLabel, kindIcon, art, portrait, source,
         // Build cards and crafting recipes scroll above a pinned cost and
         // actions; turning pages split the ingredients from Craft.
         scrollContent: (kind === 'build' && choices?.length > 0) || kind === 'craft' });
+    ctrl = SceneModals._closeController(wrap);
     // Transitions and acceptance retain pending work; leaving or interruption
     // releases it exactly once, after the wrapper is out of the document.
     wrap.closeModal = close;
-    this._stationChrome(box, mkBtn, { topAction, tabs, isClosed: () => closed, leave: () => close('transition') });
+    this._stationChrome(box, mkBtn, { topAction, tabs, isClosed: ctrl.isClosed, leave: () => close('transition') });
     // Built from individual nodes so choice controls can update the
     // get/cost lines without re-rendering the whole modal.
-    if (title) {
-      const titleDiv = document.createElement('div');
-      titleDiv.style.cssText = 'opacity:.75;font-size:11px;margin-bottom:6px';
-      titleDiv.textContent = title;
-      box.appendChild(titleDiv);
-    }
-    // `getLabel` / `costLabel` caption the two halves of a goods-for-goods
-    // trade ("You receive" / "You give") so which side is the price is not a
-    // guess; `costLabel` REPLACES the "for" row rather than stacking on it.
-    const mkCaption = (text) => {
-      const c = document.createElement('div');
-      c.style.cssText = 'font:700 10px var(--font-ui);letter-spacing:.12em;'
-        + 'text-transform:uppercase;opacity:.6;margin:6px 0 2px';
-      c.textContent = text;
-      return c;
-    };
+    if (title) SceneModals._el('div', { css: 'opacity:.75;font-size:11px;margin-bottom:6px', text: title, parent: box });
+    const mkCaption = (text) => SceneModals._el('div', { css: 'font:700 10px var(--font-ui);letter-spacing:.12em;text-transform:uppercase;opacity:.6;margin:6px 0 2px', text });
     if (getLabel) box.appendChild(mkCaption(getLabel));
-    const getDiv = document.createElement('div');
-    // `headline: 'banner'` dresses the headline as a title (a castle quest's
-    // name): larger, glowing and ruled off from the caption and the blurb.
-    getDiv.style.cssText = headline === 'banner'
+    const getCss = headline === 'banner'
       ? 'font:800 22px/1.25 var(--font-ui);letter-spacing:.02em;margin:4px 0 8px;padding:6px 0;color:#ffe066;'
         + 'text-shadow:0 2px 0 #5a3d0a,0 0 12px rgba(255,200,80,.45);'
         + 'border-top:1px solid rgba(200,166,74,.55);border-bottom:1px solid rgba(200,166,74,.55)'
       : 'font-size:16px;font-weight:700;margin:2px 0;color:#ffe066';
-    getDiv.innerHTML = get ?? '';
     if (selector && selector.options.length > 1) {
-      const label = document.createElement('label');
-      label.className = 'offer-selector';
-      label.textContent = `${selector.label}: `;
-      const select = document.createElement('select');
-      select.setAttribute('aria-label', selector.label);
+      const label = SceneModals._el('label', { cls: 'offer-selector', text: `${selector.label}: `, parent: box });
+      const select = SceneModals._el('select', { attrs: { 'aria-label': selector.label }, parent: label });
       selector.options.forEach((option, index) => {
-        const node = document.createElement('option');
+        const node = SceneModals._el('option', { text: option.label, parent: select });
         node.value = String(index);
-        node.textContent = option.label;
-        select.appendChild(node);
       });
       select.value = String(selector.index);
       select.addEventListener('change', (e) => {
         e.stopPropagation();
         const option = selector.options[Number(select.value)];
-        if (!option || closed) return;
+        if (!option || ctrl.isClosed()) return;
         close('transition');
         option.onSelect();
       });
-      label.appendChild(select);
-      box.appendChild(label);
     }
-    if (get != null && get !== '') box.appendChild(getDiv);
-    if (blurb) {
-      const blurbDiv = document.createElement('div');
-      blurbDiv.style.cssText = 'font-size:11px;opacity:.75;margin-bottom:4px';
-      blurbDiv.innerHTML = blurb;
-      box.appendChild(blurbDiv);
-    }
+    if (get != null && get !== '') SceneModals._el('div', { css: getCss, html: get, parent: box });
+    if (blurb) SceneModals._el('div', { css: 'font-size:11px;opacity:.75;margin-bottom:4px', html: blurb, parent: box });
     // The choice cards (see `choices` above). A row that wraps, so six
     // buildings fit a phone two or three to a line; the accept button below
     // is armed by `syncAccept` once it exists.
@@ -1042,45 +1019,25 @@ class SceneModals {
       if (costDiv) { costDiv.innerHTML = selected.cost; costDiv.style.color = liveCanAfford ? '#a7ffb0' : '#ff8a7a'; }
     };
     if (hasChoices) {
-      const cardRow = document.createElement('div');
-      cardRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:2px 0 2px;';
-      // Cards with no `info` (names and badges only) need just the hint line
-      // — and when they price themselves, not even that: the hint sits on
-      // the cost line until a card is picked (the dialog's height is what
-      // a six-card pick spends it on).
       const anyInfo = choices.some((c) => c.info);
-      const infoLine = document.createElement('div');
-      infoLine.style.cssText = 'font-size:12px;line-height:1.35;opacity:.9;margin:4px 0 6px;'
-        + `min-height:${anyInfo ? 2.7 : 1.4}em;`;
-      const cards = [];
-      const paint = () => {
-        for (const { c, b } of cards) {
-          b.ariaPressed = String(selected === c);
-          b.style.outline = selected === c ? '2px solid #ffe066'
-            : (!selected && c.suggested) ? '2px dashed #a7ffb0' : '';
-        }
-        infoLine.innerHTML = selected ? (selected.info || '') : `<span style="opacity:.6">${pickHint}</span>`;
-        applyChoiceCost();
-        syncAccept();
-      };
-      for (const c of choices) {
-        const b = mkBtn((c.iconHTML ? `<div style="font-size:0;margin-bottom:2px">${c.iconHTML}</div>` : '') + c.label,
-          { variant: 'ghost', disabled: !!c.disabled,
-            css: 'flex:1 1 30%;min-width:84px;max-width:32.5%;padding:5px 3px 3px;font:700 12px var(--font-ui);border-radius:7px;' });
-        b.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (closed || c.disabled) return;
-          if (c.onSelect) { close('transition'); c.onSelect(c.key); return; }
-          selected = c; paint();
-        });
-        cardRow.appendChild(b);
-        cards.push({ c, b });
-      }
-      box.appendChild(cardRow);
-      if (!priced) box.appendChild(infoLine);
       selected = choices.length === 1 ? choices[0] : (choices.find((c) => c.key === choice) || null);
       if (selected?.disabled) selected = null;
-      paint();
+      SceneModals._renderCardPicker(box, mkBtn, {
+        items: choices, mode: 'select',
+        layoutCss: 'display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:2px 0 2px;',
+        renderLabel: c => (c.iconHTML ? `<div style="font-size:0;margin-bottom:2px">${c.iconHTML}</div>` : '') + c.label,
+        cardOpts: c => ({ variant: 'ghost', disabled: !!c.disabled,
+          css: 'flex:1 1 30%;min-width:84px;max-width:32.5%;padding:5px 3px 3px;font:700 12px var(--font-ui);border-radius:7px;' }),
+        showInfo: !priced,
+        infoCss: `font-size:12px;line-height:1.35;opacity:.9;margin:4px 0 6px;min-height:${anyInfo ? 2.7 : 1.4}em;`,
+        pickHint, initial: selected, isClosed: ctrl.isClosed,
+        onImmediate: c => { close('transition'); c.onSelect(c.key); },
+        onSelect: c => {
+          selected = c;
+          applyChoiceCost();
+          syncAccept();
+        },
+      });
     }
     // `cost` is what the player PAYS, the second half of "you get X FOR y";
     // `forLabel` is the literal word joining them. Callers that are no trade
@@ -1092,50 +1049,33 @@ class SceneModals {
       } else if (costLabel) {
         box.appendChild(mkCaption(costLabel));
       } else if (forLabel) {
-        const forDiv = document.createElement('div');
-        forDiv.style.cssText = 'opacity:.85;margin:6px 0 4px';
-        forDiv.textContent = forLabel;
-        box.appendChild(forDiv);
+        SceneModals._el('div', { css: 'opacity:.85;margin:6px 0 4px', text: forLabel, parent: box });
       }
-      costDiv = document.createElement('div');
-      costDiv.className = 'offer-cost';
-      costDiv.setAttribute('aria-live', 'polite');
-      costDiv.style.cssText = priced ? 'font-size:15px;font-weight:700;margin:4px 0 6px;' : 'font-size:16px;font-weight:700;margin:3px 0 8px;';
-      costDiv.style.color = canAfford ? '#a7ffb0' : '#ff8a7a';
-      // No price until a card is picked: the hint sits on the line instead.
-      costDiv.innerHTML = (cost != null && cost !== '') ? cost
-        : `<span style="opacity:.6;font-weight:400;font-size:12px">${pickHint}</span>`;
-      box.appendChild(costDiv);
+      costDiv = SceneModals._el('div', {
+        cls: 'offer-cost', attrs: { 'aria-live': 'polite' }, parent: box,
+        css: (priced ? 'font-size:15px;font-weight:700;margin:4px 0 6px;' : 'font-size:16px;font-weight:700;margin:3px 0 8px;')
+          + `color:${canAfford ? '#a7ffb0' : '#ff8a7a'};`,
+        html: (cost != null && cost !== '') ? cost
+          : `<span style="opacity:.6;font-weight:400;font-size:12px">${pickHint}</span>`,
+      });
       applyChoiceCost();
     }
     if (disabledReason) {
-      const reason = document.createElement('div');
-      reason.className = 'offer-disabled-reason';
-      reason.style.cssText = 'color:#ffcf8a;font-size:13px;margin:4px 0;';
-      reason.textContent = disabledReason;
-      box.appendChild(reason);
+      SceneModals._el('div', { cls: 'offer-disabled-reason', css: 'color:#ffcf8a;font-size:13px;margin:4px 0;', text: disabledReason, parent: box });
     }
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:6px;justify-content:center;margin-top:4px;flex-wrap:wrap;';
+    const row = SceneModals._el('div', { cls: 'offer-actions', css: 'display:flex;gap:6px;justify-content:center;margin-top:4px;flex-wrap:wrap;' });
     // A repeating counter covers canvas loot toasts. Keep its last completed
     // transaction visible beside the controls in the refreshed dialog.
     if (receipt) {
-      const status = document.createElement('div');
-      status.setAttribute('role', 'status');
-      status.style.cssText = `color:${UI_GOLD};font-size:12px;margin:6px 0;`;
-      status.textContent = `✓ ${receipt}`;
-      box.appendChild(status);
+      SceneModals._el('div', { attrs: { role: 'status' }, css: `color:${UI_GOLD};font-size:12px;margin:6px 0;`, text: `✓ ${receipt}`, parent: box });
     } else if (offerToasts?.length) {
-      // A loot toast reads as it did on the map (its icon, its text, ✓); a
-      // note (a refusal: "Need 2 more Iron", a full bag) reads plain.
       const esc = (t) => String(t).replace(/\n/g, ' ').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-      const status = document.createElement('div');
-      status.setAttribute('role', 'status');
-      status.style.cssText = `color:${UI_GOLD};font-size:12px;margin:6px 0;`;
-      status.innerHTML = offerToasts.map(t => t.loot
-        ? `✓ ${t.itemId && this.iconSpanHTML ? this.iconSpanHTML(t.itemId, 16) + ' ' : ''}${esc(t.text)}`
-        : `<span style="color:#ddd">${esc(t.text)}</span>`).join('<br>');
-      box.appendChild(status);
+      SceneModals._el('div', {
+        attrs: { role: 'status' }, css: `color:${UI_GOLD};font-size:12px;margin:6px 0;`, parent: box,
+        html: offerToasts.map(t => t.loot
+          ? `✓ ${t.itemId && this.iconSpanHTML ? this.iconSpanHTML(t.itemId, 16) + ' ' : ''}${esc(t.text)}`
+          : `<span style="color:#ddd">${esc(t.text)}</span>`).join('<br>'),
+      });
     }
     const cancel = mkBtn(back ? '‹ Back' : cancelLabel, false, false);
     const sec    = secondary ? mkBtn(secondary.label, false, !!secondary.disabled || !!(secondary.withChoice && hasChoices && !selected)) : null;
@@ -1148,7 +1088,7 @@ class SceneModals {
     let accepted = false;
     accept.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (closed || accepted || accept.disabled) return;
+      if (ctrl.isClosed() || accepted || accept.disabled) return;
       if (hasChoices && !selected) return;
       accepted = true;
       close('accept');
@@ -1179,7 +1119,6 @@ class SceneModals {
       }
       close('transition'); secondary.onClick();
     });
-    row.className = 'offer-actions';
     row.appendChild(cancel);
     if (sec) row.appendChild(sec);
     row.appendChild(accept);
@@ -1321,62 +1260,21 @@ class SceneModals {
             `opacity:.9;padding-left:12px;border-left:1px solid ${accent}55">${desc}</div>` +
         '</div>'
       : found;
-    const close = () => {
-      wrap.remove();
-      if (typeof onDismiss === 'function') onDismiss();
-    };
+    const { close } = SceneModals._closeController(wrap, onDismiss);
     if (hasActions) {
       // Choice variant: explicit buttons, and NO tap-to-dismiss — the player
-      // must pick an action so the chest is never left half-resolved. Overlay
-      // clicks are inert (no close listener on wrap).
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:' + (cards ? 6 : 8) + 'px;justify-content:center;margin-top:' + (cards ? 6 : 10) + 'px;'
-        + (cards ? 'flex-wrap:nowrap;align-items:stretch;' : 'flex-wrap:wrap;');
-      // One shared line under the row: the pick's hint, then the SELECTED
-      // card's info. Word buttons (no cards) have no line.
-      const infoLine = document.createElement('div');
-      infoLine.style.cssText = 'margin-top:6px;font-size:12px;line-height:1.35;opacity:.9;min-height:1.35em;'
-        + (cards ? '' : 'display:none;');
-      if (cards) infoLine.innerHTML = `<span style="opacity:.6">${pickHint}</span>`;
-      const choose = (a) => {
-        wrap.remove();
-        if (typeof a.onClick === 'function') a.onClick();
-        if (typeof onDismiss === 'function') onDismiss();
-      };
-      let selected = null;
-      let take = null;
-      // The card buttons: a primary word in the ceremony's accent (the shell's
-      // raised control), the rest ghosts. A card row's buttons share the row.
-      const cardCss = 'position:relative;border-radius:7px;font:700 12px var(--font-ui);' +
-        (cards ? 'flex:1 1 0;min-width:0;padding:6px 4px 5px;' : 'padding:9px 14px;');
-      for (const a of actions) {
-        const b = mkBtn(a.label, a.primary ? { accent, css: cardCss } : { variant: 'ghost', css: cardCss });
-        b.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (!cards) { choose(a); return; }
-          // A tap on a card SELECTS it: the outline moves, its line shows,
-          // the Take button arms. Selecting a card never pays it.
-          selected = a;
-          for (const other of row.children) other.style.outline = other === b ? `2px solid ${accent}` : '';
-          infoLine.innerHTML = a.info || '';
-          if (take) take._setEnabled(true);
-        });
-        row.appendChild(b);
-      }
-      box.appendChild(row);
-      box.appendChild(infoLine);
-      if (cards) {
-        // The one button that pays: the shell's primary in the ceremony's
-        // accent, dead until a card is selected.
-        take = mkBtn(confirmLabel, { accent, css:
-          'margin-top:6px;min-width:55%;padding:8px 18px;border-radius:7px;font:700 14px var(--font-ui);' });
-        take._setEnabled(false);
-        take.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (selected) choose(selected);
-        });
-        box.appendChild(take);
-      }
+      // must pick an action so the chest is never left half-resolved.
+      SceneModals._renderCardPicker(box, mkBtn, {
+        items: actions, mode: cards ? 'select' : 'immediate', accent,
+        layoutCss: `display:flex;gap:${cards ? 6 : 8}px;justify-content:center;margin-top:${cards ? 6 : 10}px;`
+          + (cards ? 'flex-wrap:nowrap;align-items:stretch;' : 'flex-wrap:wrap;'),
+        cardCss: 'position:relative;border-radius:7px;font:700 12px var(--font-ui);'
+          + (cards ? 'flex:1 1 0;min-width:0;padding:6px 4px 5px;' : 'padding:9px 14px;'),
+        showInfo: cards,
+        infoCss: 'margin-top:6px;font-size:12px;line-height:1.35;opacity:.9;min-height:1.35em;',
+        pickHint, confirmLabel: cards ? confirmLabel : null,
+        onImmediate: (a) => close(() => { a.onClick?.(); onDismiss?.(); }),
+      });
     } else {
       const ok = mkBtn(kind === 'spirit' || kind === 'talk' ? 'Got it' : 'OK', { accent, css: 'margin-top:14px;min-width:90px;padding:10px 18px;' });
       ok.addEventListener('click', (e) => { e.stopPropagation(); close(); });

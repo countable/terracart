@@ -852,19 +852,15 @@
     return tier === WG.T.ROAD_LG ? HIGHWAY_STORY : tier === WG.T.ROAD_MD ? BANDIT_STORY : null;
   }
   function roadStoryAt(entry, ix, iy) {
-    const WG = root.WorldGen, N = entry?.cellsPerEdge;
+    const WG = root.WorldGen, PG = root.PolygonGeometry, N = entry?.cellsPerEdge;
     if (!WG || !(N > 0) || ix < 0 || iy < 0 || ix >= N || iy >= N) return null;
     let best = null, distance = Infinity;
     const scale = N / (entry.streetIndex?.extent || 4096), x = ix + .5, y = iy + .5;
     for (const rec of entry.streetIndex?.lines || []) {
       const story = roadStoryFor(rec);
-      if (!story) continue;
-      for (let i = 1; i < rec.line.length; i++) {
-        const a = rec.line[i - 1], b = rec.line[i];
-        const ax = a.x * scale, ay = a.y * scale, dx = (b.x - a.x) * scale, dy = (b.y - a.y) * scale;
-        const len2 = dx * dx + dy * dy, u = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
-        const d = Math.hypot(x - ax - u * dx, y - ay - u * dy);
-        if (d < distance || d === distance && story === HIGHWAY_STORY) { distance = d; best = story; }
+      const hit = story && PG.projectOnPolyline(rec.line, x, y, scale);
+      if (hit && (hit.d < distance || hit.d === distance && story === HIGHWAY_STORY)) {
+        distance = hit.d; best = story;
       }
     }
     const terrain = entry.grid?.[iy * N + ix];
@@ -895,16 +891,11 @@
     if (!cached || cached.N !== N) _ownerByIndex.set(idx, cached = { N, at: variantOwner(idx, N) });
     const v = cached.at(ix, iy), owned = v && VARIANT_BY_ID[v];
     if (!owned) return null;
-    const CELL_M = root.WorldGen.CELL_M, scale = N / (idx.extent || 4096), x = ix + .5, y = iy + .5;
+    const CELL_M = root.WorldGen.CELL_M, PG = root.PolygonGeometry, scale = N / (idx.extent || 4096), x = ix + .5, y = iy + .5;
     for (const rec of idx.dressingLines) {
       if (rec.variant !== v) continue;
-      const reach = (rec.halfW + CELL_M) / CELL_M;
-      for (let i = 1; i < rec.line.length; i++) {
-        const a = rec.line[i - 1], b = rec.line[i];
-        const ax = a.x * scale, ay = a.y * scale, dx = (b.x - a.x) * scale, dy = (b.y - a.y) * scale;
-        const len2 = dx * dx + dy * dy, u = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
-        if (Math.hypot(x - ax - u * dx, y - ay - u * dy) <= reach) return owned;
-      }
+      const hit = PG.projectOnPolyline(rec.line, x, y, scale);
+      if (hit && hit.d <= (rec.halfW + CELL_M) / CELL_M) return owned;
     }
     return null;
   }
@@ -925,16 +916,7 @@
     const layer = entry?.layers?.find(l => l.name === 'transportation');
     if (!WG || !layer || !(N > 0) || !(E > 0)) return undefined;
     const mvtToM = E / (layer.extent || 4096), px = fx * E / N, py = fy * E / N;
-    const distM = (line, k) => {
-      let best = Infinity;
-      for (let i = 1; i < line.length; i++) {
-        const ax = line[i - 1].x * k, ay = line[i - 1].y * k;
-        const dx = line[i].x * k - ax, dy = line[i].y * k - ay, len2 = dx * dx + dy * dy;
-        const u = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
-        best = Math.min(best, Math.hypot(px - ax - u * dx, py - ay - u * dy));
-      }
-      return best;
-    };
+    const distM = (line, k) => root.PolygonGeometry.projectOnPolyline(line, px, py, k)?.d ?? Infinity;
     let hit = null;
     for (let fi = 0; fi < layer.features.length; fi++) {
       const f = layer.features[fi];
@@ -1480,26 +1462,19 @@
   }
 
   function clipPath(line, left, top, right, bottom) {
-    const paths = [];
+    const PG = root.PolygonGeometry, paths = [];
     let path = null;
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y;
       // Half-open ownership: a line along a grid boundary belongs only to
       // the patch on its right/bottom, never both neighbouring patches.
       if ((!dx && a.x >= right) || (!dy && a.y >= bottom)) { path = null; continue; }
-      let lo = 0, hi = 1;
-      for (const [p, q] of [[-dx, a.x - left], [dx, right - a.x], [-dy, a.y - top], [dy, bottom - a.y]]) {
-        if (p === 0) { if (q < 0) { lo = 2; break; } continue; }
-        const t = q / p;
-        if (p < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t);
-      }
-      if (lo >= hi) { path = null; continue; }
-      const p = { x: a.x + dx * lo, y: a.y + dy * lo };
-      const q = { x: a.x + dx * hi, y: a.y + dy * hi };
+      const span = PG.clipSegmentBox(a.x, a.y, b.x, b.y, left, top, right, bottom);
+      if (!span || span[0] >= span[1]) { path = null; continue; }
+      const p = { x: a.x + dx * span[0], y: a.y + dy * span[0] };
+      const q = { x: a.x + dx * span[1], y: a.y + dy * span[1] };
       const last = path && path[path.length - 1];
-      if (!last || Math.hypot(last.x - p.x, last.y - p.y) > 1e-7) {
-        path = [p]; paths.push(path);
-      }
+      if (!last || Math.hypot(last.x - p.x, last.y - p.y) > 1e-7) { path = [p]; paths.push(path); }
       path.push(q);
     }
     return paths;
@@ -1650,15 +1625,10 @@
       yield 'street section bounds';
     }
     const valid = rows.filter(r=>r.variant && S.lineLengthM(r.line,mvtToM)>=MIN_VARIANT_LENGTH_M-1e-6);
-    const distance2 = (a,b) => {
-      let best=Infinity;
-      for(const p of [a.line[0],a.line.at(-1)]) for(let i=1;i<b.line.length;i++) {
-        const x=b.line[i-1],y=b.line[i],dx=y.x-x.x,dy=y.y-x.y,len=dx*dx+dy*dy;
-        const t=len?Math.max(0,Math.min(1,((p.x-x.x)*dx+(p.y-x.y)*dy)/len)):0;
-        best=Math.min(best,(p.x-x.x-t*dx)**2+(p.y-x.y-t*dy)**2);
-      }
-      return best;
-    };
+    const PG = root.PolygonGeometry;
+    const distance2 = (a, b) => Math.min(
+      PG.projectOnPolyline(b.line, a.line[0].x, a.line[0].y)?.d2 ?? Infinity,
+      PG.projectOnPolyline(b.line, a.line.at(-1).x, a.line.at(-1).y)?.d2 ?? Infinity);
     for(const rec of rows) {
       if(!rec.variant || S.lineLengthM(rec.line,mvtToM)>=MIN_VARIANT_LENGTH_M-1e-6) continue;
       const neighbours=valid.filter(r=>r!==rec && r.size===rec.size &&
@@ -2170,29 +2140,15 @@
   // centreline may sit outside the tile while its band and verge cross it, so
   // the test must use the full segment, not tileSpans of its centreline.
   function segmentCellD2(ax, ay, bx, by, ix, iy) {
-    const dx = bx - ax, dy = by - ay;
-    // Liang-Barsky clipping: intersection makes the distance zero.
-    let lo = 0, hi = 1;
-    for (const [p, q] of [[-dx, ax - ix], [dx, ix + 1 - ax],
-      [-dy, ay - iy], [dy, iy + 1 - ay]]) {
-      if (p === 0) { if (q < 0) { lo = 2; break; } continue; }
-      const t = q / p;
-      if (p < 0) lo = Math.max(lo, t);
-      else hi = Math.min(hi, t);
-    }
-    if (lo <= hi) return 0;
+    const PG = root.PolygonGeometry;
+    if (PG.clipSegmentBox(ax, ay, bx, by, ix, iy, ix + 1, iy + 1)) return 0;
     const pointBoxD2 = (x, y) => {
-      const ox = Math.max(ix - x, 0, x - ix - 1);
-      const oy = Math.max(iy - y, 0, y - iy - 1);
+      const ox = Math.max(ix - x, 0, x - ix - 1), oy = Math.max(iy - y, 0, y - iy - 1);
       return ox * ox + oy * oy;
     };
     let best = Math.min(pointBoxD2(ax, ay), pointBoxD2(bx, by));
-    const len2 = dx * dx + dy * dy;
-    for (const x of [ix, ix + 1]) for (const y of [iy, iy + 1]) {
-      const t = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
-      const ex = x - ax - t * dx, ey = y - ay - t * dy;
-      best = Math.min(best, ex * ex + ey * ey);
-    }
+    for (const x of [ix, ix + 1]) for (const y of [iy, iy + 1])
+      best = Math.min(best, PG.pointSegmentD2(x, y, ax, ay, bx, by));
     return best;
   }
 
@@ -2231,8 +2187,7 @@
       for (let j = 1; j < rec.line.length; j++) {
         const a = rec.line[j - 1], b = rec.line[j];
         const ax = a.x * scale, ay = a.y * scale, bx = b.x * scale, by = b.y * scale;
-        const dx = bx - ax, dy = by - ay;
-        segments.push({ ax, ay, dx, dy, len2: dx * dx + dy * dy,
+        segments.push({ ax, ay, bx, by,
           left: Math.min(ax, bx), right: Math.max(ax, bx), top: Math.min(ay, by), bottom: Math.max(ay, by),
           variant, identity, halfW: (rec.halfW || 0) / root.WorldGen.CELL_M, size: rec.size });
       }
@@ -2279,8 +2234,7 @@
           }
           for (const p of node.parts) {
             if (boxDistance(p) > distance + 1e-10) continue;
-            const t = p.len2 ? Math.max(0, Math.min(1, ((x - p.ax) * p.dx + (y - p.ay) * p.dy) / p.len2)) : 0;
-            const d = (x - p.ax - t * p.dx) ** 2 + (y - p.ay - t * p.dy) ** 2;
+            const d = root.PolygonGeometry.pointSegmentD2(x, y, p.ax, p.ay, p.bx, p.by);
             if (d < distance - 1e-10 || Math.abs(d - distance) <= 1e-10 && p.identity < identity) {
               distance = d; identity = p.identity; variant = p.variant; halfW = p.halfW; size = p.size;
             }
@@ -2409,7 +2363,7 @@
       for (let j = 1; j < rec.line.length; j++) {
         const a = rec.line[j - 1], b = rec.line[j];
         const ax = a.x * toCell, ay = a.y * toCell, bx = b.x * toCell, by = b.y * toCell;
-        const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+        const dx = bx - ax, dy = by - ay;
         for (let y = Math.max(0, Math.floor(Math.min(ay, by) - radius)); y <= Math.min(N - 1, Math.floor(Math.max(ay, by) + radius)); y++) {
           for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - radius)); x <= Math.min(N - 1, Math.floor(Math.max(ax, bx) + radius)); x++) {
             if ((++candidates & 511) === 0) yield 'street terrain cells';
@@ -2422,32 +2376,24 @@
                 || (here === WG.T.PATH && !pathInfluence) || here === WG.T.ROAD_MD || here === WG.T.ROAD_LG
                 || ((classes?.[i] || 0) & WG.ROAD_CLASS_MAJOR_BUFFER)
                 || ((spawnWhy?.[i] || 0) & WG.SPAWN_WHY_LAND)) continue;
-            const t = len2 ? Math.max(0, Math.min(1, ((x + .5 - ax) * dx + (y + .5 - ay) * dy) / len2)) : 0;
-            const distance = Math.hypot(x + .5 - ax - t * dx, y + .5 - ay - t * dy) - half;
+            const distance = Math.sqrt(root.PolygonGeometry.pointSegmentD2(x + .5, y + .5, ax, ay, bx, by)) - half;
             if (distance > reach || distance >= nearest[i] - 1e-6) continue;
             let cellTerrain = terrain;
-            if (VARIANT_BY_ID[rec.variant].terrainPools
-                && !dryRoad?.[i] && !roadMask?.[i] && !WG.isRoadTerrain(here) && !occupied?.has(i)) {
-              // Dry gaps keep the row's base terrain; pools have their own
-              // material, independent of the dry crossing and road underlay.
+            const row = VARIANT_BY_ID[rec.variant];
+            const poolDry = !dryRoad?.[i] && !roadMask?.[i] && !WG.isRoadTerrain(here) && !occupied?.has(i);
+            const inPool = (insetBase) => {
               const along = Math.abs(dx) >= Math.abs(dy) ? x + .5 : y + .5;
               const block = Math.floor(along / 6), phase = along - block * 6;
-              const inset = .5 + hash01(rec.key + '|pool|' + block);
-              if (phase >= inset && phase <= 6 - inset)
-                cellTerrain = WG.T[VARIANT_BY_ID[rec.variant].poolTerrain] ?? terrain;
-            }
-            // Life-cycle trees use the right-hand normal (dy, -dx).
-            // Small separated puddles occupy the opposite verge, leaving the
-            // road, crossings, claimed cells and the tree row dry.
-            if (VARIANT_BY_ID[rec.variant].terrainPuddles
-                && dx * (y + .5 - ay) - dy * (x + .5 - ax) > 0
-                && distance > 0 && distance <= Math.min(2, reach)
-                && !dryRoad?.[i] && !roadMask?.[i] && !WG.isRoadTerrain(here) && !occupied?.has(i)) {
-              const along = Math.abs(dx) >= Math.abs(dy) ? x + .5 : y + .5;
-              const block = Math.floor(along / 6), phase = along - block * 6;
-              const inset = 1.5 + hash01(rec.key + '|pool|' + block);
-              if (phase >= inset && phase <= 6 - inset) cellTerrain = WG.T.WATER;
-            }
+              const inset = insetBase + hash01(rec.key + '|pool|' + block);
+              return phase >= inset && phase <= 6 - inset;
+            };
+            if (row.terrainPools && poolDry && inPool(.5))
+              cellTerrain = WG.T[row.poolTerrain] ?? terrain;
+            // Life-cycle trees use the right-hand normal (dy, -dx). Small separated
+            // puddles occupy the opposite verge, leaving the road and tree row dry.
+            if (row.terrainPuddles && poolDry && dx * (y + .5 - ay) - dy * (x + .5 - ax) > 0
+                && distance > 0 && distance <= Math.min(2, reach) && inPool(1.5))
+              cellTerrain = WG.T.WATER;
             nearest[i] = distance;
             if (WG.isCobbleTerrain(here)) {
               if (streetGround) streetGround[i] = cellTerrain + 1;
@@ -2930,6 +2876,31 @@
       });
       marked = true;
     };
+    const PG = root.PolygonGeometry;
+    const pushCreature = (list, rule, sid, street, c) => list.push({
+      rule, sid, _street: street, lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
+    // Strip-bounded cell scan within `reach` cells of a polyline (shared by
+    // Pilgrim waystones and Spider Path verge webs).
+    const corridorCellsSteps = function* (line, scale, reach, label, visit) {
+      const r2 = reach * reach + 1e-10;
+      let candidates = 0;
+      for (let j = 1; j < line.length; j++) {
+        const a = line[j - 1], b = line[j];
+        const ax = a.x * scale, ay = a.y * scale, bx = b.x * scale, by = b.y * scale;
+        const dx = bx - ax, dy = by - ay;
+        for (let iy = Math.max(0, Math.floor(Math.min(ay, by) - reach)); iy < Math.min(N, Math.ceil(Math.max(ay, by) + reach)); iy++) {
+          const t0 = dy ? Math.max(0, Math.min((iy + .5 - reach - ay) / dy, (iy + .5 + reach - ay) / dy)) : 0;
+          const t1 = dy ? Math.min(1, Math.max((iy + .5 - reach - ay) / dy, (iy + .5 + reach - ay) / dy)) : 1;
+          if (t0 > t1) continue;
+          const x0 = ax + t0 * dx, x1 = ax + t1 * dx;
+          for (let ix = Math.max(0, Math.floor(Math.min(x0, x1) - reach)); ix < Math.min(N, Math.ceil(Math.max(x0, x1) + reach)); ix++) {
+            if ((++candidates & 255) === 0) yield label;
+            if (PG.pointSegmentD2(ix + .5, iy + .5, ax, ay, bx, by) > r2) continue;
+            visit(ix, iy);
+          }
+        }
+      }
+    };
     const streamFor = (rec, what) =>
       WG.makeRng(fnv1a(`dress|${what}|${rec.key}|${tx},${ty}|${rec.lineKey}`));
     // Every barricade piece end inside the tile square.
@@ -3027,8 +2998,7 @@
               ? (foeOk(candidate.ix, candidate.iy) ? candidate : null) : foeSeat(candidate.ix, candidate.iy));
             if (!c) continue;
             claim(c.ix, c.iy); habitatSeats.add(sid);
-            res.creatureRequests.push({ rule: tier, sid, _street: v,
-              lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
+            pushCreature(res.creatureRequests, tier, sid, v, c);
             break;
           }
         });
@@ -3044,8 +3014,7 @@
           const c = candidate && foeSeat(candidate.ix, candidate.iy);
           if (!c) continue;
           habitatSeats.add(gangSid);
-          gangRequests.push({ rule: gangRule, sid: gangSid, _street: v,
-            lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
+          pushCreature(gangRequests, gangRule, gangSid, v, c);
           return false;
         }
       });
@@ -3063,10 +3032,8 @@
           }
         });
         if (seats.length) {
-          const c = seats[Math.floor(seats.length / 2)];
           habitatSeats.add(hordeSid);
-          gangRequests.push({ rule: hordeRule, sid: hordeSid, _street: v,
-            lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
+          pushCreature(gangRequests, hordeRule, hordeSid, v, seats[Math.floor(seats.length / 2)]);
         }
       }
       // A HIDDEN PET (the row's `hiddenPets` — Grassy Lane): one per themed
@@ -3131,8 +3098,7 @@
           const sid = WG.cellId(vergePost.idPrefix, tx, ty, c.ix, c.iy);
           if (habitatSeats.has(sid)) return;
           claim(c.ix, c.iy); habitatSeats.add(sid);
-          res.creatureRequests.push({ rule: vergePost.rule, sid, _street: v,
-            lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
+          pushCreature(res.creatureRequests, vergePost.rule, sid, v, c);
         });
       }
       if (v === 'slime_trail') {
@@ -3146,8 +3112,7 @@
           const sid = WG.cellId(`slime_trail_${kind}`, tx, ty, c.ix, c.iy);
           if (habitatSeats.has(sid)) return;
           claim(c.ix, c.iy); habitatSeats.add(sid);
-          res.creatureRequests.push({ rule: `street_slime_trail_${kind}`, sid, _street: v,
-            lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
+          pushCreature(res.creatureRequests, `street_slime_trail_${kind}`, sid, v, c);
         });
       }
       if (v === 'spider_path') {
@@ -3161,8 +3126,7 @@
             const seat = foeSeat(c.ix, c.iy);
             if (!seat) continue;
             claim(seat.ix, seat.iy); habitatSeats.add(sid);
-            res.creatureRequests.push({ rule: 'street_spider_path', sid, _street: v,
-              lx: (seat.ix + .5) * frameCellM, ly: (seat.iy + .5) * frameCellM });
+            pushCreature(res.creatureRequests, 'street_spider_path', sid, v, seat);
             break;
           }
         });
@@ -3226,8 +3190,7 @@
             }
             if (!c) return;
             burnedSeen.add(sk);
-            res.creatureRequests.push({ rule: 'burned', sid: sk, _street: v,
-              lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
+            pushCreature(res.creatureRequests, 'burned', sk, v, c);
           });
         }
       } else if (v === 'thorny') {
@@ -3288,29 +3251,11 @@
         // Pool actual corridor cells, so splitting or reversing geometry cannot
         // shift the candidate seats. The shared owner keeps them in painted ground.
         if (!pilgrimSeats.has(rec.key)) pilgrimSeats.set(rec.key, new Map());
-        const seats = pilgrimSeats.get(rec.key), scale = N / ext;
+        const seats = pilgrimSeats.get(rec.key);
         const reach = (rec.halfW || 0) / CELL_M + placementVergeCellsFor(v, VERGE_MAX_CELLS, rec.size);
-        let candidates = 0;
-        for (let j = 1; j < rec.line.length; j++) {
-          const a = rec.line[j - 1], b = rec.line[j];
-          const ax = a.x * scale, ay = a.y * scale, bx = b.x * scale, by = b.y * scale;
-          const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-          for (let iy = Math.max(0, Math.floor(Math.min(ay, by) - reach)); iy < Math.min(N, Math.ceil(Math.max(ay, by) + reach)); iy++) {
-            // Restrict the search to a strip around this row's segment portion.
-            // A diagonal's full bounding box otherwise scans quadratic empty
-            // area. The exact distance predicate and accepted order stay intact.
-            const t0 = dy ? Math.max(0, Math.min((iy + .5 - reach - ay) / dy, (iy + .5 + reach - ay) / dy)) : 0;
-            const t1 = dy ? Math.min(1, Math.max((iy + .5 - reach - ay) / dy, (iy + .5 + reach - ay) / dy)) : 1;
-            if (t0 > t1) continue;
-            const x0 = ax + t0 * dx, x1 = ax + t1 * dx;
-            for (let ix = Math.max(0, Math.floor(Math.min(x0, x1) - reach)); ix < Math.min(N, Math.ceil(Math.max(x0, x1) + reach)); ix++) {
-              if ((++candidates & 255) === 0) yield 'pilgrim corridor cells';
-              const t = len2 ? Math.max(0, Math.min(1, ((ix + .5 - ax) * dx + (iy + .5 - ay) * dy) / len2)) : 0;
-              if ((ix + .5 - ax - t * dx) ** 2 + (iy + .5 - ay - t * dy) ** 2 > reach ** 2 + 1e-10) continue;
-              if (cellOk(ix, iy)) seats.set(iy * N + ix, { ix, iy });
-            }
-          }
-        }
+        yield* corridorCellsSteps(rec.line, N / ext, reach, 'pilgrim corridor cells', (ix, iy) => {
+          if (cellOk(ix, iy)) seats.set(iy * N + ix, { ix, iy });
+        });
       } else if (v === 'barricade') {
         let placed = 0;
         const barricadeSeats = new Set();
@@ -3427,10 +3372,7 @@
         // Its goblin stands BACK from the kerb (foeSeat), keyed on the
         // barricade — or there is none.
         const g = foeSeat(c.ix, c.iy);
-        if (g) {
-          res.creatureRequests.push({ rule: 'barricade', _street: grp.v, sid: WG.cellId('barricade', tx, ty, c.ix, c.iy),
-            lx: (g.ix + 0.5) * frameCellM, ly: (g.iy + 0.5) * frameCellM });
-        }
+        if (g) pushCreature(res.creatureRequests, 'barricade', WG.cellId('barricade', tx, ty, c.ix, c.iy), grp.v, g);
         break;
       }
     }
@@ -3595,29 +3537,17 @@
         // spaced samples. The roll depends only on its world cell identity.
         const visited = new Set(), reach = (rec.halfW || 0) / CELL_M
           + placementVergeCellsFor(v, VERGE_MAX_CELLS, rec.size);
-        let candidates = 0;
-        for (let j = 1; j < rec.line.length; j++) {
-          const a = rec.line[j - 1], b = rec.line[j];
-          const ax = a.x * toCell, ay = a.y * toCell, bx = b.x * toCell, by = b.y * toCell;
-          const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-          for (let iy = Math.max(0, Math.floor(Math.min(ay, by) - reach)); iy < Math.min(N, Math.ceil(Math.max(ay, by) + reach)); iy++) {
-            for (let ix = Math.max(0, Math.floor(Math.min(ax, bx) - reach)); ix < Math.min(N, Math.ceil(Math.max(ax, bx) + reach)); ix++) {
-              const i = iy * N + ix;
-              if (visited.has(i)) continue;
-              if ((++candidates & 255) === 0) yield 'spider web corridor cells';
-              const t = len2 ? Math.max(0, Math.min(1, ((ix + .5 - ax) * dx + (iy + .5 - ay) * dy) / len2)) : 0;
-              if ((ix + .5 - ax - t * dx) ** 2 + (iy + .5 - ay - t * dy) ** 2 > reach ** 2 + 1e-10) continue;
-              visited.add(i);
-              const id = WG.cellId('verge_web', tx, ty, ix, iy);
-              if (roadCells[i] || spawnOpts.roadMask?.[i] || WG.isRoadTerrain(grid[i]) || idx.nexusCoverage?.[i]
-                  || webSeats.has(id) || hash01(id + '|density') >= row.vergeWebDensity
-                  || !spawnCell(grid, N, N, ix, iy, foeOpts, 'hazard')) continue;
-              webSeats.add(id); claim(ix, iy);
-              res.webs.push({ id, x: cx(ix), y: cy(iy), _street: v, permanent: true });
-            }
-          }
-          yield 'spider verge webs';
-        }
+        yield* corridorCellsSteps(rec.line, toCell, reach, 'spider web corridor cells', (ix, iy) => {
+          const i = iy * N + ix;
+          if (visited.has(i)) return;
+          visited.add(i);
+          const id = WG.cellId('verge_web', tx, ty, ix, iy);
+          if (roadCells[i] || spawnOpts.roadMask?.[i] || WG.isRoadTerrain(grid[i]) || idx.nexusCoverage?.[i]
+              || webSeats.has(id) || hash01(id + '|density') >= row.vergeWebDensity
+              || !spawnCell(grid, N, N, ix, iy, foeOpts, 'hazard')) return;
+          webSeats.add(id); claim(ix, iy);
+          res.webs.push({ id, x: cx(ix), y: cy(iy), _street: v, permanent: true });
+        });
       }
     }
 
@@ -3658,12 +3588,8 @@
     // (a hand-built index) no end can be told from a junction.
     if (idx.vehicleLines) {
       yield 'dead-end crates';
-      const lines = idx.vehicleLines.map(L => {
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        for (const p of L) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
-        return { L, x0, y0, x1, y1 };
-      });
-      const pad = DEAD_END_JOIN_CELLS * CELL_M / gM;
+      const lines = idx.vehicleLines.map(L => ({ L, ...S.lineBoundsOf(L) }));
+      const pad = DEAD_END_JOIN_CELLS * CELL_M / gM, pad2 = pad * pad;
       // Does any vehicle way other than the end's own last segment (p–q) come
       // within DEAD_END_JOIN_CELLS of the end p?
       const joined = (p, q) => {
@@ -3673,9 +3599,7 @@
             const a = L[i - 1], b = L[i];
             if ((a.x === p.x && a.y === p.y && b.x === q.x && b.y === q.y)
               || (b.x === p.x && b.y === p.y && a.x === q.x && a.y === q.y)) continue;
-            const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
-            const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
-            if (Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) * gM < DEAD_END_JOIN_CELLS * CELL_M) return true;
+            if (PG.pointSegmentD2(p.x, p.y, a.x, a.y, b.x, b.y) < pad2) return true;
           }
         }
         return false;
@@ -3713,21 +3637,14 @@
       yield 'snare strays';
       const near = new Map();
       for (const rec of recs) {
-        const L = rec.line.map(p => ({ x: p.x * gM, y: p.y * gM }));
+        const L = rec.line.map(p => ({ x: p.x * gM, y: p.y * gM })), box = S.lineBoundsOf(L);
         const reach = rec.halfW + CELL_M * 1.5;
-        const xs = L.map(p => p.x), ys = L.map(p => p.y);
-        const x0 = Math.max(0, cellOfM(Math.min(...xs) - reach)), x1 = Math.min(N - 1, cellOfM(Math.max(...xs) + reach));
-        const y0 = Math.max(0, cellOfM(Math.min(...ys) - reach)), y1 = Math.min(N - 1, cellOfM(Math.max(...ys) + reach));
+        const x0 = Math.max(0, cellOfM(box.x0 - reach)), x1 = Math.min(N - 1, cellOfM(box.x1 + reach));
+        const y0 = Math.max(0, cellOfM(box.y0 - reach)), y1 = Math.min(N - 1, cellOfM(box.y1 + reach));
         for (let iy = y0; iy <= y1; iy++) for (let ix = x0; ix <= x1; ix++) {
-          const px = (ix + 0.5) * CELL_M, py = (iy + 0.5) * CELL_M;
-          let d = Infinity;
-          for (let i = 1; i < L.length; i++) {
-            const a = L[i - 1], b = L[i], dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
-            const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len2)) : 0;
-            d = Math.min(d, Math.hypot(px - a.x - dx * t, py - a.y - dy * t));
-          }
-          if (d > reach) continue;
-          const i = iy * N + ix, road = d <= rec.halfW;
+          const hit = PG.projectOnPolyline(L, (ix + 0.5) * CELL_M, (iy + 0.5) * CELL_M);
+          if (!hit || hit.d > reach) continue;
+          const i = iy * N + ix, road = hit.d <= rec.halfW;
           near.set(i, (near.get(i) || false) || road);
         }
       }
@@ -3931,12 +3848,8 @@
       for (const part of lineParts(rec, scale)) {
         if (!VARIANT_BY_ID[part.variant]?.hotRoad) continue;
         const line = root.Streets.subLineM(rec.line, scale, part.a, part.b);
-        for (let i = 1; i < line.length; i++) {
-          const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y;
-          const len2 = dx * dx + dy * dy;
-          const u = len2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len2)) : 0;
-          if (Math.hypot(x - a.x - u * dx, y - a.y - u * dy) <= rec.halfW) return true;
-        }
+        const hit = root.PolygonGeometry.projectOnPolyline(line, x, y);
+        if (hit && hit.d <= rec.halfW) return true;
       }
     }
     return false;

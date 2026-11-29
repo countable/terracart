@@ -23,7 +23,7 @@
   function health(save, house) {
     const max = KINDS[house?.hive]?.hp || 0;
     const hp = save?.hives?.[house?.id]?.hp;
-    return Number.isFinite(hp) ? Math.max(0, Math.min(max, hp)) : max;
+    return Number.isFinite(hp) ? clamp(hp, 0, max) : max;
   }
   function meleeReachPadM(house, cellM) { return (KINDS[house?.hive]?.bodyCells || 0) * cellM; }
   // The active hives the last observation found near the player: what the
@@ -50,7 +50,7 @@
     return state.hp === 0;
   }
   function living(scene, house) {
-    const caught = new Set(scene.save.caught || []), seen = new Set(), out = [];
+    const caught = setOf(scene.save.caught), seen = new Set(), out = [];
     root.WorldGen.forEachItem('creatures', c => {
       if (c._hiveId !== house.id || seen.has(c.id) || caught.has(c.id) || c._spent
           || c._hp <= 0) return;
@@ -68,7 +68,7 @@
       maxAlive: row.maxAlive, liveCount: () => living(scene, house).length,
       member: () => ({ kind: row.enemy }),
       seat() {
-        const caught = new Set(scene.save.caught || []);
+        const caught = setOf(scene.save.caught);
         const player = playerWorldM(scene), clearance = CONFIG.spawnClearanceCells * scene.cellM;
         // The ordinary gate and live collision checks remain the seat policy.
         // The common executor handles the source's activation and living cap.

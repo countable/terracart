@@ -264,8 +264,7 @@
   // class (rarity.js) draws from the same list.
   let _uniqueRelics = null;
   function uniqueRelics() {
-    return _uniqueRelics || (_uniqueRelics = ITEMS.filter(item =>
-      item.kind === 'unique_relic' && !item.tome && !item.progressionOnly && (item.baseTier | 0) > 0));
+    return _uniqueRelics || (_uniqueRelics = ITEMS.filter(isUniqueRelicItem));
   }
   const ALL_TIERS = [1, 2, 3, 4, 5, 6, 7];
   let _allSlots = null;

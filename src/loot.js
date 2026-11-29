@@ -180,81 +180,27 @@ function lootFlashColor(id) {
   return c == null ? UI_TREASURE : '#' + c.toString(16).padStart(6, '0');
 }
 
+// Build a flat lookup map from `{ value: 'key1 key2 ...' }` groups.
+function invertGroups(groups) {
+  const out = {};
+  for (const [val, keys] of Object.entries(groups)) {
+    for (const k of keys.split(/\s+/)) if (k) out[k] = val;
+  }
+  return out;
+}
+
 // POI class → category, drives chest loot type (produce vs seed) and tier weights.
-const POI_CATEGORY = {
-  // food: drops PRODUCE (harvested crops) instead of seeds
-  restaurant: 'food', cafe: 'food', fast_food: 'food', grocery: 'food',
-  butcher: 'food', ice_cream: 'food', bakery: 'food',
-  supermarket: 'food', convenience: 'food',
-  // commerce: common-weighted seed drops
-  alcohol_shop: 'commerce', beer: 'commerce', shop: 'commerce',
-  // florist / garden_centre / garden: rare-weighted FLOWER seeds ('flora'
-  // category). A garden POI is literally a flora source, so it drops a random
-  // flower seed (ice/fire/sunflower) and gets the worldgen flower-burst
-  // decoration. (garden was 'park' — promoted so it hands out flower seeds.)
-  florist: 'flora', garden_centre: 'flora', garden: 'flora',
-  // farm: rare-weighted seed drops, any tier
+const POI_CATEGORY = invertGroups({
+  food: 'restaurant cafe fast_food grocery butcher ice_cream bakery supermarket convenience',
+  commerce: 'alcohol_shop beer shop',
+  flora: 'florist garden_centre garden',
   farm: 'farm',
-  // ── Places of LEARNING — the book category. The same pad as civic, but
-  // its own loot row: a hedge school, a loremaster's
-  // college, a scriptorium and a scrivener's shop are where the written word
-  // lives, so their chests hand out BOOKS by the shelf-load (rarity.js
-  // 'chest:school' pins the consumable roll to one). The Book is the game's
-  // documentation - see PLAY_TIPS in play_tips.js - so it needs a place on the
-  // map a player can walk to and reliably come back with one.
-  school: 'school', college: 'school', library: 'school', books: 'school',
-  // civic/educational: rare-weighted seed drops
-  town_hall: 'civic', place_of_worship: 'civic',
-  attraction: 'civic', museum: 'civic',
-  // ('pet' died Oct 2026 with the pets chest theme: OSM pet stores arrive as
-  // shop/pet, a commerce chest - nothing mints the bare class.)
-  // healthcare: mid-weighted seed drops
-  pharmacy: 'health', hospital: 'health', dentist: 'health',
-  // parks: T2-leaning seed drops (garden moved to 'flora' above)
-  park: 'park', playground: 'park', pitch: 'park',
-  // A scenic stretch's vista chest (src/scenic.js, poiClass VISTA_POI_CLASS):
-  // a park chest — seeds and a walker's finds — at its stretch's tier.
-  vista: 'park',
-  // fountain: special — drops nothing useful; treat as common-seed for now
-  fountain: 'park',
-  // low-tier: bus stops & similar street-furniture POIs
-  bus: 'lowtier', fuel: 'lowtier', lodging: 'lowtier',
-  // ── satextract OSM point features → low-tier street furniture. These reach
-  // the game only via the Overpass sidecar (data/satextract_osm.geojson), not
-  // the MVT poi layer, so they're wired here as plain lowtier chests.
-  // ('tower' is the chest poiClass for man_made=tower — distinct from the
-  // castle 'tower' OBJECT kind.) Road furniture that is no PLACE at all —
-  // traffic signals, crossings, stop signs, fences, power lines, carports —
-  // is not a chest (worldgen.js SX_CHEST_POI no longer mints them, and
-  // injectTileBin drops them from a bin cached before), and a GATE is an
-  // enemy spawn point with two posts (worldgen.js gatePostsAt), not a chest.
-  picnic_table: 'lowtier', tower: 'lowtier',
-  // ── Civic services. The bins are BARRELS (BARREL_CLASSES below): smashed
-  // for a coin or an apple, never a tier roll.
-  waste_basket: 'lowtier', post: 'lowtier', recycling: 'lowtier',
-  drinking_water: 'lowtier', toilets: 'lowtier',
-  // ── Restful shelters — small reward, frequent
-  shelter: 'lowtier', picnic_site: 'lowtier',
-  // ── Banks and ATMs → the BANK booth (macroFor; borrow or invest, src/
-  // macros.js), and bicycle parking → the bike rack (a daily stick-walk
-  // speed boost, isBikeRack below) — none is looted, and as street
-  // furniture none mirrors underground. motorcycle_parking is diverted to a
-  // treasure X in worldgen (no chest), so it needs no category here.
-  bicycle_parking: 'lowtier', atm: 'lowtier', bank: 'lowtier',
-  // ── Athletic facilities — park-class chests, fits the "leisure" feel
-  sports_centre: 'park', yoga: 'park', swimming: 'park',
-  swimming_pool: 'park', bowls: 'park', running: 'park',
-  ice_rink: 'park', stadium: 'park', dog_park: 'park',
-  // ── Culture — civic chests. PUBLIC ART (art_gallery) is an ordinary
-  // quota-seeded chest like every class (worldgen.js seedChestTiers); an
-  // INFORMATION board is no chest at
-  // all — it reads one Book page (worldgen.js infoboard, the waystone's lane
-  // in interactables.js). Memorials, monuments and cemeteries have NO row:
-  // they are sensitive places that mint nothing (WorldGen.isSensitivePoi).
-  art_gallery: 'civic', cinema: 'civic', theatre: 'civic',
-  // ── Authority buildings — civic chests
-  police: 'civic', fire_station: 'civic', harbor: 'civic',
-};
+  school: 'school college library books',
+  civic: 'town_hall place_of_worship attraction museum art_gallery cinema theatre police fire_station harbor',
+  health: 'pharmacy hospital dentist',
+  park: 'park playground pitch vista fountain sports_centre yoga swimming swimming_pool bowls running ice_rink stadium dog_park',
+  lowtier: 'bus fuel lodging picnic_table tower waste_basket post recycling drinking_water toilets shelter picnic_site bicycle_parking atm bank',
+});
 // Loot identity is separate from world category: no map IDs, tiers or pads change.
 const CHEST_THEME_BY_POI = {
   museum: 'culture', art_gallery: 'culture', cinema: 'culture', theatre: 'culture',
@@ -520,7 +466,7 @@ function barrelLootPool(row) {
   const ids = row.ids || Object.entries(ITEMS_BY_CLASS_TIER[row.kind] || {})
     .filter(([tier]) => Number(tier) >= (row.minTier ?? 1) && Number(tier) <= (row.maxTier ?? Infinity))
     .flatMap(([, ids]) => ids);
-  return ids.map(id => ITEM_BY_ID[id]).filter(item => item && !item.uniqueJewelry);
+  return ids.map(id => ITEM_BY_ID[id]).filter(item => isDropEligible(item));
 }
 // One smash: empty, or a budget-sized purse/stack within the profile’s tier bounds.
 function rollBarrel(o, rng) {
@@ -650,102 +596,36 @@ const STAND_ITEM_FRAME = {
 
 // Shop-name word → the item that stall sells, when the word names the GOODS.
 // Lowercase, matched as whole tokens of the POI name (split on non-letters).
-const STAND_KEYWORD_ITEM = {
-  // fruit
-  fruit: 'apple', fruits: 'apple', orchard: 'apple', apple: 'apple', apples: 'apple',
-  cider: 'apple', orange: 'orange', oranges: 'orange', citrus: 'orange',
-  // Peaches are rare finds, not an unlimited market named after the fruit.
-  cherry: 'cherry', cherries: 'cherry',
-  banana: 'banana', bananas: 'banana', mango: 'mango', tropical: 'mango',
-  coconut: 'coconut', apricot: 'apricot', berry: 'berry', berries: 'berry',
-  smoothie: 'berry', jam: 'berry', acai: 'berry', preserves: 'berry',
-  wein: 'berry',   // German wine — the same fruit-wine read as alcohol_shop
-  // juice — the whole idiom, not just the noun. A juice bar is named for the
-  // squeezing as often as for the fruit ("Freshly Squeezed", "The Juicery"),
-  // and every one of those was falling through to the class guess.
-  juice: 'orange', juicery: 'orange', juicer: 'orange', squeeze: 'orange',
-  squeezed: 'orange', pressed: 'orange', lemonade: 'orange', limeade: 'orange',
-  // veg / grocer / pub-grub
-  veg: 'potato', vegetable: 'potato', vegetables: 'potato', veggie: 'potato',
-  potato: 'potato', potatoes: 'potato', spud: 'potato',
-  chips: 'potato', fries: 'potato', chipper: 'potato',
-  onion: 'onion', onions: 'onion', salad: 'cress', greens: 'cress',
-  diner: 'potato',
-  // German pub-grub / snack words (matched post-fold, see foldDiacritics).
-  imbiss: 'potato', kneipe: 'potato', brauhaus: 'potato', bier: 'potato',
-  mushroom: 'mushroom', mushrooms: 'mushroom', fungi: 'mushroom',
-  nut: 'nut', nuts: 'nut', almond: 'nut', peanut: 'nut', cashew: 'nut',
-  pizza: 'mushroom', pizzeria: 'mushroom', italian: 'mushroom', pasta: 'mushroom',
-  trattoria: 'mushroom', ramen: 'mushroom', noodle: 'mushroom', noodles: 'mushroom',
-  pho: 'mushroom', udon: 'mushroom',
-  // Cuisine words a name can carry without naming a dish ("Thai Kitchen",
-  // "Falafel King"). The Vietnamese read rides with ramen and pho: noodle
-  // soup is the mushroom family in this table.
-  thai: 'meat', curry: 'meat', wok: 'meat', teriyaki: 'meat', indian: 'meat',
-  donair: 'meat',
-  falafel: 'mushroom', viet: 'mushroom', vietnamese: 'mushroom',
-  bistro: 'mushroom', eatery: 'mushroom', kitchen: 'mushroom',
-  kantine: 'mushroom', gasthaus: 'mushroom', gasthof: 'mushroom',
-  // meat
-  steak: 'meat', steaks: 'meat', ribeye: 'meat', grill: 'meat', grille: 'meat',
-  bbq: 'meat', barbecue: 'meat', smokehouse: 'meat', butcher: 'meat', butchers: 'meat',
-  meat: 'meat', meats: 'meat', burger: 'meat', burgers: 'meat', kebab: 'meat',
-  deli: 'meat', sausage: 'meat', chop: 'meat', chophouse: 'meat', jerky: 'meat',
-  bacon: 'meat', ham: 'meat', rotisserie: 'meat', wings: 'meat', chicken: 'meat',
-  steakhouse: 'meat', grillhouse: 'meat', meatery: 'meat',
-  taco: 'meat', tacos: 'meat', taqueria: 'meat', burrito: 'meat', gyro: 'meat',
-  shawarma: 'meat', schnitzel: 'meat', charcuterie: 'meat',
-  // German meat words: Döner folds to `doner`, so both spellings read.
-  wurst: 'meat', metzgerei: 'meat', fleischerei: 'meat',
-  kebap: 'meat', doner: 'meat',
-  // fish
-  fish: 'salmon', fishery: 'salmon', seafood: 'salmon', sushi: 'salmon',
-  sashimi: 'salmon', fishmonger: 'salmon', oyster: 'bass', chippy: 'bass',
-  catch: 'bass', salmon: 'salmon', trout: 'trout', bass: 'bass', cod: 'bass',
-  tuna: 'salmon', poke: 'salmon', lobster: 'bass', crab: 'bass', shrimp: 'bass',
-  prawn: 'bass', clam: 'bass', mussel: 'bass', wharf: 'bass', tackle: 'minnow',
-  // coffee / bakery
-  cafe: 'coffee', coffee: 'coffee', espresso: 'coffee', latte: 'coffee',
-  mocha: 'coffee', cappuccino: 'coffee', roast: 'coffee', bean: 'coffee',
-  beans: 'coffee', brew: 'coffee', tea: 'coffee', teahouse: 'coffee',
-  caffe: 'coffee',   // the Italian spelling (Caffè) folds to exactly this
-  bakery: 'coffee', baker: 'coffee', bread: 'coffee', patisserie: 'coffee',
-  pastry: 'coffee', cake: 'coffee', bun: 'coffee', donut: 'coffee',
-  doughnut: 'coffee', croissant: 'coffee', boulangerie: 'coffee', creperie: 'coffee',
-  bagel: 'coffee', muffin: 'coffee', scone: 'coffee', crumb: 'coffee',
-  backerei: 'coffee', konditorei: 'coffee', kuchen: 'coffee', torte: 'coffee',
-  kaffee: 'coffee',
-  // A BREWERY is beer, not a coffee brew — an exact key so it never stems
-  // down to `brew` and pours the player a cup of coffee.
-  brewery: 'potato', brewhouse: 'potato', brewing: 'potato', ale: 'potato',
-  alehouse: 'potato', lager: 'potato', beer: 'potato', pint: 'potato',
-  // dairy / egg
-  dairy: 'milk', milk: 'milk', creamery: 'milk', cheese: 'milk',
-  cheesemonger: 'milk', yogurt: 'milk', gelato: 'milk', gelateria: 'milk',
-  icecream: 'milk', cream: 'milk', scoop: 'milk', sundae: 'milk',
-  eis: 'milk',   // German ice cream — short, but a whole token only
-  sorbet: 'milk', custard: 'milk', chocolate: 'milk', creamy: 'milk',
-  chocolatier: 'milk', chocolaterie: 'milk', confectionery: 'milk',
-  candy: 'milk', sweets: 'milk', fudge: 'milk',
-  egg: 'egg', eggs: 'egg', poultry: 'egg', henhouse: 'egg',
-  // flowers / garden
-  florist: 'flowers', flower: 'flowers', flowers: 'flowers', bloom: 'flowers',
-  blossom: 'flowers', petal: 'flowers', nursery: 'flowers', garden: 'flowers',
-  botanic: 'flowers', bouquet: 'flowers', posy: 'flowers', floral: 'flowers',
-  greenhouse: 'flowers', orchid: 'flowers', rose: 'flowers', tulip: 'flowers',
-  plant: 'flowers', plants: 'flowers',
-  marigold: 'marigold', marigolds: 'marigold', wildrose: 'wildrose',
-};
-// Words that say a place SELLS FOOD without saying what — a venue, an
-// adjective, a trade. They still theme a stall (a market with no product word
-// is a produce stall), but any product word in the same name outranks them,
-// which is what "Fresh Fish Market" needs to sell fish rather than potatoes.
-const STAND_GENERIC_ITEM = {
-  grocer: 'potato', grocery: 'potato', greengrocer: 'potato', market: 'potato',
-  marketplace: 'potato', produce: 'potato', organic: 'potato', harvest: 'potato',
-  fresh: 'potato', farmstand: 'potato', farmers: 'potato', natural: 'potato',
-  pub: 'potato', tavern: 'potato', bar: 'potato', inn: 'potato', saloon: 'potato',
-};
+const STAND_KEYWORD_ITEM = invertGroups({
+  apple: 'fruit fruits orchard apple apples cider',
+  orange: 'orange oranges citrus juice juicery juicer squeeze squeezed pressed lemonade limeade',
+  cherry: 'cherry cherries',
+  banana: 'banana bananas',
+  mango: 'mango tropical',
+  coconut: 'coconut',
+  apricot: 'apricot',
+  berry: 'berry berries smoothie jam acai preserves wein',
+  potato: 'veg vegetable vegetables veggie potato potatoes spud chips fries chipper diner imbiss kneipe brauhaus bier brewery brewhouse brewing ale alehouse lager beer pint',
+  onion: 'onion onions',
+  cress: 'salad greens',
+  mushroom: 'mushroom mushrooms fungi pizza pizzeria italian pasta trattoria ramen noodle noodles pho udon falafel viet vietnamese bistro eatery kitchen kantine gasthaus gasthof',
+  nut: 'nut nuts almond peanut cashew',
+  meat: 'thai curry wok teriyaki indian donair steak steaks ribeye grill grille bbq barbecue smokehouse butcher butchers meat meats burger burgers kebab deli sausage chop chophouse jerky bacon ham rotisserie wings chicken steakhouse grillhouse meatery taco tacos taqueria burrito gyro shawarma schnitzel charcuterie wurst metzgerei fleischerei kebap doner',
+  salmon: 'fish fishery seafood sushi sashimi fishmonger salmon tuna poke',
+  bass: 'oyster chippy catch bass cod lobster crab shrimp prawn clam mussel wharf',
+  trout: 'trout',
+  minnow: 'tackle',
+  coffee: 'cafe coffee espresso latte mocha cappuccino roast bean beans brew tea teahouse caffe bakery baker bread patisserie pastry cake bun donut doughnut croissant boulangerie creperie bagel muffin scone crumb backerei konditorei kuchen torte kaffee',
+  milk: 'dairy milk creamery cheese cheesemonger yogurt gelato gelateria icecream cream scoop sundae eis sorbet custard chocolate creamy chocolatier chocolaterie confectionery candy sweets fudge',
+  egg: 'egg eggs poultry henhouse',
+  flowers: 'florist flower flowers bloom blossom petal nursery garden botanic bouquet posy floral greenhouse orchid rose tulip plant plants',
+  marigold: 'marigold marigolds',
+  wildrose: 'wildrose',
+});
+// Venue / generic food words — outranked by any specific product word or class.
+const STAND_GENERIC_ITEM = invertGroups({
+  potato: 'grocer grocery greengrocer market marketplace produce organic harvest fresh farmstand farmers natural pub tavern bar inn saloon',
+});
 // Fallback when the NAME has no product word but the POI's CLASS implies one.
 // Keys are POI CLASSES, so every one has to be a class POI_CATEGORY files under
 // a retail category and not on the never-a-shop list below — anything else is a

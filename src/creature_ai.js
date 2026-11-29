@@ -203,16 +203,7 @@ const ROADSIDE_YARD_BITS = () => WorldGen.SPAWN_WHY.BEHIND_HOUSE | WorldGen.SPAW
 // the road); the entry's arrays may still be missing on a tile mid-build, so
 // a caller checks the one it reads.
 function tileCellAt(scene, x, y) {
-  const edge = scene.tileEdgeM;
-  if (!(edge > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-  const tx = Math.floor(x / edge), ty = Math.floor(y / edge);
-  const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-  if (!entry) return null;
-  const N = entry.cellsPerEdge;
-  if (!(N > 0)) return null;
-  const ix = Math.floor((x - tx * edge) / (edge / N)), iy = Math.floor((y - ty * edge) / (edge / N));
-  if (ix < 0 || iy < 0 || ix >= N || iy >= N) return null;
-  return { entry, N, i: iy * N + ix };
+  return SpawnPipeline.cellAtWorld(scene, x, y);
 }
 // The spawn gate's yard reasons on the cell under a point (0 where none).
 function yardReasonAt(scene, x, y) {
@@ -553,14 +544,10 @@ function ghostSurfaceEligible(scene, x, y, cell) {
   if (!home || !Number.isFinite(home.x) || !Number.isFinite(home.y)) return false;
   const distance = Math.hypot(x - home.x, y - home.y);
   if (distance < habitat.minDistance || (habitat.maxDistance != null && distance >= habitat.maxDistance)) return false;
-  const tx = Math.floor(x / scene.tileEdgeM), ty = Math.floor(y / scene.tileEdgeM);
-  const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
+  const at = SpawnPipeline.cellAtWorld(scene, x, y);
   let profile;
-  if (entry?.cellsPerEdge && (entry.baseGrid || entry.grid)) {
-    const cm = scene.tileEdgeM / entry.cellsPerEdge;
-    const cx = Math.floor((x - tx * scene.tileEdgeM) / cm);
-    const cy = Math.floor((y - ty * scene.tileEdgeM) / cm);
-    profile = HabitatSpawns.resolve(entry, cy * entry.cellsPerEdge + cx)?.profile;
+  if (at && (at.entry.baseGrid || at.entry.grid)) {
+    profile = HabitatSpawns.resolve(at.entry, at.i)?.profile;
     if (!CreatureSpawns.gateAt(scene, x, y, 'ghost')) return false;
   } else profile = HabitatSpawns.landProfile(cell.type);
   return !!profile?.haunting;
@@ -592,14 +579,11 @@ function ghostSpawnPass(scene, now, px, py, pcW, homePos, castleWards, wardR2, c
   const depth = scene.depth || 0;
   const entry = WorldGen.tileCache.get(WorldGen.tileKey(pcW.tx, pcW.ty));
   // Daylight is only asked on the surface (a cave level has no sun).
-  const habitatAt = (tile, tx, ty, x, y) => {
-    if (!tile || !tile.cellsPerEdge) return 'natural';
-    const cellM = scene.tileEdgeM / tile.cellsPerEdge;
-    return EnemySpawns.caveContextAt(tile, tx, ty,
-      Math.floor((x - tx * scene.tileEdgeM) / cellM),
-      Math.floor((y - ty * scene.tileEdgeM) / cellM), depth).theme;
+  const habitatAt = (x, y) => {
+    const at = SpawnPipeline.cellAtWorld(scene, x, y);
+    return at ? EnemySpawns.caveContextAt(at.entry, at.tx, at.ty, at.ix, at.iy, depth).theme : 'natural';
   };
-  const habitat = depth > 0 ? habitatAt(entry, pcW.tx, pcW.ty, px, py) : null;
+  const habitat = depth > 0 ? habitatAt(px, py) : null;
   if (!ghostsHaunt(depth, depth > 0 ? 0 : Lighting.daylight(scene, Date.now()), habitat)) {
     scene._nextGhostT = null; return 0;
   }
@@ -626,11 +610,7 @@ function ghostSpawnPass(scene, now, px, py, pcW, homePos, castleWards, wardR2, c
     const x = px + Math.cos(a) * R, y = py + Math.sin(a) * R;
     const cell = scene.cellAt(x, y);
     if (!cell.loaded || (depth === 0 && !ghostSurfaceEligible(scene, x, y, cell))) continue;
-    if (depth > 0) {
-      const tx = Math.floor(x / scene.tileEdgeM), ty = Math.floor(y / scene.tileEdgeM);
-      const tile = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-      if (habitatAt(tile, tx, ty, x, y) !== 'crypt') continue;
-    }
+    if (depth > 0 && habitatAt(x, y) !== 'crypt') continue;
     // The shared gate includes the ghost's fast suppression on every floor.
     if (!CreatureSpawns.gateAt(scene, x, y, 'ghost')) continue;
     if (wardTrip({ x, y }, homePos, castleWards, wardR2)) continue;
@@ -774,13 +754,9 @@ function walkableDestination(scene, px, py, dist, opts) {
     for (let k = 0; k < steps; k++) {
       const a = a0 + (k / steps) * Math.PI * 2;
       const wx = px + Math.cos(a) * r * cellM, wy = py + Math.sin(a) * r * cellM;
-      const tx = Math.floor(wx / edge), ty = Math.floor(wy / edge);
-      const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-      if (!entry || !entry.grid || !entry._spawnOpts) continue;
-      const N = entry.cellsPerEdge;
-      if (!(N > 0)) continue;
-      const cm = edge / N;
-      const ix = Math.floor((wx - tx * edge) / cm), iy = Math.floor((wy - ty * edge) / cm);
+      const at = SpawnPipeline.cellAtWorld(scene, wx, wy);
+      if (!at || !at.entry.grid || !at.entry._spawnOpts) continue;
+      const { entry, tx, ty, N, cellM: cm, ix, iy } = at;
       if (o.kind ? !CreatureSpawns.gateAt(scene, wx, wy, o.kind)
         : !WorldGen.isSpawnCell(entry.grid, N, N, ix, iy, entry._spawnOpts, cls)) continue;
       if (WorldGen.privateVetoAt(tx, ty, ix, iy)) continue;
@@ -796,13 +772,8 @@ function walkableDestination(scene, px, py, dist, opts) {
 // Placement uses the existing deterministic spawn/road/private-ground gate.
 function spawnNestBushCreature(scene, bush, type) {
   const habitatAt = (x, y) => {
-    const tx = Math.floor(x / scene.tileEdgeM), ty = Math.floor(y / scene.tileEdgeM);
-    const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-    if (!entry?.cellsPerEdge) return null;
-    const cm = scene.tileEdgeM / entry.cellsPerEdge;
-    const cx = Math.floor((x - tx * scene.tileEdgeM) / cm);
-    const cy = Math.floor((y - ty * scene.tileEdgeM) / cm);
-    return HabitatSpawns.resolve(entry, cy * entry.cellsPerEdge + cx);
+    const at = SpawnPipeline.cellAtWorld(scene, x, y);
+    return at ? HabitatSpawns.resolve(at.entry, at.i) : null;
   };
   const habitat = habitatAt(bush.x, bush.y);
   const kind = type === 'slime' ? 'slime' : HabitatSpawns.pickFauna(habitat?.profile, `${bush.id}|nest-fauna`);
@@ -818,11 +789,8 @@ function spawnNestBushCreature(scene, bush, type) {
       const targetHabitat = habitatAt(x, y);
       if (habitat && targetHabitat?.key !== habitat.key) return false;
       if (!enemy) return HabitatSpawns.allows(kind, t, habitat?.profile);
-      const tx = Math.floor(x / scene.tileEdgeM), ty = Math.floor(y / scene.tileEdgeM);
-      const n = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty)).cellsPerEdge;
-      const cm = scene.tileEdgeM / n;
-      const c = { kind, id, x, y, _surfaceSpawn: { x, y, tx, ty,
-        cx: Math.floor((x - tx * scene.tileEdgeM) / cm), cy: Math.floor((y - ty * scene.tileEdgeM) / cm) } };
+      const at = SpawnPipeline.cellAtWorld(scene, x, y);
+      const c = { kind, id, x, y, _surfaceSpawn: { x, y, tx: at.tx, ty: at.ty, cx: at.ix, cy: at.iy } };
       return EnemySpawns.surfaceActive(scene, c)
         && !wardTrip(c, home, castles, (HOME_R * scene.cellM) ** 2)
         && !scene._nearAny?.('fires', x, y, FIRE_REST_R);
@@ -1115,6 +1083,33 @@ function huntsPrey(hunterKind, cr) {
 function creatureFlightEase(t) {
   t = Math.max(0, Math.min(1, t));
   return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+}
+function lerpFlight(c, u) {
+  c.x = c._startX + (c._targetX - c._startX) * u;
+  c.y = c._startY + (c._targetY - c._startY) * u;
+}
+function advanceFlight(c, now) {
+  lerpFlight(c, creatureFlightEase(Math.min(1, (now - c._flightT0) / (c._flightUntilT - c._flightT0))));
+}
+// Shared crop-raiding queries for deer and wild crows.
+function nearestRaidableCrop(scene, x, y, radiusM, accept, firstMatch = false) {
+  if (!scene.save.planted?.length) return null;
+  let best = null, bestD2 = radiusM * radiusM;
+  Crops.forEachInBox(scene.save, scene.depth || 0, x - radiusM, y - radiusM, x + radiusM, y + radiusM, (p) => {
+    if ((firstMatch && best) || !accept(p)) return;
+    const ddx = p.x - x, ddy = p.y - y, d2 = ddx * ddx + ddy * ddy;
+    if (firstMatch ? d2 <= bestD2 : d2 < bestD2) { bestD2 = d2; best = p; }
+  });
+  return best;
+}
+function eatRaidedCrop(scene, crop, message) {
+  const idx = scene.save.planted.indexOf(crop);
+  if (idx < 0) return false;
+  scene.save.planted.splice(idx, 1);
+  Crops.invalidateSpatialIndex(scene.save);
+  Crops.reconcileTilled(scene);
+  scene.flash?.(message, scene.viewCenterX, scene.viewCenterY - 60);
+  return true;
 }
 
 // Check the whole segment: a long hop must not skip a burning cell. An
@@ -1450,6 +1445,36 @@ function foeBlowLands(scene, c, raw, { condition = null, conditionDurationMs = n
   return lost;
 }
 
+// Shared aura/environmental damage path for player, NPCs, enemies and allies.
+// When `dt` is passed, `raw` is DPS mitigated in `packetSeconds` packets for the player.
+function applyAuraDamage(scene, source, target, raw, opts = {}) {
+  const { dt = null, packetSeconds = 1, bypassArmor = true } = opts;
+  const amount = dt != null ? raw * dt : raw;
+  if (!target || target.id === 'player') {
+    if (dt != null) {
+      const loss = Combat.playerDamageRate(raw * PotionEffects.damageMul(scene.save),
+        scene.save.armor, dt, { packetSeconds, save: scene.save, mode: scene.save.mode });
+      return foeBlowLands(scene, source, loss, { mitigated: true });
+    }
+    return foeBlowLands(scene, source, amount);
+  }
+  if (target.kind === 'npc') return NPC.hit(scene, target, Date.now(), amount);
+  if (Combat.isEnemyKind(target.kind) && !Combat.isTame(target)) {
+    const tag = opts.source || (Combat.isEnemy(source) ? 'enemy' : 'ally');
+    return scene._damageEnemy?.(target, amount, tag, { bypassArmor });
+  }
+  const dealt = Combat.damageDealt(target, amount, { bypassArmor });
+  if (dealt > 0) scene._popDamageNumber?.(target, dealt);
+  if (Combat.hp(target) <= 0) Companions.knockedOut(scene, target);
+  return dealt;
+}
+
+function placedRockAt(scene, x, y) {
+  if (!scene.placedRockSet?.size) return false;
+  const { cellIX, cellIY } = worldMetersToAbsCell(scene, x, y);
+  return scene.placedRockSet.has(cellKeyFromAbsCell(cellIX, cellIY));
+}
+
 // ── THE ONE STEP TEST: may `c` step onto (x, y)? ─────────────────────────
 // Both movers ask it — rosterEnemyMove's sweep through enemyCanStep, the
 // animals' and pets' step chain directly — so a refused cell is refused to
@@ -1466,24 +1491,19 @@ function foeBlowLands(scene, c, raw, { condition = null, conditionDurationMs = n
 // `escaping` lets it leave a burning cell), an unloaded cell, a cave wall
 // (scene._cellBlocked), a building's wall and a campfire's ward
 // (fireAverse); a flier (orbit_swoop) crosses low terrain.
-function creatureStepRefused(scene, c, x, y, { row = null, retreating = false, escaping = false } = {}) {
-  if (typeof EnemySpawns !== 'undefined' && !EnemySpawns.homeFaunaAllows(scene, c, x, y)) return true;
+function creatureStepRefused(scene, c, x, y, { row = null, retreating = false, escaping = false, perched = false } = {}) {
+  if (typeof EnemySpawns !== 'undefined' && (!perched || EnemySpawns.homeFaunaAllows(scene, c, c.x, c.y))
+      && !EnemySpawns.homeFaunaAllows(scene, c, x, y)) return true;
   if (!fireStepAllowed(scene, c, x, y, escaping)) return true;
   const trap = Conditions.flying(c) ? null : characterTrapAt(scene, x, y);
   if (trap && trap !== characterTrapAt(scene, c.x, c.y)) return true;
   const cell = scene.cellAt(x, y);
   if (!cell.loaded) return true;
-  if (row) {
-    if (!cell.loaded) return true;
-    if (scene._cellBlocked(x, y)) return true;
-  }
+  if (row && scene._cellBlocked(x, y)) return true;
   // A building is solid, except a keep's own floor to its garrison.
   const ownFloor = cell.loaded && WorldGen.isBuildingTerrain(cell.type) && Lairs.inOwnKeep(c, x, y);
   if (row && WorldGen.isBuildingTerrain(cell.type) && !ownFloor) return true;
-  if (scene.placedRockSet?.size) {
-    const { cellIX, cellIY } = worldMetersToAbsCell(scene, x, y);
-    if (scene.placedRockSet.has(cellKeyFromAbsCell(cellIX, cellIY))) return true;
-  }
+  if (placedRockAt(scene, x, y)) return true;
   if (c.kind === 'npc' && inBuildingMoatAt(scene, x, y) && !inBuildingMoatAt(scene, c.x, c.y)) return true;
   const rare = row?.rareBehaviour;
   // amphibious / waterSpawn rows are also seated in water (the spawn gates
@@ -1504,7 +1524,7 @@ function creatureStepRefused(scene, c, x, y, { row = null, retreating = false, e
       const proof = entry && WorldGen.waterEdgesOf(entry.grid, WorldGen.spawnOptsOf(entry))?.[cell.iy * entry.cellsPerEdge + cell.ix];
       if (!EnemyHabitats.shoreWater(typeAt, 0, 0, proof || 0)) return true;
     }
-  } else if (cell.loaded && !Conditions.flying(c) && !ownFloor
+  } else if (cell.loaded && (!Conditions.flying(c) || perched) && !ownFloor
       && Combat.faunaBlocksCell(cell.type) && !(amphibious && cell.type === WorldGen.T.WATER)) return true;
   if (!Combat.isAlly(c)) {
     const road = roadClassBitsAt(scene, x, y);
@@ -1585,11 +1605,7 @@ function enemySightBlocked(scene, c, x, y) {
   const cell = scene.cellAt(x, y);
   if (!cell.loaded || scene._cellBlocked(x, y)) return true;
   if (WorldGen.isBuildingTerrain(cell.type) && !Lairs.inOwnKeep(c, x, y)) return true;
-  if (scene.placedRockSet?.size) {
-    const cell = worldMetersToAbsCell(scene, x, y);
-    if (scene.placedRockSet.has(cellKeyFromAbsCell(cell.cellIX, cell.cellIY))) return true;
-  }
-  return false;
+  return placedRockAt(scene, x, y);
 }
 
 // ── A CADENCE: a cooldown with an interruptible wind-up ──────────────────
@@ -1920,21 +1936,9 @@ function rosterEnemyAttack(scene, c, row, now, px, py, inactive, dt, npcTarget =
     return;
   }
   if (row.aura && clear && dist <= auraRadiusCells(row.aura) * scene.cellM) {
-    if (npcTarget) {
-      NPC.hit(scene, npcTarget, Date.now(), row.aura.rawDps * Combat.powerMul(c) * dt);
-    } else if (creatureTarget) {
-      scene._damageEnemy(creatureTarget, row.aura.rawDps * Combat.powerMul(c) * dt,
-        Combat.isCharmed(c) ? 'ally' : 'enemy', { bypassArmor: true });
-    } else {
-      // Mitigated as one-second PACKETS (Combat.playerDamageRate — never the
-      // one-point floor per frame), then the fractional rate goes to the one
-      // blow writer, which banks whole pips.
-      const a = row.aura;
-      const raw = a.rawDps * Combat.powerMul(c);
-      const loss = Combat.playerDamageRate(raw * PotionEffects.damageMul(scene.save), scene.save.armor, dt,
-        { packetSeconds: a.mitigationPacketSeconds, save: scene.save, mode: scene.save.mode });
-      foeBlowLands(scene, c, loss, { mitigated: true });
-    }
+    applyAuraDamage(scene, c, npcTarget || creatureTarget, row.aura.rawDps * Combat.powerMul(c), {
+      dt, packetSeconds: row.aura.mitigationPacketSeconds, source: Combat.isCharmed(c) ? 'ally' : 'enemy',
+    });
   }
   if (row.attackType === 'trap') {
     const ready = enemyAttackReady(c, row, now, clear && dist <= attackRange * scene.cellM);
@@ -2118,24 +2122,34 @@ function characterTrapAt(scene, x, y) {
   return trap && !Traps.isTrapDisarmed(scene.save || {}, trap) ? trap : null;
 }
 
+// Slide perpendicular to a blocked approach using the unspent step budget.
+// Stable per-creature handedness prevents left/right jitter on repeated blocks.
+function slideAroundBlock(scene, c, angle, remaining, passable, { row = null, now = performance.now(), allow = null, requireFull = false } = {}) {
+  const side = c._avoidSide ?? ((strHash31(c.id || '') & 1) ? 1 : -1);
+  for (const turn of [side, -side]) {
+    const a = angle + turn * Math.PI / 2;
+    const nx = c.x + Math.cos(a) * remaining, ny = c.y + Math.sin(a) * remaining;
+    if (!passable(nx, ny)) continue;
+    const swept = enemySweep(scene, c, row, nx, ny, now, false, allow);
+    if (!requireFull || swept) { c._avoidSide = turn; return true; }
+  }
+  return false;
+}
+
 // Non-roster movers share the enemy's swept steps and committed hazard detour.
 // `pace` also lets a resting follower gently part from overlapping characters.
 function characterMove(scene, c, x, y, now, { pace = Math.hypot(x - c.x, y - c.y), allow = null } = {}) {
   if (!(pace > 0) || c.stationary || (typeof Pets !== 'undefined' && Pets.isDown(c))) return false;
   const push = characterSpacingPush(scene, c);
-  let dx = x - c.x + (push?.x || 0) * pace, dy = y - c.y + (push?.y || 0) * pace;
+  const dx = x - c.x + (push?.x || 0) * pace, dy = y - c.y + (push?.y || 0) * pace;
   const length = Math.hypot(dx, dy);
   if (length < 1e-9) return false;
-  const step = Math.min(length, pace), sx = c.x, sy = c.y;
-  dx = dx / length * step; dy = dy / length * step;
-  if (!enemySweep(scene, c, null, sx + dx, sy + dy, now, false, allow)) {
+  const angle = Math.atan2(dy, dx), step = Math.min(length, pace), sx = c.x, sy = c.y;
+  if (!enemySweep(scene, c, null, sx + Math.cos(angle) * step, sy + Math.sin(angle) * step, now, false, allow)) {
     const remaining = Math.max(0, step - Math.hypot(c.x - sx, c.y - sy));
-    const side = c._avoidSide ?? ((strHash31(c.id || '') & 1) ? 1 : -1);
-    for (const turn of [side, -side]) {
-      const nx = c.x - dy / step * remaining * turn, ny = c.y + dx / step * remaining * turn;
-      if ((allow && !allow(nx, ny)) || creatureStepRefused(scene, c, nx, ny)) continue;
-      if (enemySweep(scene, c, null, nx, ny, now, false, allow)) { c._avoidSide = turn; break; }
-    }
+    slideAroundBlock(scene, c, angle, remaining,
+      (nx, ny) => (!allow || allow(nx, ny)) && !creatureStepRefused(scene, c, nx, ny),
+      { now, allow, requireFull: true });
   }
   return Math.hypot(c.x - sx, c.y - sy) > 1e-9;
 }
@@ -2324,9 +2338,7 @@ function enemySlimeTrailTick(scene, px, py, dt, now = Date.now()) {
   }
   if (expired && typeof persistSave === 'function') persistSave(scene.save);
   if (!rawDps || Combat.playerDowned(scene.save.energy) || Conditions.flying(scene.save, now)) return;
-  // One-second packets through the one blow writer (the aura's shape).
-  foeBlowLands(scene, null, Combat.playerDamageRate(rawDps * PotionEffects.damageMul(scene.save),
-    scene.save.armor, dt, { packetSeconds: 1, save: scene.save, mode: scene.save.mode }), { mitigated: true });
+  applyAuraDamage(scene, null, null, rawDps, { dt, packetSeconds: 1 });
 }
 
 function rosterEnemyMove(scene, c, row, now, px, py, inactive, routed, lairState, dt, creatureTarget = null) {
@@ -2525,12 +2537,7 @@ function rosterEnemyMove(scene, c, row, now, px, py, inactive, routed, lairState
     // movement budget. Stable handedness prevents left/right jitter.
     const remaining = Math.max(0, step - Math.hypot(c.x - sx, c.y - sy));
     if (c._avoidSide == null) c._avoidSide = enemyMovementRandom(c, 'avoidance') < 0.5 ? -1 : 1;
-    for (const side of [c._avoidSide, -c._avoidSide]) {
-      const a = angle + side * Math.PI / 2;
-      const x = c.x + Math.cos(a) * remaining, y = c.y + Math.sin(a) * remaining;
-      if (!enemyCanStep(scene, c, row, x, y)) continue;
-      enemySweep(scene, c, row, x, y, now); c._avoidSide = side; break;
-    }
+    slideAroundBlock(scene, c, angle, remaining, (x, y) => enemyCanStep(scene, c, row, x, y), { row, now });
   }
 }
 

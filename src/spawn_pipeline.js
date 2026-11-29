@@ -5,9 +5,45 @@
   'use strict';
   const terrainNames = new Map();
   function terrainName(type) {
+    if (typeof type === 'string') return type;
     if (!terrainNames.has(type)) terrainNames.set(type,
       Object.keys(root.WorldGen.T).find(key => root.WorldGen.T[key] === type));
     return terrainNames.get(type);
+  }
+  function isWaterOnly(kind) {
+    const row = root.EnemyRoster?.get(kind);
+    return !!(row?.movement?.waterOnly || row?.rareBehaviour?.waterSpawn || row?.rareBehaviour?.amphibious);
+  }
+  // Resolve world metres (x, y) to its cached tile and tile-local cell.
+  function cellAtWorld(scene, x, y, opts = null) {
+    const entry = opts?.entry || null;
+    const edge = entry?.tileEdgeM || scene?.tileEdgeM
+      || ((entry || opts?.fallbackEdge) && scene?.cellsPerTile * scene?.cellM) || 0;
+    if (!(edge > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const tx = Math.floor(x / edge), ty = Math.floor(y / edge);
+    const tile = entry || root.WorldGen.tileCache.get(root.WorldGen.tileKey(tx, ty));
+    if (!tile) return null;
+    const measuredN = scene?.cellM > 0 ? Math.round(edge / scene.cellM) : 0;
+    const N = tile.cellsPerEdge || (entry || opts?.fallbackEdge ? (scene?.cellsPerTile || measuredN || 1) : 0);
+    if (!(N > 0)) return null;
+    const cellM = edge / N;
+    const ix = Math.floor((x - tx * edge) / cellM), iy = Math.floor((y - ty * edge) / cellM);
+    if (ix < 0 || iy < 0 || ix >= N || iy >= N) return null;
+    return { entry: tile, tx, ty, N, cellM, ix, iy, i: iy * N + ix };
+  }
+  function tileCellIndex(x, y, tx, ty, tileEdgeM, N) {
+    const cellM = tileEdgeM / N;
+    const ix = Math.floor((x - tx * tileEdgeM) / cellM), iy = Math.floor((y - ty * tileEdgeM) / cellM);
+    return ix >= 0 && iy >= 0 && ix < N && iy < N ? iy * N + ix : -1;
+  }
+  // Snapshot an array's identity, length and tail for cheap staleness checks.
+  function arrayStamp(arr) {
+    const list = arr || null, n = list ? list.length : 0;
+    return { list, n, last: n ? list[n - 1] : undefined };
+  }
+  function sameArrayStamp(stamp, arr) {
+    const list = arr || null, n = list ? list.length : 0;
+    return !!stamp && stamp.list === list && stamp.n === n && stamp.last === (n ? list[n - 1] : undefined);
   }
   function ownerAt(entry, index) {
     const grid = entry?.baseGrid || entry?.grid;
@@ -70,5 +106,5 @@
     }
     return placed;
   }
-  root.SpawnPipeline = { ownerAt, roll, frequencyCount, generateSteps };
+  root.SpawnPipeline = { terrainName, isWaterOnly, cellAtWorld, tileCellIndex, arrayStamp, sameArrayStamp, ownerAt, roll, frequencyCount, generateSteps };
 })(globalThis);

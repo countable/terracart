@@ -28,13 +28,8 @@ const StreetSigns = (() => {
     const reach = cellM * 2 / scale;
     let work = 0;
     for (const rec of rows) {
-      let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
-      for (const p of rec.line) {
-        left=Math.min(left,p.x); right=Math.max(right,p.x);
-        top=Math.min(top,p.y); bottom=Math.max(bottom,p.y);
-        if ((++work & 255) === 0) yield 'street sign bounds';
-      }
-      bounds.set(rec,{left,right,top,bottom});
+      bounds.set(rec, Streets.lineBoundsOf(rec.line));
+      if ((work += rec.line.length) >= 256) { work &= 255; yield 'street sign bounds'; }
     }
     for (const rec of rows) for (const end of [0, rec.line.length - 1]) {
       const p = rec.line[end];
@@ -49,30 +44,24 @@ const StreetSigns = (() => {
         // Reject distant roads before walking their geometry. Preserve row
         // order and exact segment scoring for every possible junction.
         const box = bounds.get(other);
-        if (p.x < box.left-reach || p.x > box.right+reach
-          || p.y < box.top-reach || p.y > box.bottom+reach) continue;
+        if (!box || p.x < box.x0-reach || p.x > box.x1+reach
+          || p.y < box.y0-reach || p.y > box.y1+reach) continue;
         if ((other.tags?.layer || 0) !== (rec.tags?.layer || 0) || (other.tags?.brunnel || '') !== (rec.tags?.brunnel || '')) continue;
-        let closest = null, d2 = Infinity, tangent = null;
-        for (let i = 1; i < other.line.length; i++) {
-          if ((++work & 255) === 0) yield 'street sign segments';
-          const a = other.line[i-1], b = other.line[i], dx = b.x-a.x, dy = b.y-a.y;
-          const len2 = dx*dx+dy*dy;
-          if (!len2) continue;
-          const t = Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2));
-          const q = {x:a.x+t*dx,y:a.y+t*dy}, distance = (q.x-p.x)**2+(q.y-p.y)**2;
-          if (distance < d2) { d2=distance; closest=q; tangent={a,b,t}; }
-        }
-        if (!closest || Math.sqrt(d2)*scale > cellM*2) continue;
+        const hit = PolygonGeometry.projectOnPolyline(other.line, p.x, p.y);
+        if ((work += other.line.length) >= 256) { work &= 255; yield 'street sign segments'; }
+        if (!hit || hit.d * scale > cellM * 2 || (hit.a.x === hit.b.x && hit.a.y === hit.b.y)) continue;
+        const { d2, x: cx, y: cy, a, b, t } = hit;
+        const tangent = { a, b, t };
         // Another STREET: a duplicate mapped piece or the next section of the
         // same street shares its key and makes no junction.
         if (other.key !== rec.key && (!meeting || d2 < meeting.d2)) meeting = { rec: other, d2, tangent };
         // At a junction a line can lead both ways. At its endpoint it only
         // points into the line, never beyond the supplied map geometry.
         const targets = [];
-        if (tangent.t > .05) targets.push(tangent.a);
-        if (tangent.t < .95) targets.push(tangent.b);
+        if (t > .05) targets.push(a);
+        if (t < .95) targets.push(b);
         for (const target of targets) {
-          const dx=target.x-closest.x,dy=target.y-closest.y;
+          const dx=target.x-cx,dy=target.y-cy;
           if (Math.hypot(dx,dy)*scale < cellM*.2) continue;
           const heading=direction(dx,dy), held=listed.get(heading), name=title(other);
           // Ties (two roads through the same point) go to the first title, so

@@ -98,6 +98,213 @@
     if (Math.abs(r - SPRING.stoneRadius) <= SPRING.ringHalfWidth) return 'stone';
     return null;
   }
+  const angDist = (a, b) => { const d = Math.abs(a - b) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d); };
+  const areaIds = (state, depth) => ({
+    id: `cave_area|${state.key}|${depth}`,
+    seedId: `cave_area|${state.key}|${root.WorldGen.floorProfile(depth).generationDepth ?? depth}`,
+  });
+  const hashRoll = (seedId, salt, key) => avalanche32(fnv1a(`${seedId}|${salt}|${key}`)) / 4294967296;
+  function addHalo(set, frame, N, ix, iy) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+      if (frame.inTile(ix + dx, iy + dy)) set.add((iy + dy) * N + ix + dx);
+  }
+  function buildDryHalos(ctx, frame, { moves = null, skip = null, positionOf = null } = {}) {
+    const N = ctx.N, dry = new Set([...(ctx.occupied || []), ...(ctx.routeLane || [])]);
+    if (moves) for (const move of moves) { dry.delete(move.from); dry.add(move.to); }
+    const pos = positionOf || (o => frame.cellOf(o.x, o.y));
+    for (const object of ctx.objects || []) {
+      if (object === skip) continue;
+      const p = pos(object);
+      addHalo(dry, frame, N, p.ix, p.iy);
+    }
+    return dry;
+  }
+  function findMirrorChest(surface, anchor, landmarks, owned = anchor.owned, kinds = ['chest']) {
+    const src = owned && (surface.genObjects || surface.objects || []).find(o =>
+      kinds.includes(o.kind) && o._poiAt === `${anchor.lx},${anchor.ly}`);
+    return (src && (landmarks || []).find(o => o.kind === 'chest' && o.caveOf === src.id)) || null;
+  }
+  function collectAnchorDisc(ctx, out, state, anchor, frame, sourceGrid, sourceOpts,
+    { radius, strict = false, carveWalls = false, checkUnderground = true, mine = false, roundUV = true }) {
+    const W = root.WorldGen, { N, tx, ty, grid, surface } = ctx;
+    const coverage = surface.zone.coverage || surface.zone.idx;
+    const source = checkUnderground ? root.Underground?.surfaceData(surface) : null;
+    const caveOpts = { spawnWhy: ctx.spawnWhy };
+    const half = Math.ceil(radius);
+    const [left, top] = anchor.local(anchor.originX - half * anchor.unit, anchor.originY - half * anchor.unit);
+    const [right, bottom] = anchor.local(anchor.originX + half * anchor.unit, anchor.originY + half * anchor.unit);
+    const cells = [];
+    for (let iy = top; iy <= bottom; iy++) for (let ix = left; ix <= right; ix++) {
+      const u = ((tx * 4096 + (ix + .5) * 4096 / N) - anchor.originX) / anchor.unit;
+      const v = ((ty * 4096 + (iy + .5) * 4096 / N) - anchor.originY) / anchor.unit;
+      if (Math.hypot(u, v) > radius) continue;
+      if (!frame.inTile(ix, iy)) return { cells, reason: 'tile_boundary', left, top, right, bottom };
+      const i = iy * N + ix;
+      if (coverage[i] !== state.index + 1 || out.reserved.has(i)) {
+        if (strict) return { cells, reason: 'ownership', left, top, right, bottom };
+        continue;
+      }
+      const floorOk = grid[i] === W.T.CAVE_FLOOR || (carveWalls && grid[i] === W.T.CAVE_WALL);
+      const projectedStreet = mine && ctx.routeStreetCells?.has(i);
+      const groundOk = floorOk && (projectedStreet
+        ? !!(source && root.Underground.allowed(source, i, true) && W.isSpawnCell(grid, N, N, ix, iy, caveOpts, 'minor'))
+        : (W.isSpawnCell(sourceGrid, N, N, ix, iy, sourceOpts, 'minor')
+          && W.isSpawnCell(sourceGrid, N, N, ix, iy, caveOpts, 'minor')
+          && (!source || root.Underground.allowed(source, i))));
+      if (!groundOk) {
+        if (strict) return { cells, reason: 'blocked_ground', left, top, right, bottom };
+        continue;
+      }
+      cells.push({ i, ix, iy, u: roundUV ? Math.round(u) : u, v: roundUV ? Math.round(v) : v, fu: u, fv: v });
+    }
+    return { cells, reason: null, left, top, right, bottom };
+  }
+  function beginArea(out, state, variant, depth) {
+    const diagnostic = { anchorKey: state.key, variant, status: 'declined', reason: null };
+    out.diagnostics.push(diagnostic);
+    return { ...areaIds(state, depth), diagnostic };
+  }
+  function registerArea(out, anchor, frame, id, kind, state, depth, reserved, extra = {}) {
+    const [ix, iy] = anchor.local(anchor.originX, anchor.originY);
+    const area = { id, kind, anchorKey: state.key, depth, ix, iy, ...frame.centre(ix, iy), reserved, ...extra };
+    out.areas.push(area);
+    for (const i of reserved) out.reserved.add(i);
+    return area;
+  }
+  // 5 composable shape primitives (`blobs`, `rings`, `stripes`, `rays`, `pick`)
+  // driving all 13 themed cave groves via GROVE_RECIPES.
+  const GROVE_RECIPES = Object.freeze({
+    moss_garden: [
+      ['blobs', 'mossC', 5, { spread: [1.4, 1.3], skip: ['moss', .25] }, (c, a, h) =>
+        h.d > h.s * .72 && a.roll('edge', c.u, c.v) < .4
+          ? (a.roll('mr', c.u, c.v) < .3 ? a.mineral(c, 'mossy_rock') : a.put(c, 'mushroom'))
+          : a.plant(c, 'slime_slick', 'green_slick')],
+    ],
+    rat_cache_den: [
+      ['rings', { rRange: [3.6, 5], rot: 'rot', half: 1.35, lt: ['rat', .8] }, (c, a, st) =>
+        st.n < 5 && a.roll('barrel', c.u, c.v) < .45 ? (a.pot(c), st.n++) : a.mineral(c)],
+      ['blobs', 'slickC', 2, { square: 1, lt: ['slick', .7] }, ['plant', 'slime_slick', 'green_slick']],
+    ],
+    glowworm_grotto: [
+      ['rays', { chords: 3, rot: 'chord', maxR: 9, tol: .6, skip: ['glow', .18] }, (c, a) =>
+        (c.u + c.v) % 7 === 3 && a.roll('orb', c.u, c.v) < .5
+          ? a.plant(c, 'mushroom_bush', 'green_orb') : a.plant(c, 'mushroom', 'luminous_bulbs')],
+      ['pick', 'rockC', 5, null, ['mineral']],
+    ],
+    echo_hollow: [
+      ['rings', { radii: [4, 6, 8], tol: .45, gt: ['echo', .35] }, ['put', 'stakes']],
+      ['pick', 'dustC', 7, null, ['mineral', 'dusty_stones']],
+      ['pick', [[-3, -3, ['plant', 'mushroom_bush', 'green_orb']]]],
+    ],
+    fossil_ridge: [
+      ['stripes', { mode: 'sum', period: 6, jitter: ['fj', 3], bands: [1, 4],
+        out: (c, a) => a.roll('fr', c.u, c.v) < .05 && a.mineral(c) }, (c, a) =>
+        a.roll('ff', c.u, c.v) < .35 ? a.mineral(c) : a.roll('fg', c.u, c.v) > .93 && a.gem(c)],
+    ],
+    petrified_grove: [
+      ['rings', { radii: [5.5], tol: .55, gt: ['pg', .25] }, (c, a) =>
+        a.roll('pt', c.u, c.v) < .7 ? a.plant(c, 'shrub', 'mossy_tree') : a.mineral(c)],
+      ['rings', { radii: [8], tol: .45, lt: ['pm', .35] }, ['put', 'mushroom']],
+      ['rings', { minR: -1, lt: ['ps', .05] }, ['mineral']],
+    ],
+    ember_sanctum: [
+      ['rays', { spokes: 6, off: Math.PI / 6, radii: [3.2, 5.2, 7.2], skip: ['es', .15] }, ['plant', 'torch', 'flame_pillar']],
+      ['rays', { spokes: 6, off: Math.PI / 2, radii: [4.2] }, ['plant', 'torch', 'upright_flame']],
+      ['rings', { minR: 7, lt: ['er', .3] }, ['mineral', 'fire_rock']],
+    ],
+    obsidian_garden: [
+      ['stripes', { mode: 'diff', period: 7, maxBand: 1 }, (c, a) =>
+        Math.abs(c.u) > 8 && a.roll('ou', c.u, c.v) > .7
+          ? a.pot(c, 'street_decor_dark_urn') : a.roll('og', c.u, c.v) < .33 && a.plant(c, 'rubble', 'dark_rubble')],
+      ['pick', 'crest', 2, c => ((c.u - c.v) % 7 + 7) % 7 <= 1, ['gem']],
+    ],
+    salamander_nest: [
+      ['rings', { rRange: [3.4, 6.6], spiral: [3.4, .3, .5, .35] }, ['pot', 'clay_pot']],
+      ['pick', 'rockC', 7, c => Math.hypot(c.u, c.v) > 7, ['mineral', 'fire_rock']],
+      ['pick', [[0, -8, ['plant', 'torch', 'flame_pillar']]]],
+    ],
+    bone_hoard: [
+      ['rings', { arcs: [[0, 5, 3.4], [1, 7, 2.6]], rot: 'brot', tol: .6, lt: ['bone', .8] }, ['plant', 'bone_fragments', 'bone_fragments']],
+      ['pick', 'bowlC', 3, null, ['plant', 'golden_bowl', 'golden_bowl']],
+      ['pick', 'rubC', 5, c => Math.hypot(c.u, c.v) > 7, ['plant', 'rubble', 'dark_rubble']],
+    ],
+    web_gallery: [
+      ['stripes', { mode: 'braid', salt: 'silk' }, (c, a) =>
+        a.roll('silk', c.u, c.v) < .35 ? a.put(c, 'stakes') : a.plant(c, 'creeping_vine')],
+      ['pick', 'huskC', 4, null, ['plant', 'bone_fragments', 'bone_fragments']],
+    ],
+    egg_nursery: [
+      ['rings', { radii: [3.4], tol: .5, excl: [Math.PI / 2, .45], lt: ['en1', .55] }, ['pot', 'clay_pot']],
+      ['rings', { radii: [5.4], tol: .5, excl: [Math.PI / 2, .45], lt: ['en2', .3] }, ['pot', 'clay_pot']],
+      ['rings', { minR: 7, excl: [Math.PI / 2, .45], lt: ['er', .2] }, ['mineral', 'fire_rock']],
+      ['pick', [[-7, 3, ['plant', 'rubble', 'dark_rubble']], [7, -3, ['plant', 'golden_bowl', 'golden_bowl']]]],
+    ],
+    obsidian_vault: [
+      ['rings', { usable: true, box: true, radii: [3], tol: 0, noCross: true }, ['mineral']],
+      ['pick', 'vaultC', 3, c => Math.max(Math.abs(c.u), Math.abs(c.v)) < 3,
+        [['pot', 'street_decor_dark_urn'], ['pot', 'street_decor_dark_urn'], ['plant', 'golden_bowl', 'golden_bowl']]],
+    ],
+  });
+  function runGroveRecipe(kind, a) {
+    const emit = (c, spec, ex) => !c || !spec ? null : typeof spec === 'function' ? spec(c, a, ex) : a[spec[0]](c, ...spec.slice(1));
+    const gate = (o, c) => (!o.gt || a.roll(o.gt[0], c.u, c.v) > o.gt[1]) && (!o.lt || a.roll(o.lt[0], c.u, c.v) < o.lt[1]);
+    for (const [op, p1, p2, p3, p4] of GROVE_RECIPES[kind] || []) {
+      if (op === 'blobs') {
+        const picked = a.order(a.open, p1).slice(0, p2);
+        if (p3.square) {
+          for (const k of picked) for (let dy = -p3.square; dy <= p3.square; dy++) for (let dx = -p3.square; dx <= p3.square; dx++)
+            if (a.roll(p3.lt[0], k.u + dx, k.v + dy) < p3.lt[1]) emit(a.at(k.u + dx, k.v + dy), p4);
+        } else {
+          const centres = picked.map(c => ({ c, s: p3.spread[0] + a.roll('spread', c.u, c.v) * p3.spread[1] }));
+          for (const c of a.open) {
+            let best = null;
+            for (const k of centres) { const d = Math.hypot(c.u - k.c.u, c.v - k.c.v); if (d <= k.s && (!best || d < best.d)) best = { d, s: k.s }; }
+            if (best && a.roll(p3.skip[0], c.u, c.v) >= p3.skip[1]) emit(c, p4, best);
+          }
+        }
+      } else if (op === 'rings') {
+        const o = p1, st = { n: 0 }, list = o.usable ? a.usable : a.open;
+        const bands = o.arcs ? o.arcs.map(([k, R, span]) => ({ R, base: a.roll(o.rot, k, 0) * Math.PI * 2, half: span / 2 }))
+          : (o.radii || [null]).map(R => ({ R, base: o.rot ? a.roll(o.rot, 0, 0) * Math.PI * 2 : null, half: o.half }));
+        for (const b of bands) for (const c of list) {
+          if (o.noCross && (Math.abs(c.u) <= 1 || Math.abs(c.v) <= 1)) continue;
+          const r = o.box ? Math.max(Math.abs(c.u), Math.abs(c.v)) : Math.hypot(c.u, c.v), th = Math.atan2(c.v, c.u);
+          if (o.excl && angDist(th, o.excl[0]) < o.excl[1]) continue;
+          if (o.rRange ? (r < o.rRange[0] || r > o.rRange[1]) : b.R != null ? Math.abs(r - b.R) > o.tol : r <= o.minR) continue;
+          if (b.base != null && angDist(th, b.base) >= b.half) continue;
+          if (o.spiral && angDist(th, ((r - o.spiral[0]) / o.spiral[1]) * o.spiral[2]) >= o.spiral[3]) continue;
+          if (gate(o, c)) emit(c, p2, st);
+        }
+      } else if (op === 'stripes') {
+        const o = p1, off = o.mode === 'braid' ? fnv1a(`${a.seedId}|${o.salt}`) % 17 : 0;
+        for (const c of a.open) {
+          const hit = o.mode === 'braid' ? mazeWallAt(c.u + off, c.v + off)
+            : o.mode === 'diff' ? ((c.u - c.v) % o.period + o.period) % o.period <= o.maxBand
+            : o.bands.includes(Math.floor((c.u + c.v + (o.jitter ? Math.round((a.roll(o.jitter[0], c.u, c.v) - .5) * o.jitter[1]) : 0)) / o.period));
+          if (hit) emit(c, p2); else if (o.out) emit(c, o.out);
+        }
+      } else if (op === 'rays') {
+        const o = p1;
+        if (o.spokes) {
+          for (let k = 0; k < o.spokes; k++) for (const R of o.radii) {
+            if (o.skip && a.roll(o.skip[0], k, R) < o.skip[1]) continue;
+            const ang = k * Math.PI * 2 / o.spokes + o.off;
+            emit(a.at(Math.round(Math.cos(ang) * R), Math.round(Math.sin(ang) * R)), p2);
+          }
+        } else for (let k = 0; k < o.chords; k++) {
+          const ang = a.roll(o.rot, k, 0) * Math.PI * 2;
+          for (const c of a.open)
+            if (Math.hypot(c.u, c.v) <= o.maxR && Math.abs(c.u * Math.sin(ang) - c.v * Math.cos(ang)) <= o.tol
+                && a.roll(o.skip[0], c.u, c.v) >= o.skip[1]) emit(c, p2);
+        }
+      } else if (op === 'pick') {
+        if (Array.isArray(p1)) { for (const [u, v, spec] of p1) emit(a.at(u, v), spec); continue; }
+        const picked = a.order(p3 ? a.open.filter(p3) : a.open, p1).slice(0, p2);
+        const per = Array.isArray(p4) && Array.isArray(p4[0]);
+        picked.forEach((c, i) => emit(c, per ? p4[i] : p4));
+      }
+    }
+  }
   function plan(ctx) {
     const out = { reserved: new Set(), quicksand: new Set(), areas: [], diagnostics: [], terrain: new Map(), objects: [], wildplants: [], moves: [], replacements: [], encounters: [] };
     const WG = root.WorldGen, V = root.ZoneVariants;
@@ -108,7 +315,6 @@
     const source = field.caveSource || surface.caveSource || surface;
     const sourceGrid = source.baseGrid || source.grid;
     if (!sourceGrid) return out;
-    const occupied = ctx.occupied || new Set();
     const frame = WG.tileFrame({ cellsPerEdge: N }, tx, ty, tileEdgeM);
     const landmarks = ctx.objects || [];
     const halo = (ix, iy) => {
@@ -121,7 +327,6 @@
     };
     const positionOf = object => out.moves.find(move => move.object === object) || frame.cellOf(object.x, object.y);
     const sourceOpts = { gameplayTiers: surface.gameplayTiers || source.gameplayTiers, spawnWhy: source.spawnWhy || surface.spawnWhy, roadMask: surface.roadMask };
-    const caveOpts = { spawnWhy: ctx.spawnWhy };
     // Coverage resolves ownership; identity order also makes diagnostics and
     // output order stable when a tile's anchor array is reordered.
     const anchors = (field.anchors || []).map((anchor, index) => ({ anchor, index, key: V.identity(anchor) }))
@@ -132,56 +337,25 @@
       if (variant === 'dungeon_maze') { planMaze(ctx, out, s, a, frame, sourceGrid, sourceOpts); continue; }
       if (ISLANDS[variant]) { planIsland(ctx, out, s, a, frame, sourceGrid, sourceOpts); continue; }
       if (variant !== SPRING.id) { planNexus(ctx, out, s, a, frame, sourceGrid, sourceOpts); continue; }
-      const radius = SPRING.stoneRadius + SPRING.ringHalfWidth;
-      const half = Math.ceil(radius);
-      const [left, top] = a.local(a.originX - half * a.unit, a.originY - half * a.unit);
-      const [right, bottom] = a.local(a.originX + half * a.unit, a.originY + half * a.unit);
-      const diagnostic = { anchorKey: s.key, variant: SPRING.id, status: 'declined', reason: null };
-      out.diagnostics.push(diagnostic);
-      const cells = [];
-      let reason = null;
-      for (let iy = top; iy <= bottom && !reason; iy++) for (let ix = left; ix <= right; ix++) {
-        const u = ((tx * 4096 + (ix + 0.5) * 4096 / N) - a.originX) / a.unit;
-        const v = ((ty * 4096 + (iy + 0.5) * 4096 / N) - a.originY) / a.unit;
-        if (Math.hypot(u, v) > radius) continue;
-        if (!frame.inTile(ix, iy)) { reason = 'tile_boundary'; break; }
-        const i = iy * N + ix;
-        if (coverage[i] !== s.index + 1 || out.reserved.has(i)) { reason = 'ownership'; break; }
-        if ((grid[i] !== WG.T.CAVE_FLOOR && !(profile.carveWalls && grid[i] === WG.T.CAVE_WALL)) ||
-            !WG.isSpawnCell(sourceGrid, N, N, ix, iy, sourceOpts, 'minor') ||
-            !WG.isSpawnCell(sourceGrid, N, N, ix, iy, caveOpts, 'minor')) { reason = 'blocked_ground'; break; }
-        const material = materialAt(u, v);
-        cells.push({ i, ix, iy, u, v, material });
-      }
+      const { id, diagnostic } = beginArea(out, s, SPRING.id, depth);
+      const { cells, reason } = collectAnchorDisc(ctx, out, s, a, frame, sourceGrid, sourceOpts,
+        { radius: SPRING.stoneRadius + SPRING.ringHalfWidth, strict: true, carveWalls: !!profile.carveWalls, checkUnderground: false, roundUV: false });
       if (reason) { diagnostic.reason = reason; continue; }
+      for (const c of cells) c.material = materialAt(c.u, c.v);
       if (profile.carveWalls && !cells.some(c => grid[c.i] === WG.T.CAVE_FLOOR)) {
         diagnostic.reason = 'no_floor_access'; continue;
       }
       const byCell = new Map(cells.map(c => [c.i, c]));
       const wet = i => ['source', 'water'].includes(byCell.get(i)?.material);
-      // A grove's own mirrored reward can move to its bank; unrelated caches
-      // and stairs remain fixed. Surface dressing uses this same POI match.
-      const sourceChest = s.anchor.owned && (surface.genObjects || surface.objects || []).find(o =>
-        o.kind === 'chest' && o._poiAt === `${s.anchor.lx},${s.anchor.ly}`);
-      const mirror = sourceChest && landmarks.find(o => o.kind === 'chest' && o.caveOf === sourceChest.id);
+      const mirror = findMirrorChest(surface, s.anchor, landmarks);
       const old = mirror && positionOf(mirror);
       const oldHalo = old && halo(old.ix, old.iy);
       const relocating = oldHalo && oldHalo.some(wet);
-      const dry = new Set([...occupied, ...(ctx.routeLane || [])]);
-      for (const move of out.moves) { dry.delete(move.from); dry.add(move.to); }
+      const dry = buildDryHalos(ctx, frame, { moves: out.moves, skip: relocating ? mirror : null, positionOf });
       if (relocating) dry.delete(old.iy * N + old.ix);
-      for (const object of landmarks) {
-        if (relocating && object === mirror) continue;
-        const p = positionOf(object);
-        // Preserve boundary landmarks too; their in-tile approach still counts.
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          if (frame.inTile(p.ix + dx, p.iy + dy)) dry.add((p.iy + dy) * N + p.ix + dx);
-        }
-      }
       let move = null;
       if (relocating) {
-        // Prefer the east bank, then the other cardinal banks. The reward's
-        // dry approach suppresses authored mushrooms just like any landmark.
+        // Prefer the east bank, then the other cardinal banks.
         for (const [u, v] of [[5, 0], [0, 5], [-5, 0], [0, -5]]) {
           const [ix, iy] = a.local(a.originX + u * a.unit, a.originY + v * a.unit);
           const to = iy * N + ix, access = halo(ix, iy);
@@ -193,15 +367,9 @@
         if (!move) { diagnostic.reason = 'mirror_bank_blocked'; continue; }
       }
       if (cells.some(c => wet(c.i) && dry.has(c.i))) { diagnostic.reason = 'landmark_pool'; continue; }
-      // Commit proposed movement to the plan only after the whole area passes.
       if (move) out.moves.push(move);
-      const id = `cave_area|${s.key}|${depth}`;
-      const reserved = new Set(cells.map(c => c.i));
-      const [centreX, centreY] = a.local(a.originX, a.originY);
-      out.areas.push({ id, kind: SPRING.id, anchorKey: s.key, depth, ix: centreX, iy: centreY,
-        ...frame.centre(centreX, centreY), reserved });
+      const area = registerArea(out, a, frame, id, SPRING.id, s, depth, new Set(cells.map(c => c.i)));
       for (const c of cells) {
-        out.reserved.add(c.i);
         if (grid[c.i] === WG.T.CAVE_WALL) out.terrain.set(c.i, WG.T.CAVE_FLOOR);
         if (c.material === 'source' || c.material === 'water') {
           out.terrain.set(c.i, c.material === 'source' ? WG.T.CAVE_WALL : WG.T.WATER);
@@ -214,7 +382,7 @@
         if (c.material === 'mushroom') out.wildplants.push(WG.makeWildplant('mushroom', p.x, p.y, slotId, extra));
         else out.objects.push(WG.makeObject('mineralrock', p.x, p.y, slotId, { ...extra, requiredTier: 1, caveVariant: 0 }));
       }
-      addEncounters(ctx, out, out.areas[out.areas.length - 1], cells, dry,
+      addEncounters(ctx, out, area, cells, dry,
         [[-4,-2],[4,-2],[-4,2],[4,2],[-6,0],[0,6]].map(([u,v]) => ({u,v,kind:'skeleton',hidden:true,dormant:true,revealDistanceCells:1})));
       diagnostic.status = 'placed';
     }
@@ -242,62 +410,26 @@
     const W = root.WorldGen, { N, tx, ty, depth, grid, surface } = ctx;
     const kind = select(state.anchor, depth), spec = ISLANDS[kind];
     const coverage = surface.zone.coverage || surface.zone.idx;
-    const id = `cave_area|${state.key}|${depth}`;
-    const seedId = `cave_area|${state.key}|${W.floorProfile(depth).generationDepth ?? depth}`;
-    const roll = (salt, key) => avalanche32(fnv1a(`${seedId}|${salt}|${key}`)) / 4294967296;
-    const diagnostic = { anchorKey: state.key, variant: kind, status: 'declined', reason: null };
-    out.diagnostics.push(diagnostic);
+    const { id, seedId, diagnostic } = beginArea(out, state, kind, depth);
+    const roll = (salt, key) => hashRoll(seedId, salt, key);
     const radius = spec.islandRadius + spec.moatWidth + spec.jitter + .5;
-    const half = Math.ceil(radius);
-    const [left, top] = anchor.local(anchor.originX - half * anchor.unit, anchor.originY - half * anchor.unit);
-    const [right, bottom] = anchor.local(anchor.originX + half * anchor.unit, anchor.originY + half * anchor.unit);
-    const source = root.Underground?.surfaceData(surface);
-    const cells = [];
-    let reason = null;
-    for (let iy = top; iy <= bottom && !reason; iy++) for (let ix = left; ix <= right; ix++) {
-      const u = ((tx * 4096 + (ix + .5) * 4096 / N) - anchor.originX) / anchor.unit;
-      const v = ((ty * 4096 + (iy + .5) * 4096 / N) - anchor.originY) / anchor.unit;
-      if (Math.hypot(u, v) > radius) continue;
-      if (!frame.inTile(ix, iy)) { reason = 'tile_boundary'; break; }
-      const i = iy * N + ix;
-      if (coverage[i] !== state.index + 1 || out.reserved.has(i)) { reason = 'ownership'; break; }
-      if (grid[i] !== W.T.CAVE_FLOOR ||
-          !W.isSpawnCell(sourceGrid, N, N, ix, iy, sourceOpts, 'minor') ||
-          !W.isSpawnCell(sourceGrid, N, N, ix, iy, { spawnWhy: ctx.spawnWhy }, 'minor') ||
-          (source && !root.Underground.allowed(source, i))) { reason = 'blocked_ground'; break; }
-      cells.push({ i, ix, iy, u: Math.round(u), v: Math.round(v), fu: u, fv: v });
-    }
+    const { cells, reason, left, top, right, bottom } = collectAnchorDisc(ctx, out, state, anchor, frame, sourceGrid, sourceOpts,
+      { radius, strict: true, carveWalls: false, checkUnderground: true, roundUV: true });
     if (reason) { diagnostic.reason = reason; return; }
-    const band = c => {
+    const kindOf = new Map();
+    for (const c of cells) {
       const th = Math.round(Math.atan2(c.fv, c.fu) * 100) / 100;
       const inner = spec.islandRadius + (roll('in', th) * 2 - 1) * spec.jitter;
       const outer = inner + spec.moatWidth + (roll('out', th) * 2 - 1) * spec.jitter * .5;
-      return Math.hypot(c.fu, c.fv) <= inner ? 'island'
-        : Math.hypot(c.fu, c.fv) <= outer ? 'moat' : null;
-    };
-    const byCell = new Map(cells.map(c => [c.i, c]));
-    const kindOf = new Map();
-    for (const c of cells) {
-      const b = band(c);
+      const r = Math.hypot(c.fu, c.fv), b = r <= inner ? 'island' : r <= outer ? 'moat' : null;
       if (b === 'moat' && spec.crossings.some(([du, dv]) =>
         Math.abs(c.fu * dv - c.fv * du) <= .5 && c.fu * du + c.fv * dv > 0)) {
-        kindOf.set(c.i, 'stone'); // the only crossing: whole lane cells
+        kindOf.set(c.i, 'stone');
       } else if (b) kindOf.set(c.i, b);
     }
-    const wet = i => kindOf.get(i) === 'moat';
-    // Landmark halos (stairs, caches, routes) must never land in the moat.
-    const dry = new Set([...(ctx.occupied || []), ...(ctx.routeLane || [])]);
-    for (const object of ctx.objects || []) {
-      const p = frame.cellOf(object.x, object.y);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
-        if (frame.inTile(p.ix + dx, p.iy + dy)) dry.add((p.iy + dy) * N + p.ix + dx);
-    }
-    if (cells.some(c => wet(c.i) && dry.has(c.i))) { diagnostic.reason = 'landmark_pool'; return; }
-    // The grove's mirrored cache becomes the island's focal chest when one
-    // survives; no mirror means the island stands without one (never minted).
-    const sourceChest = state.anchor.owned && (surface.genObjects || surface.objects || []).find(o =>
-      o.kind === 'chest' && o._poiAt === `${state.anchor.lx},${state.anchor.ly}`);
-    const mirror = sourceChest && (ctx.objects || []).find(o => o.kind === 'chest' && o.caveOf === sourceChest.id);
+    const dry = buildDryHalos(ctx, frame);
+    if (cells.some(c => kindOf.get(c.i) === 'moat' && dry.has(c.i))) { diagnostic.reason = 'landmark_pool'; return; }
+    const mirror = findMirrorChest(surface, state.anchor, ctx.objects);
     const old = mirror && frame.cellOf(mirror.x, mirror.y);
     const focus = cells.find(c => c.u === 0 && c.v === 0) ||
       cells.filter(c => kindOf.get(c.i) === 'island').sort((a, b) => Math.hypot(a.fu, a.fv) - Math.hypot(b.fu, b.fv))[0];
@@ -305,14 +437,9 @@
     if (mirror && old) out.moves.push({ object: mirror, from: old.iy * N + old.ix, to: focus.i,
       ...frame.centre(focus.ix, focus.iy), ix: focus.ix, iy: focus.iy });
     const reserved = new Set(cells.map(c => c.i));
-    const [cx, cy] = anchor.local(anchor.originX, anchor.originY);
-    const area = { id, kind, anchorKey: state.key, depth, ix: cx, iy: cy,
-      ...frame.centre(cx, cy), reserved, moat: new Set([...kindOf].filter(([, k]) => k === 'moat').map(([i]) => i)) };
-    out.areas.push(area);
-    for (const c of cells) {
-      out.reserved.add(c.i);
-      if (kindOf.get(c.i) === 'moat') out.terrain.set(c.i, W.T[spec.terrain]);
-    }
+    const area = registerArea(out, anchor, frame, id, kind, state, depth, reserved,
+      { moat: new Set([...kindOf].filter(([, k]) => k === 'moat').map(([i]) => i)) });
+    for (const c of cells) if (kindOf.get(c.i) === 'moat') out.terrain.set(c.i, W.T[spec.terrain]);
     // Bank props ring the moat on unclaimed floor; lanes stay clear.
     const used = new Set(dry);
     for (let iy = top - 2; iy <= bottom + 2; iy++) for (let ix = left - 2; ix <= right + 2; ix++) {
@@ -327,18 +454,14 @@
       if (reserved.has(i) || used.has(i) || coverage[i] !== state.index + 1 ||
           grid[i] !== W.T.CAVE_FLOOR) continue;
       used.add(i);
-      const p = frame.centre(ix, iy);
-      if (spec.bankRock) out.objects.push(W.makeObject('mineralrock', p.x, p.y,
-        `${id}|${Math.round(u)},${Math.round(v)}|bank`, { _ix: ix, _iy: iy, _cave: true, caveArea: id, depth,
-          requiredTier: 1, yieldTier: 1, _streetArt: spec.bankArt[depth] }));
-      else out.wildplants.push(W.makeWildplant(spec.bankCrop[depth], p.x, p.y,
-        `${id}|${Math.round(u)},${Math.round(v)}|bank`, { _ix: ix, _iy: iy, _cave: true, caveArea: id, depth,
-          _streetArt: spec.bankArt[depth] }));
+      const p = frame.centre(ix, iy), slot = `${id}|${Math.round(u)},${Math.round(v)}|bank`;
+      const extra = { _ix: ix, _iy: iy, _cave: true, caveArea: id, depth, _streetArt: spec.bankArt[depth] };
+      if (spec.bankRock) out.objects.push(W.makeObject('mineralrock', p.x, p.y, slot, { ...extra, requiredTier: 1, yieldTier: 1 }));
+      else out.wildplants.push(W.makeWildplant(spec.bankCrop[depth], p.x, p.y, slot, extra));
     }
     seatEncounters(ctx, out, area, cells, dry, kind, seedId, depth);
     diagnostic.status = 'placed';
   }
-  function landmarksOf(ctx) { return ctx.objects || []; }
   // Fixed authored seats plus the signature roll share one matcher; `salt`
   // keeps signature ids distinct from fixed seats across reloads.
   function seatEncounters(ctx, out, area, cells, dry, kind, seedId, depth) {
@@ -356,7 +479,7 @@
   function rollSignatures(ctx, out, area, cells, dry, kind, seedId, depth) {
     const spread = [[-7, -3], [7, -3], [-7, 4], [7, 4], [0, -7], [0, 7], [-3, -7], [3, 7]];
     for (const [n, set] of (SIGNATURES[kind] || []).entries()) {
-      if (avalanche32(fnv1a(`${seedId}|signature|${n}`)) / 4294967296 >= (set.chance ?? 1)) continue;
+      if (hashRoll(seedId, 'signature', n) >= (set.chance ?? 1)) continue;
       const kinds = set.byDepth?.[depth] || set.byDepth?.[Math.min(...Object.keys(set.byDepth))] || set.kinds;
       const seats = [];
       for (let k = 0; k < (set.count || 1); k++) seats.push({
@@ -369,37 +492,13 @@
   // blocked building remains an island in a chamber, never a carving target.
   // Mine regions claim only the existing floor: ore does not dig its own access.
   function planNexus(ctx, out, state, anchor, frame, sourceGrid, sourceOpts) {
-    const W = root.WorldGen, { N, tx, ty, depth, grid, surface } = ctx;
+    const W = root.WorldGen, { N, tx, ty, depth, grid } = ctx;
     const profile = W.floorProfile(depth).caveAreas;
     const kind = select(state.anchor, depth), mine = kind === 'mine_tunnels';
-    const coverage = surface.zone.coverage || surface.zone.idx;
-    const id = `cave_area|${state.key}|${depth}`;
-    const seedId = `cave_area|${state.key}|${W.floorProfile(depth).generationDepth ?? depth}`;
-    const diagnostic = { anchorKey: state.key, variant: kind, status: 'declined', reason: null };
-    out.diagnostics.push(diagnostic);
-    const cells = [], radius = SPRING.stoneRadius + SPRING.ringHalfWidth;
-    const [left, top] = anchor.local(anchor.originX - 9 * anchor.unit, anchor.originY - 9 * anchor.unit);
-    const [right, bottom] = anchor.local(anchor.originX + 9 * anchor.unit, anchor.originY + 9 * anchor.unit);
-    const source = root.Underground?.surfaceData(surface);
-    for (let iy = top; iy <= bottom; iy++) for (let ix = left; ix <= right; ix++) {
-      const u = ((tx * 4096 + (ix + .5) * 4096 / N) - anchor.originX) / anchor.unit;
-      const v = ((ty * 4096 + (iy + .5) * 4096 / N) - anchor.originY) / anchor.unit;
-      if (Math.hypot(u, v) > radius) continue;
-      if (!frame.inTile(ix, iy)) { diagnostic.reason = 'tile_boundary'; return; }
-      const i = iy * N + ix;
-      if (coverage[i] !== state.index + 1 || out.reserved.has(i)) continue;
-      if (grid[i] !== W.T.CAVE_FLOOR && (mine || !profile.carveWalls || grid[i] !== W.T.CAVE_WALL)) continue;
-      const projectedStreet = mine && ctx.routeStreetCells?.has(i);
-      if (projectedStreet) {
-        // The route prepass already proved this is an eligible small street;
-        // only its existing cave floor is usable, never the neighbouring walls.
-        if (!source || !root.Underground.allowed(source, i, true) ||
-            !W.isSpawnCell(grid, N, N, ix, iy, {spawnWhy:ctx.spawnWhy}, 'minor')) continue;
-      } else if (!W.isSpawnCell(sourceGrid, N, N, ix, iy, sourceOpts, 'minor') ||
-          !W.isSpawnCell(sourceGrid, N, N, ix, iy, {spawnWhy:ctx.spawnWhy}, 'minor') ||
-          (source && !root.Underground.allowed(source, i))) continue;
-      cells.push({ i, ix, iy, u: Math.round(u), v: Math.round(v) });
-    }
+    const { id, seedId, diagnostic } = beginArea(out, state, kind, depth);
+    const { cells, reason } = collectAnchorDisc(ctx, out, state, anchor, frame, sourceGrid, sourceOpts,
+      { radius: SPRING.stoneRadius + SPRING.ringHalfWidth, strict: false, carveWalls: !mine && !!profile.carveWalls, checkUnderground: true, mine, roundUV: true });
+    if (reason) { diagnostic.reason = reason; return; }
     if (cells.length < (mine ? 8 : 45)) { diagnostic.reason = 'insufficient_ground'; return; }
     // A chamber must be reachable from existing geology floor. Flood within
     // candidate ground; disconnected fragments do not mint duplicate budgets.
@@ -416,20 +515,9 @@
     }
     const usable = cells.filter(c => reached.has(c.i));
     if (usable.length < (mine ? 8 : 45)) { diagnostic.reason = 'insufficient_connected_ground'; return; }
-    const [ix, iy] = anchor.local(anchor.originX, anchor.originY);
-    const area = { id, kind, anchorKey: state.key, depth, ix, iy, ...frame.centre(ix, iy), reserved: reached };
-    out.areas.push(area);
-    for (const c of usable) {
-      out.reserved.add(c.i);
-      if (grid[c.i] === W.T.CAVE_WALL) out.terrain.set(c.i, W.T.CAVE_FLOOR);
-    }
-    const dry = new Set([...(ctx.occupied || []), ...(ctx.routeLane || [])]);
-    for (const object of ctx.objects || []) {
-      const p = frame.cellOf(object.x, object.y);
-      for (let dy=-1;dy<=1;dy++) for (let dx=-1;dx<=1;dx++)
-        if (frame.inTile(p.ix+dx,p.iy+dy)) dry.add((p.iy+dy)*N+p.ix+dx);
-    }
-    const used = new Set(dry);
+    const area = registerArea(out, anchor, frame, id, kind, state, depth, reached);
+    for (const c of usable) if (grid[c.i] === W.T.CAVE_WALL) out.terrain.set(c.i, W.T.CAVE_FLOOR);
+    const dry = buildDryHalos(ctx, frame), used = new Set(dry);
     const cross = c => Math.abs(c.u) <= 1 || Math.abs(c.v) <= 1;
     const court = c => !mine && Math.hypot(c.u,c.v) < 3;
     const free = c => !used.has(c.i) && (mine || !cross(c));
@@ -552,141 +640,23 @@
       const count=Math.max(1,Math.round(usable.length*BUDGETS.harvest/BUDGETS.referenceCells));
       for(const c of order(usable.filter(c=>free(c)&&!court(c)), 'beds').slice(0,count)) put(c,'mushroom');
     } else if (SEATS[kind]) {
-      // The four-per-floor grove program: seeded theme patterns (the same
-      // shapes the preview bakes) seated through the street art table, so no
-      // new art ships. Court and approach lanes stay clear by the shared
-      // free()/cross() contract above.
-      const roll = (salt, u, v) => avalanche32(fnv1a(`${seedId}|${salt}|${u},${v}`)) / 4294967296;
-      const angDist = (a, b) => { const d = Math.abs(a - b) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d); };
-      const plant = (c, crop, art) => { if (!c || used.has(c.i)) return;
-        const p = frame.centre(c.ix, c.iy);
-        out.wildplants.push(W.makeWildplant(crop, p.x, p.y, `${id}|${c.u},${c.v}|${crop}`,
-          { _ix: c.ix, _iy: c.iy, _cave: true, caveArea: id, depth, ...(art ? { _streetArt: art } : {}) }));
-        used.add(c.i); };
-      const mineral = (c, art, extra = {}) =>
-        put(c, 'mineralrock', { requiredTier: 1, caveVariant: 0, ...(art ? { _streetArt: art, yieldTier: 1 } : {}), ...extra });
-      const pot = (c, style) => put(c, 'chest', { barrel: true, ...(style ? { barrelStyle: style } : {}) });
-      const gem = c => { const g = root.Underground.gem(depth, `${id}|${c.u},${c.v}`); if (g) put(c, 'mineralrock', g); };
-      const at = (u, v) => open.find(c => Math.abs(c.u - u) < .51 && Math.abs(c.v - v) < .51);
       const open = usable.filter(c => free(c) && !court(c));
-      if (kind === 'moss_garden') {
-        const centres = order(open, 'mossC').slice(0, 5).map(c => ({ c, s: 1.4 + roll('spread', c.u, c.v) * 1.3 }));
-        for (const c of open) {
-          let best = null;
-          for (const k of centres) { const d = Math.hypot(c.u - k.c.u, c.v - k.c.v); if (d <= k.s && (!best || d < best.d)) best = { d: d, s: k.s }; }
-          if (!best || roll('moss', c.u, c.v) < .25) continue;
-          if (best.d > best.s * .72 && roll('edge', c.u, c.v) < .4)
-            roll('mr', c.u, c.v) < .3 ? mineral(c, 'mossy_rock') : put(c, 'mushroom');
-          else plant(c, 'slime_slick', 'green_slick');
-        }
-      } else if (kind === 'rat_cache_den') {
-        const base = roll('rot', 0, 0) * Math.PI * 2;
-        let barrels = 0;
-        for (const c of open) {
-          const r = Math.hypot(c.u, c.v), th = Math.atan2(c.v, c.u);
-          if (r >= 3.6 && r <= 5 && angDist(th, base) < 1.35 && roll('rat', c.u, c.v) < .8)
-            barrels < 5 && roll('barrel', c.u, c.v) < .45 ? (pot(c), barrels++) : mineral(c);
-        }
-        for (const k of order(open, 'slickC').slice(0, 2))
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
-            if (roll('slick', k.u + dx, k.v + dy) < .7) plant(at(k.u + dx, k.v + dy), 'slime_slick', 'green_slick');
-      } else if (kind === 'glowworm_grotto') {
-        for (let k = 0; k < 3; k++) {
-          const a = roll('chord', k, 0) * Math.PI * 2;
-          for (const c of open) {
-            const r = Math.hypot(c.u, c.v);
-            if (r > 9 || Math.abs(c.u * Math.sin(a) - c.v * Math.cos(a)) > .6 || roll('glow', c.u, c.v) < .18) continue;
-            if ((c.u + c.v) % 7 === 3 && roll('orb', c.u, c.v) < .5) plant(c, 'mushroom_bush', 'green_orb');
-            else plant(c, 'mushroom', 'luminous_bulbs');   // a pale cluster picks like a cap
-          }
-        }
-        for (const c of order(open, 'rockC').slice(0, 5)) mineral(c);
-      } else if (kind === 'echo_hollow') {
-        for (const R of [4, 6, 8]) for (const c of open)
-          if (Math.abs(Math.hypot(c.u, c.v) - R) <= .45 && roll('echo', c.u, c.v) > .35) put(c, 'stakes');
-        for (const c of order(open, 'dustC').slice(0, 7)) mineral(c, 'dusty_stones');
-        plant(at(-3, -3), 'mushroom_bush', 'green_orb'); // the gong seat's glow
-      } else if (kind === 'fossil_ridge') {
-        for (const c of open) {
-          const band = Math.floor((c.u + c.v + Math.round((roll('fj', c.u, c.v) - .5) * 3)) / 6);
-          if (band !== 1 && band !== 4) { if (roll('fr', c.u, c.v) < .05) mineral(c); continue; }
-          if (roll('ff', c.u, c.v) < .35) mineral(c); // fossil seam: mineable rock, art pending
-          else if (roll('fg', c.u, c.v) > .93) gem(c);
-        }
-      } else if (kind === 'petrified_grove') {
-        for (const c of open) {
-          const r = Math.hypot(c.u, c.v);
-          if (Math.abs(r - 5.5) <= .55 && roll('pg', c.u, c.v) > .25)
-            roll('pt', c.u, c.v) < .7 ? plant(c, 'shrub', 'mossy_tree') : mineral(c);
-          else if (Math.abs(r - 8) <= .45 && roll('pm', c.u, c.v) < .35) put(c, 'mushroom');
-          else if (roll('ps', c.u, c.v) < .05) mineral(c);
-        }
-      } else if (kind === 'ember_sanctum') {
-        for (let k = 0; k < 6; k++) {
-          const a = k * Math.PI / 3 + Math.PI / 6;
-          for (const R of [3.2, 5.2, 7.2]) {
-            if (roll('es', k, R) < .15) continue;
-            plant(at(Math.round(Math.cos(a) * R), Math.round(Math.sin(a) * R)), 'torch', 'flame_pillar');
-          }
-          const b = k * Math.PI / 3 + Math.PI / 3 + Math.PI / 6;
-          plant(at(Math.round(Math.cos(b) * 4.2), Math.round(Math.sin(b) * 4.2)), 'torch', 'upright_flame');
-        }
-        for (const c of open) if (Math.hypot(c.u, c.v) > 7 && roll('er', c.u, c.v) < .3) mineral(c, 'fire_rock');
-      } else if (kind === 'obsidian_garden') {
-        for (const c of open) {
-          const bed = ((c.u - c.v) % 7 + 7) % 7;
-          if (bed > 1) continue;
-          if (Math.abs(c.u) > 8 && roll('ou', c.u, c.v) > .7) pot(c, 'street_decor_dark_urn');
-          else if (roll('og', c.u, c.v) < .33) plant(c, 'rubble', 'dark_rubble');
-        }
-        // Hidden pits stay with the floor's own trap pass; the garden only
-        // leans on it by never seating over it (used cells block trap picks).
-        for (const c of order(open.filter(c => ((c.u - c.v) % 7 + 7) % 7 <= 1), 'crest').slice(0, 2)) gem(c);
-      } else if (kind === 'salamander_nest') {
-        for (const c of open) {
-          const r = Math.hypot(c.u, c.v);
-          if (r < 3.4 || r > 6.6) continue;
-          const phase = ((r - 3.4) / .3) * .5;
-          if (angDist(Math.atan2(c.v, c.u), phase) < .35) pot(c, 'clay_pot'); // ember eggs, art pending
-        }
-        for (const c of order(open.filter(c => Math.hypot(c.u, c.v) > 7), 'rockC').slice(0, 7)) mineral(c, 'fire_rock');
-        plant(at(0, -8), 'torch', 'flame_pillar');
-      } else if (kind === 'bone_hoard') {
-        for (const [k, R, span] of [[0, 5, 3.4], [1, 7, 2.6]]) {
-          const base = roll('brot', k, 0) * Math.PI * 2;
-          for (const c of open)
-            if (Math.abs(Math.hypot(c.u, c.v) - R) <= .6 && angDist(Math.atan2(c.v, c.u), base) < span / 2
-              && roll('bone', c.u, c.v) < .8) plant(c, 'bone_fragments', 'bone_fragments');
-        }
-        for (const c of order(open, 'bowlC').slice(0, 3)) plant(c, 'golden_bowl', 'golden_bowl');
-        for (const c of order(open.filter(c => Math.hypot(c.u, c.v) > 7), 'rubC').slice(0, 5)) plant(c, 'rubble', 'dark_rubble');
-      } else if (kind === 'web_gallery') {
-        // The braid's wall lines sheeted in silk: creeping vines harvest as
-        // threads, stakes carry the slow; husks cocoon at seeded junctions.
-        const off = fnv1a(`${seedId}|silk`) % 17;
-        for (const c of open) if (mazeWallAt(c.u + off, c.v + off))
-          roll('silk', c.u, c.v) < .35 ? put(c, 'stakes') : plant(c, 'creeping_vine');
-        for (const c of order(open, 'huskC').slice(0, 4)) plant(c, 'bone_fragments', 'bone_fragments');
-      } else if (kind === 'egg_nursery') {
-        for (const c of open) {
-          const r = Math.hypot(c.u, c.v);
-          if (angDist(Math.atan2(c.v, c.u), Math.PI / 2) < .45) continue; // the keeper's lane
-          if ((Math.abs(r - 3.4) <= .5 && roll('en1', c.u, c.v) < .55) ||
-              (Math.abs(r - 5.4) <= .5 && roll('en2', c.u, c.v) < .3)) pot(c, 'clay_pot');
-          else if (r > 7 && roll('er', c.u, c.v) < .2) mineral(c, 'fire_rock');
-        }
-        plant(at(-7, 3), 'rubble', 'dark_rubble'); plant(at(7, -3), 'golden_bowl', 'golden_bowl');
-      } else if (kind === 'obsidian_vault') {
-        // One strong-room: wall ring with a lane door each side (approaches
-        // stay open by contract), urns and a bowl inside, the garrison seated.
-        for (const c of usable) {
-          const box = Math.max(Math.abs(c.u), Math.abs(c.v));
-          if (box === 3 && !(Math.abs(c.u) <= 1 || Math.abs(c.v) <= 1)) mineral(c);
-        }
-        const inside = order(open.filter(c => Math.max(Math.abs(c.u), Math.abs(c.v)) < 3), 'vaultC').slice(0, 3);
-        pot(inside[0], 'street_decor_dark_urn'); pot(inside[1], 'street_decor_dark_urn');
-        plant(inside[2], 'golden_bowl', 'golden_bowl');
-      }
+      runGroveRecipe(kind, {
+        open, usable, seedId, order, put,
+        roll: (salt, u, v) => hashRoll(seedId, salt, `${u},${v}`),
+        at: (u, v) => open.find(c => Math.abs(c.u - u) < .51 && Math.abs(c.v - v) < .51),
+        plant: (c, crop, art) => {
+          if (!c || used.has(c.i)) return;
+          const p = frame.centre(c.ix, c.iy);
+          out.wildplants.push(W.makeWildplant(crop, p.x, p.y, `${id}|${c.u},${c.v}|${crop}`,
+            { _ix: c.ix, _iy: c.iy, _cave: true, caveArea: id, depth, ...(art ? { _streetArt: art } : {}) }));
+          used.add(c.i);
+        },
+        mineral: (c, art, extra = {}) =>
+          put(c, 'mineralrock', { requiredTier: 1, caveVariant: 0, ...(art ? { _streetArt: art, yieldTier: 1 } : {}), ...extra }),
+        pot: (c, style) => put(c, 'chest', { barrel: true, ...(style ? { barrelStyle: style } : {}) }),
+        gem: c => { const g = root.Underground.gem(depth, `${id}|${c.u},${c.v}`); if (g) put(c, 'mineralrock', g); },
+      });
     } else {
       const pockets=order(usable.filter(c=>free(c)&&!court(c)&&
         (mine || Math.hypot(c.u,c.v)>5)), 'pockets');
@@ -769,10 +739,7 @@
     const profile = W.floorProfile(depth).caveAreas;
     const coverage = surface.zone.coverage || surface.zone.idx;
     const source = root.Underground?.surfaceData(surface);
-    const id = `cave_area|${state.key}|${depth}`;
-    const seedId = `cave_area|${state.key}|${W.floorProfile(depth).generationDepth ?? depth}`;
-    const diagnostic = { anchorKey: state.key, variant: 'dungeon_maze', status: 'declined', reason: null };
-    out.diagnostics.push(diagnostic);
+    const { id, seedId, diagnostic } = beginArea(out, state, 'dungeon_maze', depth);
     const cells = new Map();
     for (let i=0; i<coverage.length; i++) {
       if (coverage[i] !== state.index+1 || out.reserved.has(i)) continue;
@@ -793,25 +760,15 @@
     };
     const [fx,fy] = anchor.local(anchor.originX,anchor.originY), focus = fy*N+fx;
     const ownFocus = state.anchor.owned && frame.inTile(fx,fy) && cells.has(focus);
-    const sourcePoi = ownFocus && (surface.genObjects || surface.objects || []).find(o =>
-      ['chest','grove_shrine'].includes(o.kind) && o._poiAt === `${state.anchor.lx},${state.anchor.ly}`);
-    const mirror = sourcePoi && (ctx.objects || []).find(o => o.kind==='chest' && o.caveOf===sourcePoi.id);
+    const mirror = findMirrorChest(surface, state.anchor, ctx.objects, ownFocus, ['chest', 'grove_shrine']);
     const mirrorCell = mirror && frame.cellOf(mirror.x,mirror.y);
-    const dry = new Set([...(ctx.occupied || []), ...(ctx.routeLane || [])]);
+    const dry = buildDryHalos(ctx, frame, { skip: mirror });
     if (mirrorCell) dry.delete(mirrorCell.iy*N+mirrorCell.ix);
-    for (const object of ctx.objects || []) {
-      if (object === mirror) continue;
-      const p = frame.cellOf(object.x,object.y);
-      for (let dy=-1;dy<=1;dy++) for (let dx=-1;dx<=1;dx++)
-        if (frame.inTile(p.ix+dx,p.iy+dy)) dry.add((p.iy+dy)*N+p.ix+dx);
-    }
     const focusFree = ownFocus && !dry.has(focus)
       && W.isSpawnCell(sourceGrid,N,N,fx,fy,sourceOpts,'attractor')
       && W.isSpawnCell(sourceGrid,N,N,fx,fy,{spawnWhy:ctx.spawnWhy},'attractor');
-    // Even a replaced mirror keeps its old approach open. If the focus is
-    // blocked, the retained mirror must never be buried by the wall mask.
-    if (mirrorCell) for (let dy=-1;dy<=1;dy++) for (let dx=-1;dx<=1;dx++)
-      if (frame.inTile(mirrorCell.ix+dx,mirrorCell.iy+dy)) dry.add((mirrorCell.iy+dy)*N+mirrorCell.ix+dx);
+    // Even a replaced mirror keeps its old approach open.
+    if (mirrorCell) addHalo(dry, frame, N, mirrorCell.ix, mirrorCell.iy);
     for (const c of cells.values()) if (Math.abs(c.u)<=1 && Math.abs(c.v)<=1) dry.add(c.i);
     const walls = new Set([...cells.values()].filter(c => mazeWallAt(c.u,c.v) && !dry.has(c.i)
       // Keep one open cell along every clipped boundary and tile seam.
@@ -846,14 +803,12 @@
         while (!connected.has(i)) { connected.add(i); walls.delete(i); i=parent.get(i); }
       }
       for (const i of component) {
-        reserved.add(i); out.reserved.add(i);
+        reserved.add(i);
         out.terrain.set(i,walls.has(i)?W.T.CAVE_WALL:W.T.CAVE_FLOOR);
       }
     }
     if (!reserved.size) { diagnostic.reason='no_floor_access'; return; }
-    const area={id,kind:'dungeon_maze',anchorKey:state.key,depth,ix:fx,iy:fy,
-      ...frame.centre(fx,fy),reserved};
-    out.areas.push(area);
+    const area = registerArea(out, anchor, frame, id, 'dungeon_maze', state, depth, reserved);
     if (focusFree && reserved.has(focus)) {
       const shrine = fnv1a(`${seedId}|focus`) % 2 === 0;
       const extra={_ix:fx,_iy:fy,_cave:true,caveArea:id,depth,
@@ -871,7 +826,7 @@
     for (const i of reserved) {
       const c=cells.get(i);
       if (walls.has(i) || dry.has(i) || Math.hypot(c.u,c.v)<4) continue;
-      const roll=avalanche32(fnv1a(`${seedId}|enemy|${c.u},${c.v}`))/4294967296;
+      const roll = hashRoll(seedId, 'enemy', `${c.u},${c.v}`);
       if (roll >= 1/(MAZE.enemySpacing*MAZE.enemySpacing)) continue;
       const kind=root.EnemySpawns.caveKind(depth,roll*MAZE.enemySpacing*MAZE.enemySpacing);
       if (!kind) continue;
@@ -901,8 +856,7 @@
     for (const object of [...(ctx.objects || []), ...out.objects, ...out.wildplants]) {
       const p = frame.cellOf(object.x, object.y);
       occupied.add(p.iy * N + p.ix);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
-        if (frame.inTile(p.ix + dx, p.iy + dy)) protectedCells.add((p.iy + dy) * N + p.ix + dx);
+      addHalo(protectedCells, frame, N, p.ix, p.iy);
     }
     const eligible = new Uint8Array(grid.length), walls = new Set(), rooms = new Map();
     const mod = (a, b) => ((a % b) + b) % b;

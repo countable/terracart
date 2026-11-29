@@ -9,17 +9,19 @@
     && Number.isFinite(FOOD_ENERGY[i.id]) && FOOD_ENERGY[i.id] >= 0 && !flowers.includes(i.id);
   const foodIds = () => ITEMS.filter(isFood).map(i => i.id);
   const cropSeeds = () => ITEMS.filter(i => i.kind === 'seed' && !i.plants && foodIds().includes(i.grows)).map(i => i.id);
+  const allSeeds = () => [...cropSeeds(), ...ITEMS.filter(i => i.kind === 'seed' && i.plants).map(i => i.id)];
+  const magicIds = () => ITEMS.filter(i => i.kind === 'magic' && isDropEligible(i, { allowCaveOnly: true })).map(i => i.id);
   const books = { ids: ['book'], fallback: 'torch' };
   const groups = {
     cacheSupplies: { ids: ['torch', 'rope', 'trap_disarm_kit', 'throwing_spear', 'barricade', 'sugar_potion', 'blank_scroll', 'javelin', 'renovation_permit'] },
-    cacheSeeds: { ids: () => [...cropSeeds(), ...ITEMS.filter(i => i.kind === 'seed' && i.plants).map(i => i.id)] },
+    cacheSeeds: { ids: allSeeds },
     cacheFruit: { ids: ['berry', 'apple', 'orange'], minTier: { cache_orchard: 1 } },
     cacheForage: { ids: ['wood', 'mushroom', 'berry', 'acorn'] },
     cacheOccult: { ids: ['bone', 'shadow_powder', 'raven_scroll', 'bones_scroll', 'wraith_scroll'] },
     cacheSacred: { ids: ['flowers', 'book', 'protection_potion', 'revival_potion'] },
     cacheParalysis: { ids: ['antidote', 'healing_potion', 'protection_potion', 'shielding_potion'] },
     cacheConfusion: { ids: ['antidote', 'healing_potion', 'raven_scroll', 'fear_scroll', 'bones_scroll'] },
-    uniqueRelics: { ids: () => ITEMS.filter(i => i.kind === 'unique_relic' && !isTome(i.id) && !i.progressionOnly).map(i => i.id), mixedTiers: true, fallback: 'magic' },
+    uniqueRelics: { ids: () => Gear.uniqueRelics().map(i => i.id), mixedTiers: true, fallback: 'magic' },
     supplies: { ids: { torch: 3, rope: 1, trap_disarm_kit: 1, throwing_spear: 1, barricade: 1, sugar_potion: 1, blank_scroll: 1, javelin: 1, renovation_permit: 1, evertorch: 1 }, starterWeapons: ['dagger', 'lance', 'musket'], starterWeaponChance: 0.25, fallback: 'torch' },
     field: { ids: ['torch', 'rope', 'trap_disarm_kit', 'throwing_spear', 'barricade'], fallback: 'torch' },
     farmSupplies: { ids: ['scarecrow', 'sugar_potion'], fallback: 'torch' },
@@ -28,16 +30,14 @@
     furniture: { ids: () => ITEMS.filter(i => i.kind === 'furniture').map(i => i.id), fallback: 'supplies' },
     restorative: { ids: ['berry', 'cress', 'potato', 'egg', 'milk'] },
     food: { ids: foodIds, fallback: 'restorative' },
-    parkSeeds: { ids: () => [...cropSeeds(), ...ITEMS.filter(i => i.kind === 'seed' && i.plants).map(i => i.id)], fallback: 'restorative' },
+    parkSeeds: { ids: allSeeds, fallback: 'restorative' },
     farmSeeds: { ids: cropSeeds, fallback: 'restorative' },
     farmProduce: { ids: () => cropSeeds().map(id => ITEM_BY_ID[id].grows), fallback: 'restorative' },
     flowerSeeds: { ids: magicalFlowers.map(id => id + '_seed'), fallback: 'flowers' },
     flowers: { ids: flowers },
     forage: { ids: flowers.filter(id => !magicalFlowers.includes(id)).concat(['berry', 'mushroom']) },
     growth: { ids: ['growth_powder'], fallback: { flora: 'flowers', farm: 'farmSupplies', default: 'parkSeeds' } },
-    // Surface magic lanes keep place identity while making cave-only potions
-    // available above ground. Lower-tier magic remains useful in larger stacks.
-    magic: { ids: () => ITEMS.filter(i => i.kind === 'magic' && !i.uniqueJewelry && !i.progressionOnly).map(i => i.id), mixedTiers: true, fallback: 'antidote' },
+    magic: { ids: magicIds, mixedTiers: true, fallback: 'antidote' },
     combatMagic: { ids: ['protection_potion', 'immortal_potion', 'fire_resistance_potion', 'flight_potion', 'giant_potion', 'shielding_potion', 'raven_scroll', 'bones_scroll', 'wraith_scroll', 'blight_potion', 'thunder_scroll', 'dragon_powder', 'frost_powder', 'fireball_scroll', 'explosive_flask', 'fear_scroll', 'sleep_powder', 'psychosis_powder', 'grip_potion', 'stoneskin_potion', 'poison_flask', 'taming_potion', 'moonbeam_scroll'], mixedTiers: true, fallback: 'antidote' },
     medicalMagic: { ids: { healing_potion: 3, revival_potion: 3, protection_potion: 2, shielding_potion: 2, resurrection_potion: 2, elixir: 1,
       regeneration_amulet: 0.3, vigor_amulet: 0.3 }, mixedTiers: true, fallback: 'antidote' },
@@ -54,7 +54,7 @@
     rope: { ids: ['rope'], fallback: 'torch' },
     trapKit: { ids: ['trap_disarm_kit'], fallback: 'torch' },
     magicTrap: { ids: ['magic_trap'], fallback: 'field' },
-    caveMagic: { ids: () => ITEMS.filter(i => i.kind === 'magic' && !i.uniqueJewelry && !i.progressionOnly).map(i => i.id), mixedTiers: true, fallback: 'torch' },
+    caveMagic: { ids: magicIds, mixedTiers: true, fallback: 'torch' },
     caveGems: { ids: gemIds, mixedTiers: true, fallback: 'field' },
     protectiveGear: { kind: 'gear', armorOnly: true, fallback: { vista: 'magic', default: 'field' } },
     culturalGear: { kind: 'gear', fallback: 'books' },
@@ -224,17 +224,14 @@
     if (!def) throw new Error('Unknown chest group: ' + group);
     return Object.keys(members(group)).filter(id => {
       const item = ITEM_BY_ID[id];
-      return item && !isTome(id) && !item.shiny && (!item.caveOnly || opts.depth > 0)
-        // Lifetime reading may run a few Books ahead of recovered memories.
-        // Filter here so direct Book lanes and study/culture fallbacks obey
-        // the same gate; an empty Book lane keeps its Torch fallback.
+      return isDropEligible(item, {
+          allowUniqueRelic: true, allowUniqueJewelry: true, allowBaby: true,
+          allowCooked: true, allowCaveOnly: opts.depth > 0,
+        })
         && (id !== 'book' || (Number(opts.save?.booksRead) || 0)
           <= Object.keys(opts.save?.discovered || {}).length + 3)
         && (!(opts.chestTier >= 3 && tier >= opts.chestTier && item.kind === 'magic')
           || cap(id) * itemValue(id) >= TIER_VALUE[Math.min(5, opts.chestTier)] / 2)
-        // Unique relics never drop to a
-        // player who already carries one (ChestThemes.cap holds them to one
-        // per chest; this holds them to one per save).
         && ((item.kind !== 'unique_relic' && !item.unique) || !carriesItem(opts.save, id))
         && (!themes[normalize(opts.theme)]?.cache || (item.baseTier ?? 1) <= 3)
         && (def.minTier?.[normalize(opts.theme)] ?? item.baseTier ?? 1) <= tier;

@@ -44,34 +44,24 @@
   ctx.drawImage(image,ox+1,3,1,1,506,616,2,256);
   ctx.drawImage(image,ox+4,10,1,1,508,616,4,256);
  }
- function sections(ring){
-  const ys=[...new Set(ring.map(p=>p.y))].sort((a,b)=>a-b),xs=[...new Set(ring.map(p=>p.x))].sort((a,b)=>a-b),out=[];
-  const inside=(x,y)=>{let yes=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)yes=!yes;}return yes;};
-  for(let i=1;i<ys.length;i++){let start=null;for(let j=1;j<=xs.length;j++){
-   const yes=j<xs.length&&inside((xs[j-1]+xs[j])/2,(ys[i-1]+ys[i])/2);
-   if(yes&&start===null)start=xs[j-1];if(!yes&&start!==null){const prior=out.find(s=>s.x0===start&&s.x1===xs[j-1]&&s.y1===ys[i-1]);if(prior)prior.y1=ys[i];else out.push({x0:start,x1:xs[j-1],y0:ys[i-1],y1:ys[i]});start=null;}
-  }}return out;
- }
  function build(template,spec,key,polygon){
   const W=spec.right-spec.left,facadeHeight=spec.base-spec.eave,H=facadeHeight/C,deckHeight=H+(spec.slabHeight||0)/C;
-  let ring=(polygon||[[0,0],[W,0],[W,spec.depth*2],[0,spec.depth*2]]).map(p=>Array.isArray(p)?{x:p[0],y:p[1]}:{...p});
-  validateFootprint(ring);if(ring[0].x===ring.at(-1).x&&ring[0].y===ring.at(-1).y)ring.pop();
-  const area=ring.reduce((s,a,i)=>{const b=ring[(i+1)%ring.length];return s+a.x*b.y-b.x*a.y},0)/2;if(area<0)ring.reverse();
-  const faces=[];
+  const {ring,area}=AuthoredMesh.normalizeRing(polygon,[[0,0],[W,0],[W,spec.depth*2],[0,spec.depth*2]],{validate:true}),faces=[];
   // Native roof surfaces use the calibrated source projection, retaining all
   // four authored rim edges; inferred footprints keep the sampled materials.
-  const quad=(ps,uv,kind='wall',projectSource=true)=>{if(projectSource&&!polygon&&kind==='roof')uv=ps.map(p=>[Math.max(.001,Math.min(W-.001,p.x)),16+Math.max(.001,Math.min(spec.base-.001,spec.base-spec.depth+p.y*.5-p.z*C))]);for(const ids of [[0,1,2],[0,2,3]]){const points=ids.map(i=>({...ps[i],tu:uv[i][0]/512,tv:uv[i][1]/1024}));faces.push({...template,points,projected:points.map(()=>({})),kind,feature:'body',sourceArt:true,layer:0,fallbackUV:[280.5/512,640.5/1024],wallDirection:kind==='wall'?{x:points[1].x-points[0].x,y:points[1].y-points[0].y}:undefined});}};
+  const emit=AuthoredMesh.faceEmitter(faces,template,{fallbackUV:[280.5/512,640.5/1024]});
+  const quad=(ps,uv,kind='wall',projectSource=true)=>{if(projectSource&&!polygon&&kind==='roof')uv=ps.map(p=>[Math.max(.001,Math.min(W-.001,p.x)),16+Math.max(.001,Math.min(spec.base-.001,spec.base-spec.depth+p.y*.5-p.z*C))]);emit(ps,uv,kind);};
   const constant=(ps,x=280.5,y=640.5,kind='roof')=>quad(ps,ps.map(()=>[x,y]),kind),P=(p,z)=>({...p,z});
   // Keep the native roof silhouette and tuck the masonry underneath its lip.
   // Shared mitred corners seal convex and concave walls under rotation.
   const wallRing=spec.ppFlat?ring.map((p,i)=>{const prev=ring[(i+ring.length-1)%ring.length],next=ring[(i+1)%ring.length],a=Math.hypot(p.x-prev.x,p.y-prev.y),b=Math.hypot(next.x-p.x,next.y-p.y),nx=(p.y-prev.y)/a,ny=-(p.x-prev.x)/a,mx=(next.y-p.y)/b,my=-(next.x-p.x)/b,den=1+nx*mx+ny*my;return {x:p.x-3*(nx+mx)/den,y:p.y-4.8*(ny+my)/den};}):ring;
-  const spans=sections(ring);
+  const spans=AuthoredMesh.sections(ring);
   for(const s of spans){const ps=[{x:s.x0,y:s.y0},{x:s.x1,y:s.y0},{x:s.x1,y:s.y1},{x:s.x0,y:s.y1}];if(spec.ppFlat&&polygon){
     // Repeat deck texels in surface space; keep the coping above the deck so
     // their shared footprint cannot flicker in the depth buffer.
     for(let y=s.y0;y<s.y1;y+=128)for(let x=s.x0;x<s.x1;x+=128){const x1=Math.min(x+128,s.x1),y1=Math.min(y+128,s.y1),tile=[{x,y},{x:x1,y},{x:x1,y:y1},{x,y:y1}];quad(tile.map(p=>P(p,deckHeight-.2)),tile.map(p=>[256+((x%16+16)%16)+p.x-x,616+((y*.5%16+16)%16)+(p.y-y)*.5]),'roof',false);}
    }else constant(ps.map(p=>P(p,deckHeight)));constant(ps.slice().reverse().map(p=>P(p,spec.ppFlat?H:0)),280.5,640.5,'floor');}
-  if(spec.ppFlat)for(const s of sections(wallRing))constant([{x:s.x0,y:s.y1,z:0},{x:s.x1,y:s.y1,z:0},{x:s.x1,y:s.y0,z:0},{x:s.x0,y:s.y0,z:0}],280.5,640.5,'floor');
+  if(spec.ppFlat)for(const s of AuthoredMesh.sections(wallRing))constant([{x:s.x0,y:s.y1,z:0},{x:s.x1,y:s.y1,z:0},{x:s.x1,y:s.y0,z:0},{x:s.x0,y:s.y0,z:0}],280.5,640.5,'floor');
   // Two source pixels of corner masonry leave each adjacent window complete.
   const facadeLayout=len=>{if(Math.abs(len-(spec.ppFlat?W-6:W))<1)return {parts:[[0,len,W,0]],center:len/2};const edge=Math.min(2,len/4),bay=W-2*edge,count=Math.floor((len-2*edge)/bay),gap=(len-2*edge-count*bay)/2,parts=[[0,edge,W,W-edge]];if(gap>0)parts.push([edge,edge+gap,256+gap,256]);for(let i=0;i<count;i++)parts.push([edge+gap+i*bay,edge+gap+(i+1)*bay,W-edge,edge]);if(gap>0)parts.push([len-edge-gap,len-edge,256+gap,256]);parts.push([len-edge,len,edge,0]);return {parts,center:len/2};};
   wallRing.forEach((a,i)=>{const b=wallRing[(i+1)%wallRing.length],len=Math.hypot(b.x-a.x,b.y-a.y),dx=(b.x-a.x)/len,dy=(b.y-a.y)/len,layout=facadeLayout(len),at=(t,z,out=0)=>({x:a.x+dx*t+dy*out,y:a.y+dy*t-dx*out,z});

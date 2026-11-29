@@ -112,21 +112,19 @@
     if (id === 'quarry-crater') {
       // Eight-neighbour erosion finds a genuine interior, even when the
       // footprint wraps around a building or has a long, thin connecting arm.
-      const depth = new Map(), queue = [], directions = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+      const directions = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
       const neighbour = (x, y) => x >= 0 && y >= 0 && x < N && y < N && covered.has(y * N + x);
       let meanX = 0, meanY = 0;
+      const seeds = [];
       for (const i of cells) {
         const x = i % N, y = Math.floor(i / N); meanX += x; meanY += y;
-        if (directions.some(([dx,dy]) => !neighbour(x + dx, y + dy))) { depth.set(i, 1); queue.push(i); }
+        if (directions.some(([dx, dy]) => !neighbour(x + dx, y + dy))) seeds.push(i);
       }
-      for (let n = 0; n < queue.length; n++) {
-        if ((n & 255) === 0) yield 'quarry crater clearance';
-        const i = queue[n], x = i % N, y = Math.floor(i / N);
-        for (const [dx,dy] of directions) {
-          const j = (y + dy) * N + x + dx;
-          if (neighbour(x + dx, y + dy) && !depth.has(j)) { depth.set(j, depth.get(i) + 1); queue.push(j); }
-        }
-      }
+      yield 'quarry crater clearance';
+      const { dist: depth } = gridBFS(seeds, (i, _d, add) => {
+        const x = i % N, y = Math.floor(i / N);
+        for (const [dx, dy] of directions) if (neighbour(x + dx, y + dy)) add((y + dy) * N + x + dx);
+      }, { startDist: 1 });
       meanX /= cells.length; meanY /= cells.length;
       let centre = cells[0], clearance = 0, distance = Infinity;
       for (const i of cells) {

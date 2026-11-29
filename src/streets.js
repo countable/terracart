@@ -112,14 +112,15 @@
     return lineBoundsOf(feature, lineIdx);
   }
   function lineBoundsOf(feature, lineIdx) {
-    const line = (feature && feature.geom && feature.geom[lineIdx | 0]) || [];
+    const line = Array.isArray(feature) ? feature : (feature && feature.geom && feature.geom[lineIdx | 0]) || [];
     if (!line.length) return null;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const v of line) {
-      if (v.x < x0) x0 = v.x;
-      if (v.x > x1) x1 = v.x;
-      if (v.y < y0) y0 = v.y;
-      if (v.y > y1) y1 = v.y;
+      const x = v.x, y = v.y;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
     }
     return { x0, y0, x1, y1 };
   }
@@ -215,23 +216,23 @@
   function tileSpans(line, mvtToM, extent) {
     const ext = extent > 0 ? extent : 4096;
     if (!line || line.length < 2) return [];
+    const clipBox = root.PolygonGeometry?.clipSegmentBox || ((ax, ay, bx, by, x0, y0, x1, y1) => {
+      const dx = bx - ax, dy = by - ay;
+      let lo = 0, hi = 1;
+      for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+        if (p === 0) { if (q < 0) return null; continue; }
+        const r = q / p;
+        if (p < 0) { if (r > hi) return null; if (r > lo) lo = r; } else { if (r < lo) return null; if (r < hi) hi = r; }
+      }
+      return [lo, hi];
+    });
     const out = [];
     let s = 0;
     for (let i = 1; i < line.length; i++) {
-      const x0 = line[i - 1].x, y0 = line[i - 1].y;
-      const dx = line[i].x - x0, dy = line[i].y - y0;
-      const seg = segLenM(line, i, mvtToM);
+      const a = line[i - 1], b = line[i], seg = segLenM(line, i, mvtToM);
       if (!(seg > 0)) continue;
-      let t0 = 0, t1 = 1, ok = true;
-      const clip = (p, q) => {
-        if (p === 0) return q >= 0;
-        const r = q / p;
-        if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
-        else { if (r < t0) return false; if (r < t1) t1 = r; }
-        return true;
-      };
-      ok = clip(-dx, x0) && clip(dx, ext - x0) && clip(-dy, y0) && clip(dy, ext - y0);
-      if (ok && t1 > t0) out.push([s + t0 * seg, s + t1 * seg]);
+      const span = clipBox(a.x, a.y, b.x, b.y, 0, 0, ext, ext);
+      if (span && span[1] > span[0]) out.push([s + span[0] * seg, s + span[1] * seg]);
       s += seg;
     }
     return mergeIntervals(out);
@@ -304,18 +305,8 @@
   // its arclength `s` and distance `d`, both in metres. Null for a line with
   // fewer than two vertices.
   function projectOnLine(line, mvtToM, px, py) {
-    if (!line || line.length < 2) return null;
-    let best = null, acc = 0;
-    for (let i = 1; i < line.length; i++) {
-      const ax = line[i - 1].x * mvtToM, ay = line[i - 1].y * mvtToM;
-      const dx = line[i].x * mvtToM - ax, dy = line[i].y * mvtToM - ay;
-      const len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
-      const u = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
-      const d = Math.hypot(px - ax - u * dx, py - ay - u * dy);
-      if (!best || d < best.d) best = { s: acc + u * len, d };
-      acc += len;
-    }
-    return best;
+    const hit = root.PolygonGeometry.projectOnPolyline(line, px, py, mvtToM);
+    return hit ? { s: hit.s, d: hit.d } : null;
   }
 
   // ── The LAMPS ───────────────────────────────────────────────────────────
@@ -747,7 +738,7 @@
 
   root.Streets = {
     EPS,
-    lineKey, lineBounds, lineLengthM, pointAtM, subLineM, tileSpans, reachIntervals,
+    lineKey, lineBounds, lineBoundsOf, lineLengthM, pointAtM, subLineM, tileSpans, reachIntervals,
     TAP_SECTION_M, sectionAt, projectOnLine,
     runPtsWorld, pointAtWorld,
     LAMP_SPACING_M, LAMP_EDGE_CLEARANCE_M, lampSpacingM, lampsAlong, lampOffsetM, covers,

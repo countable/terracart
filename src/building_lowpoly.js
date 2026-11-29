@@ -69,16 +69,25 @@
   }
 
   const value = (plane, p) => plane.x * p.x + plane.y * p.y + plane.c;
-  function clip(poly, plane) {
-    const out = [];
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i], b = poly[(i + 1) % poly.length], da = value(plane, a), db = value(plane, b);
-      if (da >= -1e-8) out.push(a);
-      if ((da < -1e-8 && db > 1e-8) || (da > 1e-8 && db < -1e-8)) {
-        const t = da / (da - db); out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-      }
+  const clip = (poly, plane) => clipPolygonHalfPlane(poly, p => value(plane, p), ['x', 'y']);
+  const UV_KEYS = ['x', 'y', 'z', 'u', 'v'], ATLAS_KEYS = ['x', 'y', 'z', 'u', 'v', 'tu', 'tv'];
+  function pointSegmentDist(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+    const t = clamp01(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2);
+    return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+  }
+  function nearestEdgeOnRing(ring, at) {
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      const d = pointSegmentDist(at, ring[i], ring[(i + 1) % ring.length]);
+      if (d < bestD) { bestD = d; best = i; }
     }
-    return out;
+    return best;
+  }
+  function faceCounts(faces) {
+    let roofTriangles = 0, wallTriangles = 0, trimTriangles = 0;
+    for (const f of faces) { if (f.kind === 'roof') roofTriangles++; else if (f.kind === 'wall') wallTriangles++; else if (f.kind === 'trim') trimTriangles++; }
+    return { roofTriangles, wallTriangles, trimTriangles };
   }
   function boundaryLoops(tris) {
     const key = p => p.x.toFixed(3) + ',' + p.y.toFixed(3), edges = new Map();
@@ -119,13 +128,9 @@
     const a = ring[edge], b = ring[(edge + 1) % ring.length], ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
     let roofRing = ring, actualOverhang = 0;
     if (overhang && variant !== 'flat') {
-      const pointSegment = (p, a, b) => {
-        const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
-        return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
-      };
       const clearance = (loop, i, j) => {
         const a = loop[i], b = loop[(i + 1) % loop.length], c = loop[j], e = loop[(j + 1) % loop.length];
-        return Math.min(pointSegment(a, c, e), pointSegment(b, c, e), pointSegment(c, a, b), pointSegment(e, a, b));
+        return Math.min(pointSegmentDist(a, c, e), pointSegmentDist(b, c, e), pointSegmentDist(c, a, b), pointSegmentDist(e, a, b));
       };
       const reach = overhang * 20, boxes = ring.map((a, i) => {
         const b = ring[(i + 1) % ring.length];
@@ -282,50 +287,24 @@
     return { ring, roofRing, actualOverhang, faces, roofTriangles, wallTriangles, trimTriangles: faces.length - roofTriangles - wallTriangles, height, roofZ, ridge: { x: ux, y: uy }, chimneyMouths, entranceEdge };
   }
 
-  const meshCache = new Map();
-  function cachePut(cache, key, value, limit = 96) {
-    if (cache.size >= limit) cache.delete(cache.keys().next().value);
-    cache.set(key, value); return value;
-  }
+  const meshCache = makeBoundedCache(96);
   function geometry(input, variant = 'ridge', height = 29, overhang = 0, chimneys = null, entrance = null, roofRise = 14) {
     const key = variant + ':' + roofRise + ':' + height + ':' + overhang + ':' + (chimneys ? chimneys.count + 'x' + chimneys.scale + 'x' + (chimneys.flare || 0) : '') + ':' + (entrance ?? '') + ':' + input.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)).join(';');
     if (meshCache.has(key)) return meshCache.get(key);
-    return cachePut(meshCache, key, buildGeometry(input, variant, height, overhang, chimneys, entrance, roofRise));
+    return meshCache.set(key, buildGeometry(input, variant, height, overhang, chimneys, entrance, roofRise));
   }
 
   function interiorGeometry(base, thickness) {
     const key = 'interior:' + thickness + ':' + JSON.stringify(base.faces, (k, v) => k === 'texture' || k === 'projected' || k === 'support' ? undefined : v);
     if (meshCache.has(key)) return meshCache.get(key);
     const H = base.authored ? base.eaveHeight ?? base.height : base.height, ring = base.ring, faces = [];
-    const edgeOf = pts => {
-      const m = { x: pts.reduce((t, p) => t + p.x, 0) / pts.length, y: pts.reduce((t, p) => t + p.y, 0) / pts.length };
-      let best = 0, bestD = Infinity;
-      ring.forEach((a, i) => {
-        const b = ring[(i + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
-        const t = Math.max(0, Math.min(1, ((m.x - a.x) * dx + (m.y - a.y) * dy) / l2)), d = Math.hypot(m.x - (a.x + dx * t), m.y - (a.y + dy * t));
-        if (d < bestD) { bestD = d; best = i; }
-      });
-      return best;
-    };
-    const cutZ = (poly, bound) => {
-      const out = [];
-      poly.forEach((a, i) => {
-        const b = poly[(i + 1) % poly.length], da = bound - a.z, db = bound - b.z;
-        if (da >= -1e-8) out.push(a);
-        if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-          const t = da / (da - db), p = {};
-          for (const k of ['x', 'y', 'z', 'u', 'v', 'tu', 'tv']) if (a[k] !== undefined) p[k] = a[k] + (b[k] - a[k]) * t;
-          out.push(p);
-        }
-      });
-      return out;
-    };
+    const edgeOf = pts => nearestEdgeOnRing(ring, { x: pts.reduce((t, p) => t + p.x, 0) / pts.length, y: pts.reduce((t, p) => t + p.y, 0) / pts.length });
     const outer = PolygonGeometry.offsetRing(ring, -thickness);
     const shell = outer || ring;
     const winding = Math.sign(ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]; return s + p.x * q.y - q.x * p.y; }, 0)) || 1;
     for (const f of base.faces) {
       if (f.kind !== 'wall' || f.chimney) continue;
-      const poly = cutZ(f.points, H), edge = edgeOf(f.points), a = ring[edge], b = ring[(edge + 1) % ring.length];
+      const poly = clipPolygonAxis(f.points, 'z', H, -1, ATLAS_KEYS), edge = edgeOf(f.points), a = ring[edge], b = ring[(edge + 1) % ring.length];
       const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1, len = Math.sqrt(len2);
       const nx = dy / len * winding, ny = -dx / len * winding;
       const clear = p => (p.x - a.x) * nx + (p.y - a.y) * ny;
@@ -359,12 +338,9 @@
       for (const tri of [[top[0], top[1], top[2]], [top[0], top[2], top[3]]])
         faces.push({ points: tri.map(p => ({ ...p, z: H })), kind: 'trim', rawUV: true, light: 1, layer: 1, wallTop: true, edge: i });
     });
-    const mesh = {
-      ...base, faces, height: H, wallOutset: outer ? thickness : 0, roofTriangles: 0,
-      wallTriangles: faces.filter(f => f.kind === 'wall').length, trimTriangles: faces.filter(f => f.kind === 'trim').length,
-      interior: true, edges: ring.map((a, i) => ({ a, b: ring[(i + 1) % ring.length], index: i }))
-    };
-    return cachePut(meshCache, key, mesh);
+    const mesh = { ...base, faces, height: H, wallOutset: outer ? thickness : 0, ...faceCounts(faces),
+      interior: true, edges: ring.map((a, i) => ({ a, b: ring[(i + 1) % ring.length], index: i })) };
+    return meshCache.set(key, mesh);
   }
 
   // Crumbling foundation wrecks: chunky broken masonry around open ground.
@@ -372,7 +348,7 @@
     const pointKey = p => p.x.toFixed(4) + ',' + p.y.toFixed(4);
     const key = 'wreck:' + points.map(pointKey).join(';') + ':' + identity + ':' + streets.map(line => line.map(pointKey).join(';')).join('|');
     if (meshCache.has(key)) return meshCache.get(key);
-    const seed = Array.from(String(identity || points.map(p => p.x + ',' + p.y).join(';'))).reduce((n, c) => Math.imul(n ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+    const seed = fnv1a(identity || points.map(p => p.x + ',' + p.y).join(';'));
     const random = (n, salt) => hash(seed + n, salt);
     const H = 14, SECTION = 11, base = geometry(points, 'ridge', H, 0), faces = [], W = LOOK.wreck;
     const xs2 = points.map(p => p.x), ys = points.map(p => p.y), [xlo, xhi, ylo, yhi] = [Math.min(...xs2), Math.max(...xs2), Math.min(...ys), Math.max(...ys)];
@@ -492,8 +468,8 @@
       const x = xlo + 6 + (xhi - xlo - 12) * n, y = ylo + 6 + (yhi - ylo - 12) * m;
       if (inside({ x, y }) && chunk(chunks, x, y)) chunks++;
     }
-    const mesh = { ...base, faces, pieces, gap, doorway, roofTriangles: faces.filter(f => f.kind === 'roof').length, wallTriangles: faces.filter(f => f.kind === 'wall').length, trimTriangles: faces.filter(f => f.kind === 'trim').length, damaged: true };
-    return cachePut(meshCache, key, mesh);
+    const mesh = { ...base, faces, pieces, gap, doorway, ...faceCounts(faces), damaged: true };
+    return meshCache.set(key, mesh);
   }
 
   // No-op stub until scene_create.js drops the call in Batch 3.
@@ -520,9 +496,8 @@
     if (scene.textures.exists(key)) return scene.textures.get(key);
     if (!scene.textures.createCanvas) return { key, roofTone: recipe.roof };
     const tex = scene.textures.createCanvas(key, 512, 512), ctx = tex.getContext();
-    const css = c => '#' + c.toString(16).padStart(6, '0');
-    ctx.fillStyle = css(recipe.body); ctx.fillRect(0, 0, 512, 128);
-    ctx.fillStyle = css(recipe.roof); ctx.fillRect(0, 128, 512, 384);
+    ctx.fillStyle = cssOf(recipe.body); ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = cssOf(recipe.roof); ctx.fillRect(0, 128, 512, 384);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(508, 124, 4, 4);
     tex.roofTone = recipe.roof;
     tex.refresh(); tex.setFilter(Phaser.Textures.FilterMode.NEAREST); return tex;
@@ -652,24 +627,11 @@
 
   function eaveSplit(mesh) {
     const levels = [...new Set(mesh.faces.filter(f => f.kind === 'roof' && !f.debris).flatMap(f => f.points.map(p => +p.z.toFixed(2))))];
-    const cutZ = (poly, bound, side) => {
-      const out = [];
-      poly.forEach((a, i) => {
-        const b = poly[(i + 1) % poly.length], da = (a.z - bound) * side, db = (b.z - bound) * side;
-        if (da >= -1e-8) out.push(a);
-        if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-          const t = da / (da - db), p = {};
-          for (const k of ['x', 'y', 'z', 'u', 'v']) p[k] = a[k] + (b[k] - a[k]) * t;
-          out.push(p);
-        }
-      });
-      return out;
-    };
     return mesh.faces.flatMap(f => {
       if (f.kind !== 'wall' || f.interior || f.chimney || f.wreckMasonry) return [f];
       const zs = f.points.map(p => p.z), top = Math.max(...zs), bottom = Math.min(...zs), L = levels.find(l => Math.abs(l - top) < .6);
       if (L == null || bottom > L - LOOK.eaveBand) return [f];
-      const upper = cutZ(f.points, L - LOOK.eaveBand, 1), lower = cutZ(f.points, L - LOOK.eaveBand, -1), out = [];
+      const upper = clipPolygonAxis(f.points, 'z', L - LOOK.eaveBand, 1, UV_KEYS), lower = clipPolygonAxis(f.points, 'z', L - LOOK.eaveBand, -1, UV_KEYS), out = [];
       for (const [poly, shadow] of [[lower, false], [upper, true]]) for (let i = 1; i < poly.length - 1; i++) out.push({ ...f, points: [poly[0], poly[i], poly[i + 1]], eaveShadow: shadow || undefined });
       return out;
     });
@@ -677,28 +639,10 @@
 
   function atlasFaces(mesh, roofPeriod = 288) {
     const result = [], vOffset = mesh.uvBaseline ? 0 : 77 - mesh.height;
-    const cut = (poly, axis, bound, side) => {
-      const out = [];
-      poly.forEach((a, i) => {
-        const b = poly[(i + 1) % poly.length], da = (a[axis] - bound) * side, db = (b[axis] - bound) * side;
-        if (da >= -1e-8) out.push(a);
-        if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-          const t = da / (da - db), p = {};
-          for (const k of ['x', 'y', 'z', 'u', 'v', 'tu', 'tv']) p[k] = a[k] + (b[k] - a[k]) * t;
-          out.push(p);
-        }
-      });
-      return out;
-    };
+    const cut = (poly, axis, bound, side) => clipPolygonAxis(poly, axis, bound, side, ATLAS_KEYS);
     const wrap = (polys, axis, limit, period) => polys.flatMap(poly => {
       const lo = Math.min(...poly.map(p => p[axis])), hi = Math.max(...poly.map(p => p[axis]));
-      if (lo >= 0 && hi <= limit) return [poly];
-      const pieces = [];
-      for (let tile = Math.floor(lo / period); tile <= Math.floor((hi - 1e-8) / period); tile++) {
-        const clipped = cut(cut(poly, axis, tile * period, 1), axis, (tile + 1) * period, -1);
-        if (clipped.length >= 3) pieces.push(clipped.map(p => ({ ...p, [axis]: p[axis] - tile * period })));
-      }
-      return pieces;
+      return lo >= 0 && hi <= limit ? [poly] : splitPolygonAxis(poly, axis, period, ATLAS_KEYS);
     });
     for (const face of eaveSplit(mesh)) {
       const roof = face.kind === 'roof', trim = (face.kind === 'trim' && !face.rawUV) || !!face.solid, raw = !!face.rawUV;
@@ -766,16 +710,7 @@
     const along = { x: (b.x - a.x) / length, y: (b.y - a.y) / length }, normal = { x: along.y, y: -along.x };
     return { center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, along, normal, distance: 0, edge };
   }
-  function ringEdgeNearest(points, at) {
-    const ring = triangulate(points).ring;
-    let best = -1, bestD = Infinity;
-    ring.forEach((a, i) => {
-      const b = ring[(i + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
-      const t = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / l2)), d = Math.hypot(at.x - (a.x + dx * t), at.y - (a.y + dy * t));
-      if (d < bestD) { bestD = d; best = i; }
-    });
-    return best;
-  }
+  function ringEdgeNearest(points, at) { return nearestEdgeOnRing(triangulate(points).ring, at); }
   function doorFaces(door) {
     if (!door) return [];
     const faces = [], { center, along, normal } = door;
@@ -797,60 +732,22 @@
   const outlineCache = new WeakMap();
   function authoredOutline(skin, ring, entrance = null, facadeRows = null, stories = 1) {
     let entries = outlineCache.get(skin);
-    if (!entries) outlineCache.set(skin, entries = []);
+    if (!entries) outlineCache.set(skin, entries = makeBoundedCache(96));
     const floors = Math.max(1, Math.round(stories || 1));
     const key = [entrance, facadeRows, floors, ring.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)).join(';')].join('|');
-    const retained = entries.find(entry => entry.key === key);
-    if (retained) return retained.mesh;
+    if (entries.has(key)) return entries.get(key);
     const rows = facadeRows ?? skin.facade.rows;
     const F = { ...skin.facade, v: skin.facade.v + skin.facade.rows - rows, rows };
     const d = skin.texel, storeyH = F.rows * d, H = storeyH * floors, R = skin.roof, ppFlat = !!skin.spec.ppFlat;
     const g = geometry(ring, skin.flat ? 'flat' : 'ridge', H, skin.flat ? 0 : ROOF_OVERHANG, skin.chimneys, entrance, skin.roofRise), faces = [];
-    const emit = (points, uv, kind, extra = {}) => {
-      if (points.length < 3) return;
-      for (let i = 1; i < points.length - 1; i++) {
-        const ids = [0, i, i + 1], ps = ids.map(j => ({ x: points[j].x, y: points[j].y, z: points[j].z, tu: uv[j][0] / 512, tv: uv[j][1] / 1024 }));
-        faces.push({
-          ...skin.template, points: ps, projected: ps.map(() => ({})), kind, layer: 0, color: 0xffffff, light: 1, shade: 1,
-          sourceArt: true, rawUV: true, preserveWalls: true, feature: 'body',
-          fallbackUV: [skin.wall[0] / 512, skin.wall[1] / 1024], wallDirection: undefined, ...extra
-        });
-      }
-    };
-    const constant = (points, [u, v], kind, extra) => emit(points, points.map(() => [u, v]), kind, extra);
-    const clipZ = (poly, z, side) => {
-      const out = [];
-      poly.forEach((a, i) => {
-        const b = poly[(i + 1) % poly.length], da = (a.z - z) * side, db = (b.z - z) * side;
-        if (da >= -1e-8) out.push(a);
-        if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-          const t = da / (da - db);
-          out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t });
-        }
-      });
-      return out;
-    };
-    const tile = (poly, key, period) => {
-      const lo = Math.min(...poly.map(p => p[key])), hi = Math.max(...poly.map(p => p[key])), out = [];
-      for (let n = Math.floor(lo / period); n * period < hi - 1e-7; n++) {
-        let piece = poly;
-        for (const [bound, side] of [[n * period, 1], [(n + 1) * period, -1]]) {
-          const next = [];
-          piece.forEach((a, i) => {
-            const b = piece[(i + 1) % piece.length], da = (a[key] - bound) * side, db = (b[key] - bound) * side;
-            if (da >= -1e-8) next.push(a);
-            if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-              const t = da / (da - db), q = {};
-              for (const k of ['x', 'y', 'z', 'u', 'v']) q[k] = a[k] + (b[k] - a[k]) * t;
-              next.push(q);
-            }
-          });
-          piece = next;
-        }
-        if (piece.length >= 3) out.push(piece.map(p => ({ ...p, [key]: p[key] - n * period })));
-      }
-      return out;
-    };
+    const emit = AuthoredMesh.faceEmitter(faces, skin.template, {
+      fallbackUV: [skin.wall[0] / 512, skin.wall[1] / 1024],
+      base: { color: 0xffffff, light: 1, shade: 1, rawUV: true, preserveWalls: true },
+      autoWallDir: false,
+    });
+    const constant = (points, [u, v], kind, extra) => emit.constant(points, u, v, kind, extra);
+    const clipZ = (poly, z, side) => clipPolygonAxis(poly, 'z', z, side, UV_KEYS);
+    const tile = (poly, axis, period) => splitPolygonAxis(poly, axis, period, UV_KEYS, 1e-7);
     // Walls: complete facade bays stacked per storey up to the eaves.
     g.ring.forEach((a, i) => {
       const b = g.ring[(i + 1) % g.ring.length], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1e-6) return;
@@ -921,16 +818,9 @@
             if (edge >= 0) {
               const a = g.ring[edge], b = g.ring[(edge + 1) % g.ring.length], L = Math.hypot(b.x - a.x, b.y - a.y), lo = (L - W.w * d) / 2, z0 = H + W.bottom * d, z1 = z0 + W.h * d;
               if (lo > 2 * d && Math.max(...upper.map(p => p.z)) >= z1) {
+                const uKeys = ['x', 'y', 'z', 'u'];
                 let panel = clipZ(clipZ(upper, z0, 1), z1, -1).map(p => ({ ...p, u: ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / L }));
-                for (const [bound, side] of [[lo, 1], [lo + W.w * d, -1]]) {
-                  const next = [];
-                  panel.forEach((p, i) => {
-                    const q = panel[(i + 1) % panel.length], dp = (p.u - bound) * side, dq = (q.u - bound) * side;
-                    if (dp >= -1e-8) next.push(p);
-                    if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) { const t = dp / (dp - dq); next.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t, u: bound }); }
-                  });
-                  panel = next;
-                }
+                panel = clipPolygonAxis(clipPolygonAxis(panel, 'u', lo, 1, uKeys), 'u', lo + W.w * d, -1, uKeys);
                 emit(panel.map(p => ({ ...p, x: p.x + (b.y - a.y) / L * .03, y: p.y - (b.x - a.x) / L * .03 })), panel.map(p => [W.u + (p.u - lo) / d, W.v + W.h - (p.z - z0) / d]), 'wall', { wallDirection: f.wallDirection, layer: .01 });
               }
             }
@@ -950,9 +840,7 @@
     }
     skin.recolor(faces);
     const mesh = { ring: g.ring, faces, chimneyMouths: skin.chimneys ? g.chimneyMouths : [], height: Math.max(...faces.flatMap(f => f.points.map(p => p.z))), eaveHeight: H, noInk: true, authored: true, authoredKey: skin.key, entranceEdge: g.entranceEdge };
-    if (entries.length >= 96) entries.shift();
-    entries.push({ key, mesh });
-    return mesh;
+    return entries.set(key, mesh);
   }
 
   // Simple centroid placement for landmark shells (wizard towers).
@@ -1021,7 +909,7 @@
     const first = placed[0] || null; let whole = null;
     if (cached.pieces) {
       const faces = placed.flatMap(p => p.faces);
-      whole = { faces, roofTriangles: faces.filter(f => f.kind === 'roof').length, wallTriangles: faces.filter(f => f.kind === 'wall').length, trimTriangles: faces.filter(f => f.kind === 'trim').length };
+      whole = { faces, ...faceCounts(faces) };
     }
     if (sig != null) state.keeping?.set(key, { sig, left, top, placed, whole });
     return whole ? { ...first, ...whole } : first;
@@ -1045,9 +933,7 @@
     function place(prepared) {
       const cached = prepared.part;
       const mesh = { ...cached, faces: prepared.faces.map(face => ({ ...face, points: face.points.map(p => ({ ...p })) })) };
-      mesh.roofTriangles = mesh.faces.filter(f => f.kind === 'roof').length;
-      mesh.wallTriangles = mesh.faces.filter(f => f.kind === 'wall').length;
-      mesh.trimTriangles = mesh.faces.filter(f => f.kind === 'trim').length;
+      Object.assign(mesh, faceCounts(mesh.faces));
       mesh.key = key; mesh.footprint = pts; mesh.role = recipe.role; mesh.x = left; mesh.y = top;
       mesh.smoke = recipe.smoke ? cached.chimneyMouths || [] : [];
       state.buildings.push(mesh); if (key && mesh.faces.length) state.keys.add(key);

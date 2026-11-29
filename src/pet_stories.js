@@ -33,10 +33,7 @@ const PetStories = (() => {
 
   function drain(scene) {
     const pending = scene.save.petStoriesPending;
-    if (!pending?.length || scene._passingOut || MemoryStory.storyHeld(scene)) return false;
-    // Do not build a portrait while another dialog owns the screen.
-    scene._syncModalGate?.();
-    if (document.body?.classList?.contains('modal-open')) return false;
+    if (!pending?.length || !MemoryStory.canRunBeat(scene, { syncGate: true })) return false;
     while (pending.length) {
       const kind = pending[0];
       if (!kindFor(kind) || scene.save.storySeen?.['pet:' + kind]) {
@@ -46,12 +43,10 @@ const PetStories = (() => {
       }
       const name = ITEM_BY_ID[kind]?.name || Combat.monster(kind)?.name
         || kind.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-      const bodyKind = SpriteLayout.baseKind(kind);
-      const body = BODIES[kind] || BODIES[bodyKind]
+      const body = BODIES[kind] || BODIES[SpriteLayout.baseKind(kind)]
         || 'Your new companion settles beside you. You reach out slowly, and it stays.';
       const art = PetStoryArt.forKind(scene, kind);
-      if (!art) return false;
-      if (!scene._storySplashOnce('pet:' + kind, {
+      if (!art || !scene._storySplashOnce('pet:' + kind, {
         art, title: 'Your first ' + name.toLowerCase(), body,
       })) return false;
       pending.shift();

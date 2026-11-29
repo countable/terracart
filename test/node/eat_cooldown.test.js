@@ -165,9 +165,11 @@ test('eat cooldown: potions are exempt because they never go through the gate', 
   const b = app.indexOf('\n  }\n', a);
   assert.truthy(a > 0 && b > a, 'found drinkHealingPotion in app.js');
   const body = app.slice(a, b);
-  assert.truthy(!/Energy\.canEat|Energy\.startEatCooldown/.test(body),
+  const specBlock = app.match(/healing_potion: \{[\s\S]*?\n  \},/)[0];
+  assert.truthy(!/Energy\.canEat|Energy\.startEatCooldown/.test(body + specBlock),
     'the energy potion neither checks nor arms the bite cooldown');
-  assert.truthy(/this\._restoreEnergy\(HEALING_POTION_ENERGY\)/.test(body) && HEALING_POTION_ENERGY === 65,
+  assert.truthy(/runInstantConsumable\(this, 'healing_potion'\)/.test(body)
+    && /s\._restoreEnergy\(HEALING_POTION_ENERGY\)/.test(specBlock) && HEALING_POTION_ENERGY === 65,
     'and it still restores on the spot (the one restore helper: cap, pop, HUD)');
 });
 // The foods with an extra effect (rainberry, pairy, coffee) keep tuning rows

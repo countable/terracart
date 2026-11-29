@@ -582,6 +582,7 @@ const SERPENT_IDOL_FLAVOUR = {
 };
 const SERPENT_IDOLS = (typeof EnemyRoster !== 'undefined' ? EnemyRoster.SERPENT_TIERS : []).map(t => ({
   id: `${t.material}_serpent_idol`, name: `${t.name} Serpent Idol`, kind: 'magic', baseTier: t.tier,
+  price: SERPENT_IDOL_PRICES[t.tier],
   boss: 'serpent', bossTier: t.tier, material: t.material, dropWeight: SERPENT_IDOL_DROP_WEIGHT, findOnly: true }));
 // The idol that raises a serpent of `tier` (the Wood idol for an unknown tier).
 function serpentIdolId(tier) { return (SERPENT_IDOLS.find(i => i.bossTier === tier) || SERPENT_IDOLS[0])?.id; }
@@ -965,131 +966,30 @@ const CROP_NAMES = {
   fireflower: 'Fireflower', sunflower: 'Sunflower', starfruit: 'Starfruit', dawnfruit: 'Dawnfruit',
   berry: 'Berry', cress: 'Cress', onion: 'Onion', miracle_lettuce: 'Miracle Lettuce',
 };
-// === Per-item rarity tier — 1..7; shinies add 3 up to the T7 ceiling. ===
-// Tier reflects relative rarity / value, not stage / yield. A seed and its
-// produce share a tier. Wild fauna and minerals climb with gem ladder. New
-// items SHOULD get a baseTier; rarity.js defaults missing entries to 1.
-const SHINY_TIER_UP = 3;
-const BASE_TIER = {
-  field_scope: 5, compass: 2, orb: 7, goblet: 6, lucky_key: 3,
-  wood_shield: 2, metal_shield: 4, gold_shield: 6,
-  smiths_guild_badge: 4, marketeers_guild_badge: 4, traders_guild_badge: 4,
-  // Crops (same tier for seed & produce; the seed id uses the suffix).
-  // Spread across all four chest tiers.
-  potato: 1, rubble: 1,
-  // Three seed/produce pairs at each tier from T1 through T4.
-  // Rainberry's watering and Pairy's compass place them with utility crops.
-  cress: 1,
-  berry: 2, nut: 2, onion: 2,
-  starfruit: 3,
-  rainberry: 4, pairy: 4,
-  // wood: T1 Ores item. Dropped by trees + shrubs (no tools needed beyond
-  // an axe for shrubs / trees) and sprinkled around the starting area.
-  // Used as the smithy ingredient for every T1 wooden tool.
-  wood: 1,
-  coffee: 3, gemfruit: 3,
-  // Magical flowers — each one is the seed pair to its same-named magical
-  // gear tier (sunflower → Platinum recipes, fireflower → Crimson,
-  // iceflower → Frost). Tier follows gear_tier - 1.
-  sunflower: 4, fireflower: 5, iceflower: 6, miracle_lettuce: 6, dawnfruit: 7,
-  // Mineral bars inherit the same tier that chooses their rock art and drop.
-  ...Object.fromEntries(Object.entries(MINERAL_TIERS)
-    .map(([tier, row]) => [row.barId, Number(tier)])),
-  // Wild produce / animal output
-  longgrass: 1, flowers: 1, mushroom: 1, old_boot: 1, petnip: 1, nettle: 2,
-  // Rare wild flora — foraged flowers, climbing from meadow-common
-  // (forget-me-not) to the glowing starflower (rarest). Tier drives the
-  // shiny-find bonus and loot-value scaling.
-  forgetmenot: 2, marigold: 3, wildrose: 3, starflower: 5,
-  poisonberry: 2,
-  goldenberry: 5,
-  egg: 2, milk: 3, wool: 2,
-  // Fish span the loot ladder, with gaps of at most two tiers.
-  minnow: 1, bass: 2, trout: 4, salmon: 5, goldenfish: 7,
-  // The sewer's own two (FISH_POOLS.sewer): a pale cave fish and the eel.
-  blind_cavefish: 3, sewer_eel: 5,
-  // Ordinary orchard fruit share T2; mango keeps its rarity premium.
-  // Mango is no longer an orchard tree — it is a rare fruit
-  // (see interact.js) — but still carries a rarity tier for loot/pricing.
-  apple: 2, cherry: 2, worldpeach: 7, apricot: 2,
-  orange: 2, mango: 3,
-  banana: 2, coconut: 2,
-  // Plantable fruit-tree saplings — apple (T4), very rare peach (T7).
-  apple_sapling: 4, worldpeach_sapling: 7, acorn: 2,
-  // Animals balance basic catches, specialised fauna and lasting utility.
-  // Combat HP stays in Combat; tier no longer follows HP alone.
-  crow: 1, rabbit: 1,
-  chicken: 2, crab: 2, sheep: 2, pig: 2,
-  deer: 3, butterfly: 3, sea_turtle: 3,
-  cat: 4, cow: 4, horse: 4,
-  dog: 5,
-  // Consumables
-  antidote: 1, elixir: 7,
-  syrup: 2, sugar_potion: 2, taming_potion: 7, book: 1, reach_potion: 4, healing_potion: 2, speed_potion: 2, shielding_potion: 5, protection_potion: 2, time_potion: 7, immortal_potion: 7,
-  blight_potion: 3,
-  // The Spirit Raven: Blight's tier — see its PRICES row for the comparison.
-  raven_scroll: 2,
-  bones_scroll: 3, wraith_scroll: 4,
-  dragon_powder: 4, flight_potion: 4, shrinking_potion: 4, giant_potion: 4, fire_resistance_potion: 4,
-  // Revival: getting up where you fell instead of walking Home at a crawl.
-  // 30% of a bar is a T3 emergency; 60% of a bar is a T5 find.
-  revival_potion: 3, resurrection_potion: 5,
-  // Thunder: a screen-wide strike that also breaks a fight up — T4.
-  thunder_scroll: 4,
-  moonbeam_scroll: 6,
-  // Growth Powder is a T1 farm utility, there from the first harvest. Shadow
-  // is T2: three minutes of not being hunted is a way to WALK AWAY from a fight,
-  // the same shape as the reach/speed/shield potions it shares a tier with.
-  // Frost is the T3 fight-changer before the T4 dragon — it is the one that turns
-  // a fight you are already in.
-  growth_powder: 1, shadow_powder: 2, frost_powder: 3, sleep_powder: 3,
-  // Psychosis is the T1 powder — ten seconds of foes running every which
-  // way, the weak cousin of Fear (T3): the first Magic shop sells it beside
-  // the Antidote, so the first cave trip has one trick to get clear with.
-  psychosis_powder: 1,
-  // Hardworking is the T1 farm potion: the Harvest Shrine's boon (work at
-  // Shrines.WORK_SPEED_MUL) for a third of the shrine's time, bottled.
-  hardworking_potion: 1,
-  // Grip is the T1 fighting potion: the Rust totem's boon (+5 melee and
-  // ranged damage, Combat.TRAINING_KINDS drill) for a short spell, bottled.
-  grip_potion: 1,
-  stoneskin_potion: 2,
-  // The Poison Flask: the purple slime's minute of poison, thrown or drunk —
-  // a T2 utility like the protection potion, under the T3 explosive flask.
-  poison_flask: 2,
-  // Unique jewelry is intrinsically magical, never a metal rung.
-  portal_stone: 3, depth_key: 4, commerce_key: 1,
-  stealth_ring: 2, perception_ring: 2, coin_ring: 2, invisibility_ring: 4, ember_ring: 3, vampire_ring: 4, xray_ring: 3, meteor_ring: 3, comet_ring: 6, engineer_ring: 3, regeneration_amulet: 3, vigor_amulet: 5,
-  // Tomes: a tome's tier is one above the potion it channels (the books
-  // group's top-tier pick makes each tier's chest hand its own tome).
-  tome_reach: 3, tome_raven: 4, tome_thunder: 5, tome_fire_wall: 4,
-  blank_scroll: 2, fireball_scroll: 3, explosive_flask: 3, fear_scroll: 3, wind_scroll: 1, treasure_map: 4, magic_hammer: 4,
-  tome_speed: 3, tome_shielding: 3, tome_healing: 3, tome_blight: 4, tome_frost_aura: 6,
-  // Rope — a T2 utility like the potions: one climb up or down a level.
-  rope: 2,
-  // Trap Disarm Kit — a T2 utility beside rope: situational, not a staple.
-  trap_disarm_kit: 2,
-  // Magic Trap — a tier-3 supply sold by shops and dropped by goblin trappers.
-  magic_trap: 3,
-  barricade: 2,
-  // Spear — a T1 supply like the torch (owner, Oct 2026: it was T2, so the
-  // first Supply Shop could not sell it): one thrown shot, a staple of the
-  // first cave trips, so the initial supply shop stocks it beside the torch.
-  throwing_spear: 1, javelin: 4,
-  // Renovation Permit — a T4 supply spent on a standing shop, smithy or
-  // trader to raise it one rank (houses.js renovate).
-  renovation_permit: 4,
-  // Torch — the T1 cave staple: light for the dark, cheap and common.
-  torch: 1,
-  evertorch: 6,
-  // Minerals — coal floor, gem ladder mirrors mining rarity
-  flint_shard: 1,
-  meat: 3, rabbit_pelt: 2,
-  // Grilled at a campfire (CAMPFIRE_MAKES) — one step up from the raw cut.
-  grilled_meat: 4,
-  crow_feather: 3,
-  ...Object.fromEntries(Object.values(GEM_DEPOSITS).map(deposit => [deposit.item, deposit.yieldTier])),
+// Canonical crop stats: [baseTier, seedPrice, producePrice, foodEnergy?].
+// Seeds and produce share a tier; utility crops (dawnfruit, miracle_lettuce) restore 0 energy.
+const CROP_META = {
+  rainberry:       [4,  63,  18,  16],
+  pairy:           [4,  63,  24,  16],
+  gemfruit:        [3,  15,  30,  26],
+  nut:             [2,   5,   4,  10],
+  rubble:          [1,   8,   1],
+  coffee:          [3,  12,  40,  46],
+  potato:          [1,   1,   5,  10],
+  iceflower:       [6,  50, 500, 195],
+  fireflower:      [5,  40, 300, 117],
+  sunflower:       [4,  30, 150,  78],
+  dawnfruit:       [7, 480, 600,   0],
+  miracle_lettuce: [6, 216, 400,   0],
+  starfruit:       [3,  15,  29,  35],
+  berry:           [2,   5,   7,  13],
+  cress:           [1,   1,   5,   8],
+  onion:           [2,   5,   6,  10],
 };
+// === Per-item rarity tier — 1..7; shinies add 3 up to the T7 ceiling. ===
+// BASE_TIER, PRICES and FOOD_ENERGY are derived from the canonical ITEMS rows below.
+const SHINY_TIER_UP = 3;
+const SHINY_ANIMALS = ['chicken', 'cow', 'pig', 'sheep', 'cat', 'dog', 'rabbit', 'butterfly', 'crab', 'horse', 'sea_turtle'];
 
 // NOTE: items carry NO `icon` (emoji) field — items always render as their
 // game-art sprite via renderItemIcon on every surface (map / inventory / shop /
@@ -1126,8 +1026,6 @@ const CARRIED_ITEM_SPEC = {
   marketeers_guild_badge: { guildRole: 'shop', guildDiscount: 0.1 },
   traders_guild_badge: { guildRole: 'trader', guildDiscount: 0.1 },
 };
-// A wand's tier: its scroll's plus one, or the row's own (WAND_SPEC above).
-for (const [id, w] of Object.entries(WAND_SPEC)) BASE_TIER[id] = w.of ? BASE_TIER[w.of] + 1 : w.tier;
 
 const ITEMS = [
   { id: "bed_quilted", name: "Quilted Cot", kind: 'furniture', baseTier: 1 },
@@ -1145,339 +1043,263 @@ const ITEMS = [
   { id: "candelabra_floor", name: "Floor Candelabra", kind: 'furniture', baseTier: 1 },
   { id: "globe_brass", name: "Surveyor's Globe", kind: 'furniture', baseTier: 3 },
   { id: "telescope_brass", name: "Brass Stargazer", kind: 'furniture', baseTier: 3 },
-  { id: 'field_scope', name: 'Field Scope', kind: 'unique_relic' },
-  { id: 'compass', name: 'Compass', kind: 'unique_relic' },
-  { id: 'orb', name: 'Orb', kind: 'unique_relic', reusable: true },
-  { id: 'goblet', name: 'Goblet', kind: 'unique_relic', reusable: true },
-  { id: 'lucky_key', name: 'Lucky Key', kind: 'unique_relic' },
-  { id: 'wood_shield', name: 'Wood Shield', kind: 'unique_relic' },
-  { id: 'metal_shield', name: 'Metal Shield', kind: 'unique_relic' },
-  { id: 'gold_shield', name: 'Gold Shield', kind: 'unique_relic' },
-  { id: 'smiths_guild_badge', name: 'Smiths’ Guild Badge', kind: 'unique_relic' },
-  { id: 'marketeers_guild_badge', name: 'Shopkeepers’ Guild Badge', kind: 'unique_relic' },
-  { id: 'traders_guild_badge', name: 'Traders’ Guild Badge', kind: 'unique_relic' },
+  { id: 'field_scope', name: 'Field Scope', kind: 'unique_relic', baseTier: 5 },
+  { id: 'compass', name: 'Compass', kind: 'unique_relic', baseTier: 2 },
+  { id: 'orb', name: 'Orb', kind: 'unique_relic', reusable: true, baseTier: 7 },
+  { id: 'goblet', name: 'Goblet', kind: 'unique_relic', reusable: true, baseTier: 6, foodEnergy: 5 },
+  { id: 'lucky_key', name: 'Lucky Key', kind: 'unique_relic', baseTier: 3 },
+  { id: 'wood_shield', name: 'Wood Shield', kind: 'unique_relic', baseTier: 2 },
+  { id: 'metal_shield', name: 'Metal Shield', kind: 'unique_relic', baseTier: 4 },
+  { id: 'gold_shield', name: 'Gold Shield', kind: 'unique_relic', baseTier: 6 },
+  { id: 'smiths_guild_badge', name: 'Smiths’ Guild Badge', kind: 'unique_relic', baseTier: 4 },
+  { id: 'marketeers_guild_badge', name: 'Shopkeepers’ Guild Badge', kind: 'unique_relic', baseTier: 4 },
+  { id: 'traders_guild_badge', name: 'Traders’ Guild Badge', kind: 'unique_relic', baseTier: 4 },
   // The wands: kept, never spent — their charges are WAND_SPEC's (wandChargesLeft).
   ...Object.entries(WAND_SPEC).map(([id, w]) => ({ id, name: w.name, kind: 'unique_relic', wand: true })),
-  { id: 'toxic_seed', name: 'Toxic Seed', kind: 'seed', plants: 'creeping_vine', grows: 'creeping_vine', baseTier: 2 },
+  { id: 'toxic_seed', name: 'Toxic Seed', kind: 'seed', plants: 'creeping_vine', grows: 'creeping_vine', baseTier: 2, price: 5 },
   ...Object.keys(CROP_ROW).map(c => ({
     id: `${c}_seed`, name: `${CROP_NAMES[c]} Seed`, kind: 'seed', grows: c,
-    baseTier: BASE_TIER[c] || 1,
+    baseTier: CROP_META[c][0], price: CROP_META[c][1],
   })),
   ...Object.keys(CROP_ROW).map(c => ({
     id: c, name: CROP_NAMES[c], kind: 'produce', crop: c,
-    baseTier: BASE_TIER[c] || 1,
+    baseTier: CROP_META[c][0], price: CROP_META[c][2],
+    ...(CROP_META[c][3] != null ? { foodEnergy: CROP_META[c][3] } : {}),
   })),
   // Species metadata supplies names and icons; Pets owns individual animals.
   ...['slime', 'cave_slime', 'purple_slime', 'fire_slime'].map(kind => ({ id: kind, name: kind.split('_').map(s => s[0].toUpperCase() + s.slice(1)).join(' '), kind: 'animal', baseTier: 1 })),
-  { id: 'chicken',   name: 'Chicken',   kind: 'animal' },
-  { id: 'cow',       name: 'Cow',       kind: 'animal' },
-  { id: 'pig',       name: 'Pig',       kind: 'animal' },
-  { id: 'sheep',     name: 'Sheep',     kind: 'animal' },
-  { id: 'cat',       name: 'Cat',       kind: 'animal' },
-  { id: 'dog',       name: 'Dog',       kind: 'animal' },
-  { id: 'deer',      name: 'Deer',      kind: 'animal' },
-  { id: 'rabbit',    name: 'Rabbit',    kind: 'animal' },
-  { id: 'crow',      name: 'Crow',      kind: 'animal' },
-  { id: 'butterfly', name: 'Butterfly', kind: 'animal' },
+  { id: 'chicken',   name: 'Chicken',   kind: 'animal', baseTier: 2, price: 4, foodEnergy: 39 },
+  { id: 'cow',       name: 'Cow',       kind: 'animal', baseTier: 4, price: 40, foodEnergy: 52 },
+  { id: 'pig',       name: 'Pig',       kind: 'animal', baseTier: 2, price: 18 },
+  { id: 'sheep',     name: 'Sheep',     kind: 'animal', baseTier: 2, price: 18 },
+  { id: 'cat',       name: 'Cat',       kind: 'animal', baseTier: 4, price: 35 },
+  { id: 'dog',       name: 'Dog',       kind: 'animal', baseTier: 5, price: 35 },
+  { id: 'deer',      name: 'Deer',      kind: 'animal', baseTier: 3 },
+  { id: 'rabbit',    name: 'Rabbit',    kind: 'animal', baseTier: 1 },
+  { id: 'crow',      name: 'Crow',      kind: 'animal', baseTier: 1 },
+  { id: 'butterfly', name: 'Butterfly', kind: 'animal', baseTier: 3, price: 100 },
   // The shore crab — the chicken of the beach (SpriteLayout CREATURE_BEHAVIOUR.crab).
-  { id: 'crab',      name: 'Crab',      kind: 'animal' },
+  { id: 'crab',      name: 'Crab',      kind: 'animal', baseTier: 2, price: 6, foodEnergy: 26 },
   // An owned horse can be ridden through its pet panel.
-  { id: 'horse',     name: 'Horse',     kind: 'animal' },
+  { id: 'horse',     name: 'Horse',     kind: 'animal', baseTier: 4, price: 200 },
   // The sea turtle — the rabbit of the beach (CREATURE_BEHAVIOUR.turtle).
-  { id: 'sea_turtle',    name: 'Sea Turtle', kind: 'animal' },
+  { id: 'sea_turtle', name: 'Sea Turtle', kind: 'animal', baseTier: 3 },
   // Variant catalog rows supply names and icons; owned animals live in Pets.
-  ...['chicken', 'cow', 'pig', 'sheep', 'cat', 'dog', 'rabbit', 'butterfly', 'crab', 'horse', 'sea_turtle'].map(k => ({
+  ...SHINY_ANIMALS.map(k => ({
     id: `shiny_${k}`,
     name: `Shiny ${k.charAt(0).toUpperCase() + k.slice(1)}`,
-    kind: 'animal', base: k, shiny: true, baseTier: Math.min(7, (BASE_TIER[k] || 1) + SHINY_TIER_UP),
+    kind: 'animal', base: k, shiny: true,
   })),
   // Baby catalog rows borrow the adult icon; eggs create individual wildlife.
   ...BABY_KINDS.map(k => ({
     id: babyItemId(k),
     name: `Baby ${k.charAt(0).toUpperCase() + k.slice(1)}`,
-    kind: 'animal', base: k, baby: true, baseTier: BASE_TIER[k] || 1,
+    kind: 'animal', base: k, baby: true,
   })),
   // Animal produce comes from producer meals, on each animal's cooldown.
-  { id: 'egg',  name: 'Egg',  kind: 'produce' },
-  { id: 'shiny_egg', name: 'Shiny Egg', kind: 'produce', base: 'egg', shiny: true, baseTier: Math.min(7, BASE_TIER.egg + SHINY_TIER_UP) },
-  { id: 'green_dragon', name: 'Green Dragon', kind: 'animal', baseTier: 7 },
-  { id: 'baby_green_dragon', name: 'Baby Green Dragon', kind: 'animal', base: 'green_dragon', baby: true, baseTier: 7 },
-  { id: 'milk', name: 'Milk', kind: 'produce' },
-  { id: 'wool', name: 'Wool', kind: 'supply', dropWeight: 0 },
+  { id: 'egg',  name: 'Egg',  kind: 'produce', baseTier: 2, price: 4, foodEnergy: 13 },
+  { id: 'shiny_egg', name: 'Shiny Egg', kind: 'produce', base: 'egg', shiny: true, baseTier: Math.min(7, 2 + SHINY_TIER_UP), price: 40 },
+  { id: 'green_dragon', name: 'Green Dragon', kind: 'animal', baseTier: 7, price: 120 },
+  { id: 'baby_green_dragon', name: 'Baby Green Dragon', kind: 'animal', base: 'green_dragon', baby: true, baseTier: 7, price: 360 },
+  { id: 'milk', name: 'Milk', kind: 'produce', baseTier: 3, price: 28, foodEnergy: 52 },
+  { id: 'wool', name: 'Wool', kind: 'supply', dropWeight: 0, baseTier: 2, price: 18 },
   // Wild-only produce — grows in grasslands, picked as debris. Not plantable.
-  // Display name 'Long grass'; id stays 'longgrass' for save / loot-table
-  // back-compat. The sprite is Props.png's frond frame; in-world + inventory
-  // render the baked 'props' frame via ITEM_DATA_URLS.
-  { id: 'longgrass', name: 'Long grass', kind: 'produce', crop: 'longgrass' },
-  { id: 'petnip', name: 'PetNip', kind: 'produce', crop: 'petnip', petFood: { maxHp: 1 } },
-  { id: 'nettle', name: 'Nettle', kind: 'produce', crop: 'nettle' },
+  { id: 'longgrass', name: 'Long grass', kind: 'produce', crop: 'longgrass', baseTier: 1, price: 1, foodEnergy: 3 },
+  { id: 'petnip', name: 'PetNip', kind: 'produce', crop: 'petnip', petFood: { maxHp: 1 }, baseTier: 1, price: 4 },
+  { id: 'nettle', name: 'Nettle', kind: 'produce', crop: 'nettle', baseTier: 2, price: 8 },
   // Wild flower pickups (per-polygon color but stacks as a single item).
-  { id: 'flowers', name: 'Flowers', kind: 'produce' },
-  { id: 'white_flower', name: 'Purelace', kind: 'produce', baseTier: 1 },
-  { id: 'yellow_flower', name: 'Lyepetal', kind: 'produce', baseTier: 1 },
-  { id: 'golden_flower', name: 'Radiflor', kind: 'produce', baseTier: 3 },
-  { id: 'young_fern', name: 'Bitterleaf', kind: 'produce', baseTier: 1 },
-  { id: 'golden_bowl', name: 'Golden bowl', kind: 'supply', baseTier: 3 },
-  { id: 'bone', name: 'Bone', kind: 'supply', baseTier: 1 },
-
-  // Rare wild flora — prized foraged flowers picked from sparse blooms in
-  // grasslands (forget-me-not, marigold) and forests (wild rose, starflower).
-  // Wild-only: not plantable, no seed. `crop` points at the CROP_SPRITE frame
-  // so inventory / map / shop all draw the same Props.png flower, and the
-  // wildplant pick path can roll the shiny-flora sheen on them.
-  { id: 'forgetmenot', name: 'Forget-me-not', kind: 'produce', crop: 'forgetmenot' },
-  { id: 'marigold',    name: 'Marigold',      kind: 'produce', crop: 'marigold' },
-  { id: 'wildrose',    name: 'Wild Rose',     kind: 'produce', crop: 'wildrose' },
-  { id: 'starflower',  name: 'Starflower',    kind: 'produce', crop: 'starflower' },
-  // Consumables — used on yourself via the Use button that appears below the
-  // inventory bar while one is selected (syncConsumableButton in app.js).
-  // Sugar calms animals; Taming is a universal favourite and a thrown charm.
-  // Book:  reveals a play tip or a directional hint to a nearby chest.
-  { id: 'sugar_potion', name: 'Sugar Potion', kind: 'supply', potion: true },
-  { id: 'taming_potion', name: 'Potion of Taming', kind: 'supply', potion: true },
-  // dropWeight 3: a Book is THE documentation (see play_tips.js), so it is
-  // the one consumable that has to turn up often enough to be read. At an even
-  // draw it is one of seven T2 consumables and a player could finish a session
-  // never meeting one. Three makes it the plurality of the T2 consumable pool,
-  // and school chests pin it outright (loot_contexts.js 'chest:school').
-  { id: 'book',  name: 'Book',  kind: 'supply', dropWeight: 3 },
-  // Tomes are borrowed from the scholar using credit earned by collecting
-  // Books. They cast repeatable spells; loaned copies cannot be sold or spent. The tome flag
-  // owns scholar membership and excludes them from treasure-box pools.
-  { id: 'tome_reach',    name: 'Tome of Reach',     kind: 'unique_relic', tome: true },
-  { id: 'tome_raven',    name: 'Tome of the Raven',   kind: 'unique_relic', tome: true },
-  { id: 'tome_thunder',    name: 'Tome of Thunder',     kind: 'unique_relic', tome: true },
-  { id: 'tome_speed',    name: 'Tome of Speed',       kind: 'unique_relic', tome: true },
-  { id: 'tome_shielding',   name: 'Tome of Shielding',   kind: 'unique_relic', tome: true },
-  { id: 'tome_healing',  name: 'Tome of Healing',     kind: 'unique_relic', tome: true },
-  { id: 'tome_blight',   name: 'Tome of Blight',      kind: 'unique_relic', tome: true },
-  { id: 'tome_frost_aura', name: 'Tome of Frost Aura', kind: 'unique_relic', tome: true },
-  { id: 'tome_fire_wall', name: 'Wall of Fire Tome', kind: 'unique_relic', tome: true },
-  { id: 'blank_scroll', name: 'Blank Scroll', kind: 'supply' },
-  { id: 'fireball_scroll', name: 'Fireball Scroll', kind: 'magic', scroll: true, scrollIngredient: 'flint_shard' },
-  { id: 'explosive_flask', name: 'Explosive Flask', kind: 'magic' },
-  { id: 'fear_scroll', name: 'Scroll of Fear', kind: 'magic', scroll: true, scrollIngredient: 'bone' },
-  { id: 'wind_scroll', name: 'Scroll of Wind', kind: 'magic', scroll: true, scrollIngredient: 'longgrass' },
-  { id: 'treasure_map', name: 'Treasure Map', kind: 'magic', scroll: true, scrollIngredient: 'rubble' },
+  { id: 'flowers', name: 'Flowers', kind: 'produce', baseTier: 1, price: 2 },
+  { id: 'white_flower', name: 'Purelace', kind: 'produce', baseTier: 1, price: 1 },
+  { id: 'yellow_flower', name: 'Lyepetal', kind: 'produce', baseTier: 1, price: 1 },
+  { id: 'golden_flower', name: 'Radiflor', kind: 'produce', baseTier: 3, price: 10 },
+  { id: 'young_fern', name: 'Bitterleaf', kind: 'produce', baseTier: 1, price: 1 },
+  { id: 'golden_bowl', name: 'Golden bowl', kind: 'supply', baseTier: 3, price: 75 },
+  { id: 'bone', name: 'Bone', kind: 'supply', baseTier: 1, price: 1 },
+  // Rare wild flora — prized foraged flowers picked from sparse blooms.
+  { id: 'forgetmenot', name: 'Forget-me-not', kind: 'produce', crop: 'forgetmenot', baseTier: 2, price: 14 },
+  { id: 'marigold',    name: 'Marigold',      kind: 'produce', crop: 'marigold', baseTier: 3, price: 45 },
+  { id: 'wildrose',    name: 'Wild Rose',     kind: 'produce', crop: 'wildrose', baseTier: 3, price: 35 },
+  { id: 'starflower',  name: 'Starflower',    kind: 'produce', crop: 'starflower', baseTier: 5, price: 130 },
+  // Consumables — used via the Use button below the inventory bar.
+  { id: 'sugar_potion', name: 'Sugar Potion', kind: 'supply', potion: true, baseTier: 2, price: 8 },
+  { id: 'taming_potion', name: 'Potion of Taming', kind: 'supply', potion: true, baseTier: 7, price: 400 },
+  // dropWeight 3: a Book is THE documentation (see play_tips.js).
+  { id: 'book',  name: 'Book',  kind: 'supply', dropWeight: 3, baseTier: 1, price: 20 },
+  // Tomes: a tome's tier is one above the potion it channels.
+  { id: 'tome_reach',    name: 'Tome of Reach',     kind: 'unique_relic', tome: true, baseTier: 3 },
+  { id: 'tome_raven',    name: 'Tome of the Raven',   kind: 'unique_relic', tome: true, baseTier: 4 },
+  { id: 'tome_thunder',    name: 'Tome of Thunder',     kind: 'unique_relic', tome: true, baseTier: 5 },
+  { id: 'tome_speed',    name: 'Tome of Speed',       kind: 'unique_relic', tome: true, baseTier: 3 },
+  { id: 'tome_shielding',   name: 'Tome of Shielding',   kind: 'unique_relic', tome: true, baseTier: 3 },
+  { id: 'tome_healing',  name: 'Tome of Healing',     kind: 'unique_relic', tome: true, baseTier: 3 },
+  { id: 'tome_blight',   name: 'Tome of Blight',      kind: 'unique_relic', tome: true, baseTier: 4 },
+  { id: 'tome_frost_aura', name: 'Tome of Frost Aura', kind: 'unique_relic', tome: true, baseTier: 6 },
+  { id: 'tome_fire_wall', name: 'Wall of Fire Tome', kind: 'unique_relic', tome: true, baseTier: 4 },
+  { id: 'blank_scroll', name: 'Blank Scroll', kind: 'supply', baseTier: 2, price: 50 },
+  { id: 'fireball_scroll', name: 'Fireball Scroll', kind: 'magic', scroll: true, scrollIngredient: 'flint_shard', baseTier: 3, price: 120 },
+  { id: 'explosive_flask', name: 'Explosive Flask', kind: 'magic', baseTier: 3, price: 100 },
+  { id: 'fear_scroll', name: 'Scroll of Fear', kind: 'magic', scroll: true, scrollIngredient: 'bone', baseTier: 3, price: 100 },
+  { id: 'wind_scroll', name: 'Scroll of Wind', kind: 'magic', scroll: true, scrollIngredient: 'longgrass', baseTier: 1, price: 15 },
+  { id: 'treasure_map', name: 'Treasure Map', kind: 'magic', scroll: true, scrollIngredient: 'rubble', baseTier: 4, price: 200 },
   // Spent on a wreck restore (houses.js HAMMER_ID): the building comes up shiny and sells cheaper for good.
-  { id: 'magic_hammer', name: 'Magic Hammer', kind: 'magic' },
-  { id: 'pet_collar', name: 'Sturdy Collar', kind: 'pet_accessory', baseTier: 1, petAccessory: { slot: 'collar', stats: { maxHp: 4 } } },
-  { id: 'pet_guard_collar', name: 'Guard Collar', kind: 'pet_accessory', baseTier: 2, petAccessory: { slot: 'collar', stats: { armor: 1 } } },
-  { id: 'pet_fang_charm', name: 'Fang Charm', kind: 'pet_accessory', baseTier: 2, petAccessory: { slot: 'charm', stats: { attack: 1 } } },
-  { id: 'pet_rest_charm', name: 'Rest Charm', kind: 'pet_accessory', baseTier: 2, petAccessory: { slot: 'charm', stats: { regen: 1 } } },
-  { id: 'sleep_powder', name: 'Sleep Powder', kind: 'magic' },
-  { id: 'psychosis_powder', name: 'Powder of Psychosis', kind: 'magic' },
+  { id: 'magic_hammer', name: 'Magic Hammer', kind: 'magic', baseTier: 4, price: 220 },
+  { id: 'pet_collar', name: 'Sturdy Collar', kind: 'pet_accessory', baseTier: 1, price: 35, petAccessory: { slot: 'collar', stats: { maxHp: 4 } } },
+  { id: 'pet_guard_collar', name: 'Guard Collar', kind: 'pet_accessory', baseTier: 2, price: 60, petAccessory: { slot: 'collar', stats: { armor: 1 } } },
+  { id: 'pet_fang_charm', name: 'Fang Charm', kind: 'pet_accessory', baseTier: 2, price: 60, petAccessory: { slot: 'charm', stats: { attack: 1 } } },
+  { id: 'pet_rest_charm', name: 'Rest Charm', kind: 'pet_accessory', baseTier: 2, price: 50, petAccessory: { slot: 'charm', stats: { regen: 1 } } },
+  { id: 'sleep_powder', name: 'Sleep Powder', kind: 'magic', baseTier: 3, price: 100 },
+  { id: 'psychosis_powder', name: 'Powder of Psychosis', kind: 'magic', baseTier: 1, price: 15 },
   // Drunk, never thrown (no `potion` flag): a creature has no work to hurry.
-  { id: 'hardworking_potion', name: 'Potion of Hardworking', kind: 'magic' },
+  { id: 'hardworking_potion', name: 'Potion of Hardworking', kind: 'magic', baseTier: 1, price: 15 },
   // Drunk, never thrown: the boon is the player's training drill.
-  { id: 'grip_potion', name: 'Potion of Grip', kind: 'magic' },
-  { id: 'stoneskin_potion', name: 'Potion of Stoneskin', kind: 'magic' },
-  // Thrown like a potion (it lands Combat.poison on whatever it strikes) or
-  // drunk (the player's own poison row).
-  { id: 'poison_flask', name: 'Poison Flask', kind: 'magic', potion: true },
-  // Potion of Reach: drink it (Use button with it selected) to light up
-  // the whole screen — full-range reach for 1 minute, regardless of energy.
-  { id: 'antidote', name: 'Antidote', kind: 'magic', potion: true },
-  { id: 'elixir', name: 'Elixir', kind: 'magic', potion: true },
-  { id: 'reach_potion',  name: 'Potion of Reach',     kind: 'magic', potion: true },
-  { id: 'healing_potion',  name: 'Potion of Healing',    kind: 'magic', potion: true },
-  { id: 'speed_potion',  name: 'Potion of Speed',     kind: 'magic', potion: true },
-  { id: 'shielding_potion', name: 'Potion of Shielding', kind: 'magic', potion: true },
-  { id: 'protection_potion', name: 'Potion of Protection', kind: 'magic', potion: true },
-  { id: 'time_potion', name: 'Potion of Time', kind: 'magic', potion: true },
-  { id: 'immortal_potion', name: 'Potion of Immortal', kind: 'magic', potion: true },
-  { id: 'flight_potion', name: 'Potion of Flight', kind: 'magic', potion: true },
-  { id: 'shrinking_potion', name: 'Potion of Shrinking', kind: 'magic', potion: true },
-  { id: 'giant_potion', name: 'Potion of Giant', kind: 'magic', potion: true },
-  { id: 'fire_resistance_potion', name: 'Potion of Fire Resistance', kind: 'magic', potion: true },
-  { id: 'blight_potion', name: 'Potion of Blight',    kind: 'magic', potion: true },
+  { id: 'grip_potion', name: 'Potion of Grip', kind: 'magic', baseTier: 1, price: 15 },
+  { id: 'stoneskin_potion', name: 'Potion of Stoneskin', kind: 'magic', baseTier: 2, price: 35 },
+  // Thrown like a potion (it lands Combat.poison on whatever it strikes) or drunk.
+  { id: 'poison_flask', name: 'Poison Flask', kind: 'magic', potion: true, baseTier: 2, price: 45 },
+  { id: 'antidote', name: 'Antidote', kind: 'magic', potion: true, baseTier: 1, price: 12 },
+  { id: 'elixir', name: 'Elixir', kind: 'magic', potion: true, baseTier: 7, price: 360 },
+  { id: 'reach_potion',  name: 'Potion of Reach',     kind: 'magic', potion: true, baseTier: 4, price: 45 },
+  { id: 'healing_potion',  name: 'Potion of Healing',    kind: 'magic', potion: true, baseTier: 2, price: 35 },
+  { id: 'speed_potion',  name: 'Potion of Speed',     kind: 'magic', potion: true, baseTier: 2, price: 55 },
+  { id: 'shielding_potion', name: 'Potion of Shielding', kind: 'magic', potion: true, baseTier: 5, price: 250 },
+  { id: 'protection_potion', name: 'Potion of Protection', kind: 'magic', potion: true, baseTier: 2, price: 40 },
+  { id: 'time_potion', name: 'Potion of Time', kind: 'magic', potion: true, baseTier: 7, price: 800 },
+  { id: 'immortal_potion', name: 'Potion of Immortal', kind: 'magic', potion: true, baseTier: 7, price: 800 },
+  { id: 'flight_potion', name: 'Potion of Flight', kind: 'magic', potion: true, baseTier: 4, price: 100 },
+  { id: 'shrinking_potion', name: 'Potion of Shrinking', kind: 'magic', potion: true, baseTier: 4, price: 100 },
+  { id: 'giant_potion', name: 'Potion of Giant', kind: 'magic', potion: true, baseTier: 4, price: 100 },
+  { id: 'fire_resistance_potion', name: 'Potion of Fire Resistance', kind: 'magic', potion: true, baseTier: 4, price: 100 },
+  { id: 'blight_potion', name: 'Potion of Blight',    kind: 'magic', potion: true, baseTier: 3, price: 90 },
   // Read to summon a temporary ally through the shared companion keeper.
-  { id: 'bones_scroll', name: 'Scroll of Bones', kind: 'magic', scroll: true, scrollIngredient: 'bone' },
-  { id: 'wraith_scroll', name: 'Scroll of the Wraith', kind: 'magic', scroll: true, scrollIngredient: 'white_flower' },
-  { id: 'raven_scroll',  name: 'Scroll of the Raven', kind: 'magic', scroll: true, scrollIngredient: 'crow_feather' },
+  { id: 'bones_scroll', name: 'Scroll of Bones', kind: 'magic', scroll: true, scrollIngredient: 'bone', baseTier: 3, price: 90 },
+  { id: 'wraith_scroll', name: 'Scroll of the Wraith', kind: 'magic', scroll: true, scrollIngredient: 'white_flower', baseTier: 4, price: 160 },
+  { id: 'raven_scroll',  name: 'Scroll of the Raven', kind: 'magic', scroll: true, scrollIngredient: 'crow_feather', baseTier: 2, price: 55 },
   // The serpent idols (SERPENT_IDOLS above): scarce finds, never wares.
   ...SERPENT_IDOLS,
-  // Drunk while DOWN (zero energy) to get back up on the spot — see
-  // REVIVE_POTION_FRAC and drinkRevivePotion in app.js.
-  { id: 'revival_potion',       name: 'Potion of Revival',       kind: 'magic', potion: true },
-  { id: 'resurrection_potion', name: 'Potion of Resurrection', kind: 'magic', potion: true },
+  // Drunk while DOWN (zero energy) to get back up on the spot.
+  { id: 'revival_potion',       name: 'Potion of Revival',       kind: 'magic', potion: true, baseTier: 3, price: 40 },
+  { id: 'resurrection_potion', name: 'Potion of Resurrection', kind: 'magic', potion: true, baseTier: 5, price: 250 },
   // Read to strike every foe on screen.
-  { id: 'thunder_scroll',      name: 'Scroll of Thunder',      kind: 'magic', scroll: true, scrollIngredient: 'flint_shard' },
-  { id: 'moonbeam_scroll',     name: 'Scroll of Moonbeam',     kind: 'magic', scroll: true, scrollIngredient: 'shell' },
-  // Dragon Powder: use it (Use button with it selected) to wear a red dragon
-  // for one minute — tier-8 boot movement and 2× attack
-  // damage (useDragonPowder in app.js). A stat buff, not a movement mode.
-  { id: 'dragon_powder', name: 'Dragon Powder',       kind: 'magic' },
-  // Growth Powder: every crop within 20 m springs ahead one stage on the spot,
-  // no watering needed (useGrowthPowder). Refused — and kept — when no crop is
-  // in range.
-  { id: 'growth_powder', name: 'Growth Powder',       kind: 'magic' },
-  // Shadow Powder: for three minutes monsters lose interest in you — they neither
-  // stalk nor drain you, and your own arm stays quiet: no swing, no shot
-  // (useShadowPowder).
-  { id: 'shadow_powder', name: 'Shadow Powder',       kind: 'magic' },
-  // Frost Powder: every enemy within reach is CHILLED for 30 s — a SLOW
-  // (Combat.applyFrost, the `frozen` status row: half pace, half attack
-  // cadence), never a freeze in place (useFrostPowder). Refused — and kept —
-  // when nothing hostile is in reach.
-  { id: 'frost_powder',  name: 'Frost Powder',        kind: 'magic' },
+  { id: 'thunder_scroll',      name: 'Scroll of Thunder',      kind: 'magic', scroll: true, scrollIngredient: 'flint_shard', baseTier: 4, price: 160 },
+  { id: 'moonbeam_scroll',     name: 'Scroll of Moonbeam',     kind: 'magic', scroll: true, scrollIngredient: 'shell', baseTier: 6, price: 320 },
+  { id: 'dragon_powder', name: 'Dragon Powder',       kind: 'magic', baseTier: 4, price: 120 },
+  { id: 'growth_powder', name: 'Growth Powder',       kind: 'magic', baseTier: 1, price: 60 },
+  { id: 'shadow_powder', name: 'Shadow Powder',       kind: 'magic', baseTier: 2, price: 110 },
+  { id: 'frost_powder',  name: 'Frost Powder',        kind: 'magic', baseTier: 3, price: 100 },
   // Unique jewelry works while carried. Its designation keeps magic shops and
   // ordinary class rolls from selling it; named chest pools remain its source.
-  { id: 'stealth_ring',      name: 'Stealth Ring',          kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'perception_ring',   name: 'Ring of Perception',    kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'portal_stone', name: 'Portal Stone', kind: 'unique_relic', progressionOnly: true },
-  { id: 'commerce_key', name: 'Key of Commerce', kind: 'unique_relic', progressionOnly: true },
-  { id: 'depth_key', name: 'Key of the Fourth Depth', kind: 'unique_relic', progressionOnly: true },
-  { id: 'coin_ring',         name: 'Ring of Gathering',     kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'invisibility_ring', name: 'Ring of Invisibility',  kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'ember_ring',        name: 'Ember Ring',            kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'vampire_ring',      name: 'Vampire Ring',          kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'xray_ring',         name: 'X-Ray Ring',            kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'meteor_ring',       name: 'Meteor Ring',           kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'comet_ring',        name: 'Comet Ring',            kind: 'unique_relic', uniqueJewelry: true },
-  // The Engineer's Ring: the road trail's own gift (trail.js fixedPrize), never
-  // a chest or shop roll. Carried, streets mend themselves as you linger by
-  // them and lamps relight as you pass (UNIQUE_JEWELRY roadAutoRepair).
-  { id: 'engineer_ring',     name: "Engineer's Ring",       kind: 'unique_relic', uniqueJewelry: true, progressionOnly: true },
-  { id: 'regeneration_amulet',      name: 'Amulet of Regeneration', kind: 'unique_relic', uniqueJewelry: true },
-  { id: 'vigor_amulet',      name: 'Amulet of Vigour',        kind: 'unique_relic', uniqueJewelry: true },
-  // Rope: use it (Use button with it selected) and the dialog asks which way —
-  // climb UP a level or lower yourself DOWN one — right where you stand, no
-  // staircase needed. One rope per climb; its upward trip needs no earlier
-  // portal, so it is a way out of a dead-end dig (useRope in app.js).
-  { id: 'rope',          name: 'Rope',                kind: 'supply' },
-  // Torch: light it (Use button with it selected) and for three minutes the
-  // player's own light reaches twice as far — the `torch` row of
-  // Lighting.KINDS, stamped at the feet on top of the reach ramp. The reach
-  // plateau (what you can tap) is untouched; only the dark around it lifts.
-  // Lighting another while one burns EXTENDS the time (useTorch in app.js).
-  { id: 'torch',         name: 'Torch',               kind: 'supply' },
-  { id: 'evertorch',     name: 'Lantern',           kind: 'supply' },
-  // Trap Disarm Kit also dismantles barricades and iron spikes permanently.
-  // Hold it and tap a trap (hidden scuff or already-sprung
-  // jaw, surface or cave) to remove it for good — see Traps.disarm in
-  // src/traps.js and the 'disarm-trap' tap handler in interact.js. A kit
-  // usually SURVIVES the job (TRAP_KIT_KEEP_CHANCE); unlike stepping on a
-  // trap, disarming never costs energy.
-  { id: 'trap_disarm_kit',      name: 'Trap Disarm Kit',     kind: 'supply' },
-  // Magic Trap: hold it and tap an empty cell in reach to set it (interact.js
-  // 'place-magic-trap' → save.magicTraps). The first ENEMY to step on the
-  // cell is held and hurt, and the trap is spent (app.js _tickMagicTraps; the
-  // numbers are in traps.js's MAGIC TRAP note). `caveOnly`: it is never in
-  // the surface class/tier pool — rarity.js reaches it only through the cave
-  // supply favourite — and a slain goblin trapper drops one.
-  { id: 'magic_trap',    name: 'Magic Trap',          kind: 'supply', caveOnly: true },
-  { id: 'throwing_spear',        name: 'Throwing Spear',      kind: 'supply' },
-  { id: 'javelin',      name: 'Javelin',             kind: 'supply' },
-  { id: 'renovation_permit', name: 'Renovation Permit', kind: 'supply' },
-  // Animal byproducts — kind: 'produce' alongside egg / milk, so they sit in
-  // the produce pool of the rarity picker, not the ores pool.
-  { id: 'meat',         name: 'Meat',         kind: 'produce' },
+  { id: 'stealth_ring',      name: 'Stealth Ring',          kind: 'unique_relic', uniqueJewelry: true, baseTier: 2 },
+  { id: 'perception_ring',   name: 'Ring of Perception',    kind: 'unique_relic', uniqueJewelry: true, baseTier: 2 },
+  { id: 'portal_stone', name: 'Portal Stone', kind: 'unique_relic', progressionOnly: true, baseTier: 3 },
+  { id: 'commerce_key', name: 'Key of Commerce', kind: 'unique_relic', progressionOnly: true, baseTier: 1 },
+  { id: 'depth_key', name: 'Key of the Fourth Depth', kind: 'unique_relic', progressionOnly: true, baseTier: 4 },
+  { id: 'coin_ring',         name: 'Ring of Gathering',     kind: 'unique_relic', uniqueJewelry: true, baseTier: 2 },
+  { id: 'invisibility_ring', name: 'Ring of Invisibility',  kind: 'unique_relic', uniqueJewelry: true, baseTier: 4 },
+  { id: 'ember_ring',        name: 'Ember Ring',            kind: 'unique_relic', uniqueJewelry: true, baseTier: 3 },
+  { id: 'vampire_ring',      name: 'Vampire Ring',          kind: 'unique_relic', uniqueJewelry: true, baseTier: 4 },
+  { id: 'xray_ring',         name: 'X-Ray Ring',            kind: 'unique_relic', uniqueJewelry: true, baseTier: 3 },
+  { id: 'meteor_ring',       name: 'Meteor Ring',           kind: 'unique_relic', uniqueJewelry: true, baseTier: 3 },
+  { id: 'comet_ring',        name: 'Comet Ring',            kind: 'unique_relic', uniqueJewelry: true, baseTier: 6 },
+  { id: 'engineer_ring',     name: "Engineer's Ring",       kind: 'unique_relic', uniqueJewelry: true, progressionOnly: true, baseTier: 3 },
+  { id: 'regeneration_amulet',      name: 'Amulet of Regeneration', kind: 'unique_relic', uniqueJewelry: true, baseTier: 3 },
+  { id: 'vigor_amulet',      name: 'Amulet of Vigour',        kind: 'unique_relic', uniqueJewelry: true, baseTier: 5 },
+  { id: 'rope',          name: 'Rope',                kind: 'supply', baseTier: 2, price: 15 },
+  { id: 'torch',         name: 'Torch',               kind: 'supply', baseTier: 1, price: 5 },
+  { id: 'evertorch',     name: 'Lantern',           kind: 'supply', baseTier: 6, price: 200 },
+  { id: 'trap_disarm_kit',      name: 'Trap Disarm Kit',     kind: 'supply', baseTier: 2, price: 20 },
+  { id: 'magic_trap',    name: 'Magic Trap',          kind: 'supply', caveOnly: true, baseTier: 3, price: 40 },
+  { id: 'throwing_spear',        name: 'Throwing Spear',      kind: 'supply', baseTier: 1, price: 5 },
+  { id: 'javelin',      name: 'Javelin',             kind: 'supply', baseTier: 4, price: 60 },
+  { id: 'renovation_permit', name: 'Renovation Permit', kind: 'supply', baseTier: 4, price: 180 },
+  // Animal byproducts — kind: 'produce' alongside egg / milk.
+  { id: 'meat',         name: 'Meat',         kind: 'produce', baseTier: 3, price: 30, foodEnergy: 59 },
   // Cooked food is made at campfires or found in themed food chests.
-  { id: 'grilled_meat', name: 'Grilled Meat', kind: 'produce', cooked: true },
+  { id: 'grilled_meat', name: 'Grilled Meat', kind: 'produce', cooked: true, baseTier: 4 },
   // Cooked dishes inherit the raw ingredient's tier, including first-taste credit.
-  ...Object.entries(COOKED_FOODS).map(([raw, c]) => ({
-    id: c.id, name: c.name, kind: 'produce', cooked: true, baseTier: BASE_TIER[raw] || 1,
+  ...Object.entries(COOKED_FOODS).map(([, c]) => ({
+    id: c.id, name: c.name, kind: 'produce', cooked: true,
   })),
-  { id: 'rabbit_pelt',  name: 'Rabbit Pelt',  kind: 'produce' },
-  { id: 'crow_feather', name: 'Crow Feather', kind: 'produce' },
-  // Beach pickup — shells spawn as wildplant debris on sand cells (the sand
-  // family's only flora, src/biome_profiles.js). Three visual variants in
-  // shell_sheet, picked per cell by wildplantFrame above.
-  { id: 'shell',        name: 'Shell',        kind: 'produce', crop: 'shell' },
-  // Fishing junk pull — old leather boot. T1, low sell, no eat. Joke drop
-  // from the rod's loot table at small weight; mostly a flavour moment.
-  { id: 'old_boot',         name: 'Old Boot',     kind: 'produce' },
-  // Scarecrow — placeable on tillable cells. Wild deer and crows (the
-  // crop raiders) steer around it (4-cell aversion radius in wanderCreatures).
-  // Stack of N can be deployed across the farm.
-  { id: 'scarecrow',    name: 'Scarecrow',    kind: 'supply' },
-  { id: 'barricade', name: 'Barricade', kind: 'supply' },
-  // Wild mushroom (forest debris, pickable)
-  { id: 'mushroom',     name: 'Mushroom',     kind: 'produce', crop: 'mushroom' },
-  // Wild poisonberry (forest and wetland bushes, pickable). Eaten, it
-  // poisons you; offered to an enemy or a pet, it poisons that (interact.js).
-  { id: 'poisonberry',  name: 'Poisonberry',  kind: 'produce', crop: 'poisonberry' },
-  // The rare golden berry (a Berry Lane's bushes, now and then any bush).
-  // Eaten, a mouthful; offered to a foe, it charms it (CONSUMABLE_SPEC
-  // `charmsFoe`, interact.js) — a minute less its tier squared in seconds.
-  { id: 'goldenberry',  name: 'Golden berry',  kind: 'produce', crop: 'goldenberry' },
+  { id: 'rabbit_pelt',  name: 'Rabbit Pelt',  kind: 'produce', baseTier: 2, price: 15 },
+  { id: 'crow_feather', name: 'Crow Feather', kind: 'produce', baseTier: 3, price: 10 },
+  { id: 'shell',        name: 'Shell',        kind: 'produce', crop: 'shell', baseTier: 1, price: 6 },
+  { id: 'old_boot',     name: 'Old Boot',     kind: 'produce', baseTier: 1, price: 2 },
+  { id: 'scarecrow',    name: 'Scarecrow',    kind: 'supply', baseTier: 1, price: 20 },
+  { id: 'barricade', name: 'Barricade', kind: 'supply', baseTier: 2, price: 12 },
+  { id: 'mushroom',     name: 'Mushroom',     kind: 'produce', crop: 'mushroom', baseTier: 1, price: 5, foodEnergy: 21 },
+  { id: 'poisonberry',  name: 'Poisonberry',  kind: 'produce', crop: 'poisonberry', baseTier: 2, price: 6, foodEnergy: 3 },
+  { id: 'goldenberry',  name: 'Golden berry',  kind: 'produce', crop: 'goldenberry', baseTier: 5, price: 60, foodEnergy: 4 },
   // Fish (caught by Fishing Rod on water tiles). dropWeight: 0.4 trims their
-  // share within the (produce, tier) pool so chest loot reads as mostly crops
-  // and fruit, with fish as an occasional aquatic surprise rather than the
-  // dominant produce drop at higher tiers.
-  { id: 'minnow',     name: 'Minnow',     kind: 'produce', crop: 'minnow',     dropWeight: 0.4 },
-  { id: 'bass',       name: 'Bass',       kind: 'produce', crop: 'bass',       dropWeight: 0.4 },
-  { id: 'trout',      name: 'Trout',      kind: 'produce', crop: 'trout',      dropWeight: 0.4 },
-  { id: 'salmon',     name: 'Salmon',     kind: 'produce', crop: 'salmon',     dropWeight: 0.4 },
-  { id: 'goldenfish', name: 'Goldenfish', kind: 'produce', crop: 'goldenfish', dropWeight: 0.4 },
+  // share within the (produce, tier) pool.
+  { id: 'minnow',     name: 'Minnow',     kind: 'produce', crop: 'minnow',     dropWeight: 0.4, baseTier: 1, price: 3, foodEnergy: 7 },
+  { id: 'bass',       name: 'Bass',       kind: 'produce', crop: 'bass',       dropWeight: 0.4, baseTier: 2, price: 18, foodEnergy: 20 },
+  { id: 'trout',      name: 'Trout',      kind: 'produce', crop: 'trout',      dropWeight: 0.4, baseTier: 4, price: 60, foodEnergy: 60 },
+  { id: 'salmon',     name: 'Salmon',     kind: 'produce', crop: 'salmon',     dropWeight: 0.4, baseTier: 5, price: 150, foodEnergy: 100 },
+  { id: 'goldenfish', name: 'Goldenfish', kind: 'produce', crop: 'goldenfish', dropWeight: 0.4, baseTier: 7, price: 450, foodEnergy: 180 },
   // Caught only in the sewer's channels (FISH_POOLS.sewer); never a drop.
-  { id: 'blind_cavefish', name: 'Blind Cavefish', kind: 'produce', dropWeight: 0 },
-  { id: 'sewer_eel',      name: 'Sewer Eel',      kind: 'produce', dropWeight: 0 },
+  { id: 'blind_cavefish', name: 'Blind Cavefish', kind: 'produce', dropWeight: 0, baseTier: 3, price: 35, foodEnergy: 45 },
+  { id: 'sewer_eel',      name: 'Sewer Eel',      kind: 'produce', dropWeight: 0, baseTier: 5, price: 140, foodEnergy: 110 },
   // Fruit from fruit trees in orchard tiles
-  { id: 'syrup', name: 'Syrup', kind: 'produce', dropWeight: 0 },
-  { id: 'apple',   name: 'Apple',   kind: 'produce', crop: 'apple' },
-  { id: 'cherry',  name: 'Cherry',  kind: 'produce', crop: 'cherry' },
-  { id: 'worldpeach',   name: 'Worldpeach',   kind: 'produce', crop: 'worldpeach' },
-  { id: 'banana',  name: 'Banana',  kind: 'produce', crop: 'banana' },
-  { id: 'orange',  name: 'Orange',  kind: 'produce', crop: 'orange' },
-  // Mango is food for the player; favourite meals govern animal bonding.
-  { id: 'mango',   name: 'Mango',   kind: 'produce' },
-  { id: 'coconut', name: 'Coconut', kind: 'produce', crop: 'coconut' },
-  { id: 'apricot', name: 'Apricot', kind: 'produce', crop: 'apricot' },
-  // Fruit-tree seeds use plants:'fruittree' (the tree growth path, not the
-  // crop bed); `grows` names the species.
-  { id: 'apple_sapling', name: 'Apple Sapling', kind: 'seed', plants: 'fruittree', grows: 'apple', baseTier: BASE_TIER.apple_sapling },
-  { id: 'worldpeach_sapling', name: 'Worldpeach Sapling', kind: 'seed', plants: 'fruittree', grows: 'worldpeach', baseTier: BASE_TIER.worldpeach_sapling },
-  // The ACORN is a sapling too, but it plants TIMBER, not fruit: `plants:'tree'`
-  // routes it to a growing `tree` object (the thing you chop) instead of a
-  // `fruittree` (the thing you pick). It falls out of felling a tree — the
-  // better the axe, the likelier (acornDropChance) — so a forest you clear can
-  // be a forest you replant. It carries no `grows`: a species-less tree draws
-  // off the default growth sheet and takes no hardwood/softwood tier shift.
-  { id: 'acorn', name: 'Acorn', kind: 'seed', plants: 'tree', baseTier: 2 },
-  // Rock-break loot. Coal is common + low value, gems are rare + high value.
-  { id: 'flint_shard',     name: 'Flint',    kind: 'ores' },   // id kept: saves carry 'flint_shard'
-  { id: 'quartz',   name: 'Rose Quartz', kind: 'ores' },
-  { id: 'topaz',    name: 'Topaz', kind: 'ores' },
-  { id: 'amethyst', name: 'Amethyst', kind: 'ores' },
-  // Sapphire doubles as a one-shot descent charge: tap the Portal button with
-  // it selected to descend in place. A Return status action leads back to
-  // the entry for one minute, including after the last gem is spent.
-  { id: 'sapphire', name: 'Sapphire', kind: 'ores' },
-  { id: 'ruby',     name: 'Ruby',     kind: 'ores' },
-  { id: 'emerald',  name: 'Emerald',  kind: 'ores' },
-  // Diamond — the Frost-tier (T7) gem, one per rung of the ladder above:
-  // sapphire 4 / ruby 5 / emerald 6 / diamond 7. Mined from the T7
-  // (frost) mineralrock (interactables.js GEM_BY_TIER) and what every T7
-  // piece of jewelry is cut around (gear.js blacksmithRecipe).
-  { id: 'diamond',  name: 'Diamond',  kind: 'ores' },
-  // Smelted metal bars — primary forge material at blacksmiths. Dropped
-  // by mineralrocks (worldgen.js). One ladder per material tier 2..7;
-  // tier 1 (wood) gear is starter-shop only and doesn't need a bar.
-  // Display names drop the trailing "Bar" ("Copper", "Frost"); the sprite
-  // shows the bar. Ids keep the _bar suffix.
-  // wood is a T1 Ores item — chopping a tree or harvesting a shrub drops it,
-  // and the starter blacksmith uses it as the sole ingredient for every T1
-  // wooden tool. In-world (ground stack + inventory bar) it renders the
-  // 'wood' spritesheet via ITEM_DATA_URLS.
-  { id: 'wood',         name: 'Wood',     kind: 'ores' },
-  { id: 'copper_bar',   name: 'Copper',   kind: 'ores' },
-  { id: 'iron_bar',     name: 'Iron',     kind: 'ores' },
-  { id: 'gold_bar',     name: 'Gold',     kind: 'ores' },
-  { id: 'platinum_bar', name: 'Platinum', kind: 'ores' },
-  { id: 'crimson_bar',  name: 'Crimson',  kind: 'ores' },
-  { id: 'frost_bar',    name: 'Frost',    kind: 'ores' },
+  { id: 'syrup', name: 'Syrup', kind: 'produce', dropWeight: 0, baseTier: 2, price: 7, foodEnergy: 13 },
+  { id: 'apple',   name: 'Apple',   kind: 'produce', crop: 'apple', baseTier: 2, price: 8, foodEnergy: 16 },
+  { id: 'cherry',  name: 'Cherry',  kind: 'produce', crop: 'cherry', baseTier: 2, price: 12, foodEnergy: 18 },
+  { id: 'worldpeach',   name: 'Worldpeach',   kind: 'produce', crop: 'worldpeach', baseTier: 7, price: 250, foodEnergy: 16 },
+  { id: 'banana',  name: 'Banana',  kind: 'produce', crop: 'banana', baseTier: 2, price: 14, foodEnergy: 23 },
+  { id: 'orange',  name: 'Orange',  kind: 'produce', crop: 'orange', baseTier: 2, price: 10, foodEnergy: 16 },
+  { id: 'mango',   name: 'Mango',   kind: 'produce', baseTier: 3, price: 18, foodEnergy: 26 },
+  { id: 'coconut', name: 'Coconut', kind: 'produce', crop: 'coconut', baseTier: 2, price: 16, foodEnergy: 23 },
+  { id: 'apricot', name: 'Apricot', kind: 'produce', crop: 'apricot', baseTier: 2, price: 10, foodEnergy: 13 },
+  { id: 'apple_sapling', name: 'Apple Sapling', kind: 'seed', plants: 'fruittree', grows: 'apple', baseTier: 4 },
+  { id: 'worldpeach_sapling', name: 'Worldpeach Sapling', kind: 'seed', plants: 'fruittree', grows: 'worldpeach', baseTier: 7 },
+  { id: 'acorn', name: 'Acorn', kind: 'seed', plants: 'tree', baseTier: 2, price: 5 },
+  // Rock-break loot. Gems inherit baseTier from GEM_DEPOSITS; bars from MINERAL_TIERS.
+  { id: 'flint_shard',     name: 'Flint',    kind: 'ores', baseTier: 1, price: 3 },
+  { id: 'quartz',   name: 'Rose Quartz', kind: 'ores', price: 5 },
+  { id: 'topaz',    name: 'Topaz', kind: 'ores', price: 10 },
+  { id: 'amethyst', name: 'Amethyst', kind: 'ores', price: 20 },
+  { id: 'sapphire', name: 'Sapphire', kind: 'ores', price: 30 },
+  { id: 'ruby',     name: 'Ruby',     kind: 'ores', price: 80 },
+  { id: 'emerald',  name: 'Emerald',  kind: 'ores', price: 200 },
+  { id: 'diamond',  name: 'Diamond',  kind: 'ores', price: 600 },
+  { id: 'wood',         name: 'Wood',     kind: 'ores', baseTier: 1, price: 2 },
+  { id: 'copper_bar',   name: 'Copper',   kind: 'ores', price: 30 },
+  { id: 'iron_bar',     name: 'Iron',     kind: 'ores', price: 80 },
+  { id: 'gold_bar',     name: 'Gold',     kind: 'ores', price: 200 },
+  { id: 'platinum_bar', name: 'Platinum', kind: 'ores', price: 500 },
+  { id: 'crimson_bar',  name: 'Crimson',  kind: 'ores', price: 1200 },
+  { id: 'frost_bar',    name: 'Frost',    kind: 'ores', price: 3000 },
 ];
-// Fill in baseTier for entries that didn't set one; a missing BASE_TIER row
-// falls back to 1 (an authoring oversight, not a load-time crash).
-for (const it of ITEMS) {
-  if (it.baseTier == null) it.baseTier = BASE_TIER[it.id] || 1;
-}
 const ITEM_BY_ID = Object.fromEntries(ITEMS.map(i => [i.id, i]));
-// Cooking changes value and nourishment, not how common the ingredient is.
+// Derive inherited tiers from their single-source tables before building lookup maps.
+for (const [tier, row] of Object.entries(MINERAL_TIERS)) ITEM_BY_ID[row.barId].baseTier = Number(tier);
+for (const deposit of Object.values(GEM_DEPOSITS)) ITEM_BY_ID[deposit.item].baseTier = deposit.yieldTier;
+for (const [id, w] of Object.entries(WAND_SPEC)) ITEM_BY_ID[id].baseTier = w.of ? ITEM_BY_ID[w.of].baseTier + 1 : w.tier;
+for (const k of SHINY_ANIMALS) ITEM_BY_ID[`shiny_${k}`].baseTier = Math.min(7, (ITEM_BY_ID[k].baseTier || 1) + SHINY_TIER_UP);
+for (const k of BABY_KINDS) ITEM_BY_ID[babyItemId(k)].baseTier = ITEM_BY_ID[k].baseTier || 1;
 for (const [raw, cooked] of Object.entries(COOKED_FOODS)) {
+  ITEM_BY_ID[cooked.id].baseTier = ITEM_BY_ID[raw].baseTier || 1;
   if (ITEM_BY_ID[raw].dropWeight != null) ITEM_BY_ID[cooked.id].dropWeight = ITEM_BY_ID[raw].dropWeight;
+}
+const BASE_TIER = {}, PRICES = {}, FOOD_ENERGY = {};
+for (const it of ITEMS) {
+  if (it.baseTier == null) it.baseTier = 1;
+  BASE_TIER[it.id] = it.baseTier;
+  if (it.price != null) { PRICES[it.id] = it.price; delete it.price; }
+  if (it.foodEnergy != null) { FOOD_ENERGY[it.id] = it.foodEnergy; delete it.foodEnergy; }
+}
+// Shared loot-eligibility predicates used across rarity.js, gear.js, chest_themes.js and loot.js.
+function isUniqueRelicItem(item) {
+  return !!item && item.kind === 'unique_relic' && !item.tome && !item.progressionOnly && (item.baseTier | 0) > 0;
+}
+function isDropEligible(item, opts = {}) {
+  if (!item || item.shiny || item.progressionOnly) return false;
+  if (!opts.allowTome && item.tome) return false;
+  if (!opts.allowUniqueRelic && item.kind === 'unique_relic') return false;
+  if (!opts.allowUniqueJewelry && item.uniqueJewelry) return false;
+  if (!opts.allowBaby && item.baby) return false;
+  if (!opts.allowCooked && item.cooked) return false;
+  if (!opts.allowCaveOnly && item.caveOnly) return false;
+  if (opts.checkWeight && item.dropWeight === 0) return false;
+  return true;
 }
 // An item's display name, or its bare id when the catalog has no row for it.
 function itemName(id) {
@@ -1977,160 +1799,7 @@ function isRiding(save) {
   const horse = typeof Pets !== 'undefined' && Pets.ownedKind(save, 'horse');
   return !!save?.riding && !!horse && !Pets.isDown(horse);
 }
-const PRICES = {
-  white_flower: 1, yellow_flower: 1, golden_flower: 10, young_fern: 1, golden_bowl: 75, bone: 1,
-  pet_collar: 35, pet_guard_collar: 60, pet_fang_charm: 60, pet_rest_charm: 50,
-  // ── Seeds ────────────────────────────────────────────────
-  // A seed's price is also its roll-budget divisor (chest_themes.js
-  // quantity): ~TIER_VALUE[baseTier] / 5, so a same-tier roll with no
-  // brackets (BUDGET_SHARE.seed of the budget) holds about four.
-  toxic_seed: 5, rainberry_seed: 63, pairy_seed: 63, nut_seed: 5, potato_seed: 1,
-  berry_seed: 5, cress_seed: 1, onion_seed: 5, starfruit_seed: 15,
-  gemfruit_seed: 15, rubble_seed: 8, coffee_seed: 12,
-  sunflower_seed: 30, fireflower_seed: 40, iceflower_seed: 50, dawnfruit_seed: 480,
-  miracle_lettuce_seed: 216,
-  // ── Produce (sell value) ─────────────────────────────────
-  wood: 2,
-  rubble: 1,    // wild debris in every residential tile — the floor
-  nut: 4,
-  potato: 5,
-  cress: 5,        // T1 kitchen-garden green
-  onion: 6,        // T1 kitchen-garden bulb
-  rainberry: 18,
-  berry: 7,        // T2 sweet
-  pairy: 24,
-  // A shop-bought crop pays its grower: at an average shop (2.1× seed list)
-  // the trailer's 2-produce harvest clears the seed cost by 25% of the
-  // payout (Oct 2026). Starfruit and gemfruit were the T3 crops under it.
-  starfruit: 29,   // the rescued neighbour’s crop, between Pairy and Gemfruit
-  gemfruit: 30,    // T2 + occasional rubble bonus
-  coffee: 40,      // T2, no wild source
-  sunflower: 150,  // T4 magical flower — commonest of the trio
-  fireflower: 300, // T5 magical flower
-  iceflower: 500,  // T6 — rarest flower, gates the Frost bar
-  miracle_lettuce: 400,
-  dawnfruit: 600,
-  // ── Animals ──────────────────────────────────────────────
-  chicken: 4,      // 150–250/tile
-  crab: 6,         // shore only — a handful per beach (SHORE_FAUNA)
-  cow: 40,         // premium over chicken/crab without a late-game sale payout
-  pig: 18,
-  sheep: 18,
-  horse: 200,      // five a tile, and a mount while kept
-  cat: 35,         // companion animal (wants milk/fish) — modest sale, never eaten
-  dog: 35,         // companion animal (wants meat) — modest sale, never eaten
-  // ── Wild-only ────────────────────────────────────────────
-  longgrass: 1,
-  petnip: 4,
-  nettle: 8,
-  flowers: 2,
-  // Rare wild flora — sell value climbs with rarity; the glowing starflower
-  // is a premium forage find (between gemfruit and the magical sunflower).
-  forgetmenot: 14,
-  marigold:    45,
-  wildrose:    35,
-  starflower: 130,
-  shell: 6,        // beach pickup — small collectible
-  old_boot: 2,         // fishing junk — old boot, the joke is finding it
-
-  // ── Animal produce ───────────────────────────────────────
-  egg:  4,
-  shiny_egg: 40,
-  baby_green_dragon: 360,
-  green_dragon: 120,
-  milk: 28,
-  wool: 18,
-  // ── Consumables ──────────────────────────────────────────
-  // Bought from shops occasionally; small sell value if you hoard them.
-  syrup: 7,
-  sugar_potion: 8,     // T2 — two berries at a workshop
-  taming_potion: 400,  // T7 — every creature's favourite, and a thrown charm
-  book:  20,
-  blank_scroll: 50,
-  fireball_scroll: 120,
-  explosive_flask: 100,
-  fear_scroll: 100,
-  wind_scroll: 15,     // T1 — the first scroll a walk can hand over, priced with the T1 tonics
-  treasure_map: 200,
-  magic_hammer: 220,   // T4 — a standing discount at one building, forever
-  sleep_powder: 100,
-  psychosis_powder: 15, // T1 — ten seconds of foes running every which way
-  hardworking_potion: 15, // T1 — the Harvest Shrine's quick hands for five minutes
-  stoneskin_potion: 35, // T2 — five armour for two minutes
-  grip_potion: 15, // T1 — the Rust totem's +5 damage for two minutes
-  poison_flask: 45, // T2 — a minute of the purple slime's poison on whatever it touches
-  reach_potion:  45,   // T4 — full-screen reach for 1 min is a strong utility pop
-  antidote:     12,
-  elixir:       360,
-  healing_potion:  35,   // T2 — instant 65-energy restore
-  speed_potion:  55,   // T2 — tier-9 boot stick-walking for 1 min
-  fire_resistance_potion: 100, // T4 — three minutes of full fire immunity
-  flight_potion: 100, // T4 — one minute above floor hazards
-  shrinking_potion: 100, // T4 — small, fragile and harder to notice
-  giant_potion: 100, // T4 — three minutes of greater size, health capacity and melee strength
-  protection_potion: 40, // T2 — one quarter less monster damage for 1 min
-  time_potion: 800, // T7 — clears effects and readies item cooldowns
-  immortal_potion: 800, // T7 — full damage immunity for 1 min
-  shielding_potion: 250,  // T5 — half monster damage for 1 min
-  blight_potion: 90,   // T3 — 1 min of a 1.5-cell aura at app.js's BLIGHT_DPS
-  raven_scroll: 55, // T2 — one minute of a slime-strength ally
-  // The serpent idols: a boss and its chest at the idol's tier; never sold (findOnly).
-  ...Object.fromEntries(SERPENT_IDOLS.map(i => [i.id, SERPENT_IDOL_PRICES[i.bossTier]])),
-  bones_scroll: 90, // T3 — one minute of a skeleton-strength ally
-  wraith_scroll: 160, // T4 — one minute of a ghost-strength ally
-  revival_potion: 40,   // T3 — get up where you fell with 30% of the bar
-  resurrection_potion: 250,   // T5 — get up where you fell with 60% of the bar
-  thunder_scroll: 160,   // T4 — THUNDER_DMG to every foe on screen, survivors flee
-  moonbeam_scroll: 320,  // T6 — 8 s of a piercing 10/s beam: up to 80 to each foe in its line
-  dragon_powder: 120,  // T4 — 1 min of dragon: tier-8 boot walking + 2× damage
-  growth_powder: 60,   // T1 — everything growing within 20 m completes its current stage
-  shadow_powder: 110,  // T2 — 3 min of monsters ignoring you entirely (priced for the
-                       //      effect, not the tier: the T2 butterfly is 100 too)
-  frost_powder:  100,  // T3 — every enemy in reach chilled (slowed) for 30 s
-  rope:          15,   // T2 — one climb up or down a level, in place (cheaper than a sapphire's brief round trip); crafted from 5 long grass, so not a money pump
-  trap_disarm_kit:      20,   // T2 — permanently removes a trap; situational, not a staple
-  magic_trap:    40,   // T3 — one tier-3 shot and a staff beat's hold on one foe
-  throwing_spear:         5,   // T1 supply (BASE_TIER) — one thrown shot, spent on use; priced as a staple like the torch (owner, Oct 2026: 40 was far too dear for one throw)
-  evertorch:    200,   // T6 — forty times a Torch’s duration, at the same price per minute.
-  torch:          5,   // T1 — 3 min of the player's own light reaching twice as far (useTorch); cheap: found on cave floors, sold at the first supply shop, never crafted
-  javelin:      60,   // T4 — a stronger single-use throw; no starter crafting recipe
-  renovation_permit: 180,   // T4 — one rank on one building, forever; a hammer's neighbour
-  barricade: 12,   // T2 — three wood and one copper at a workshop; deploys the existing wooden obstacle
-  scarecrow: 20,   // crow/deer ward — crafted at a workshop (HOME_RECIPES) or sold by a Supply Shop
-  acorn: 5,
-
-  // ── Rock-break minerals ──────────────────────────────────
-  flint_shard:      3,
-  quartz:     5,
-  topaz:     10,
-  amethyst:  20,
-  sapphire:  30,
-  ruby:      80,
-  emerald:  200,
-  diamond:  600,   // T7 — above the platinum bar (500), below the crimson (1200)
-  // ── Metal bars (blacksmith forge ingredients) ───────────
-  // Roughly 2.5× ramp per tier, matching MATERIAL_TIERS.costMul.
-  copper_bar:    30,
-  iron_bar:      80,
-  gold_bar:     200,
-  platinum_bar: 500,
-  crimson_bar: 1200,
-  frost_bar:   3000,
-  // ── Forest fauna drops ───────────────────────────────────
-  meat: 30,
-  rabbit_pelt: 15,
-  crow_feather: 10,
-  butterfly: 100,  // premium catch — Bug Net required, so it's worth a lot
-  // ── Wild mushroom ────────────────────────────────────────
-  mushroom: 5,
-  poisonberry: 6,
-  goldenberry: 60,
-  // ── Fish ─────────────────────────────────────────────────
-  minnow: 3,    bass: 18,   trout: 60,   salmon: 150, goldenfish: 450,
-  blind_cavefish: 35, sewer_eel: 140,
-  // ── Orchard fruit ────────────────────────────────────────
-  apple: 8, cherry: 12, worldpeach: 250, banana: 14, orange: 10, mango: 18, coconut: 16, apricot: 10,
-};
+// Derived prices: cooked foods, furniture, shinies and babies ride the base PRICES populated from ITEMS.
 PRICES.grilled_meat = Math.round(PRICES.meat * GRILL_ENERGY_MUL);
 for (const [raw, c] of Object.entries(COOKED_FOODS)) {
   PRICES[c.id] = Math.round(PRICES[raw] * GRILL_ENERGY_MUL);
@@ -2153,12 +1822,8 @@ let _itemValues = null;
 function itemValues() {
   return _itemValues || (_itemValues = Object.fromEntries(ITEMS.map((it) => [it.id, itemValue(it.id)])));
 }
-// Shiny animals sell at 10× their plain counterpart's value — a real prize in
-// the bag, on top of the catch-time money + memory.
-for (const k of ['chicken', 'cow', 'pig', 'sheep', 'cat', 'dog', 'rabbit', 'butterfly', 'crab', 'horse', 'sea_turtle']) {
-  PRICES[`shiny_${k}`] = itemValue(k) * 10;
-}
-// A baby sells for three of its kind: a promise of a shiny, not yet one.
+// Shiny animals sell at 10× their plain counterpart's value; babies sell for 3×.
+for (const k of SHINY_ANIMALS) PRICES[`shiny_${k}`] = itemValue(k) * 10;
 for (const k of BABY_KINDS) PRICES[babyItemId(k)] = itemValue(k) * 3;
 // Seeds houses/traders rotate through for sale. Magical flower seeds (T4+:
 // sunflower / fireflower / iceflower) are deliberately EXCLUDED — they're the
@@ -2403,41 +2068,7 @@ for (const item of ITEMS.filter(item => item.kind === 'seed')) {
 }
 
 const STARTING_ENERGY = 100;
-// The numbers below are the rows themselves; cooked rows follow through GRILL_ENERGY_MUL.
-const FOOD_ENERGY = {
-  goblet: 5,
-  syrup: 13,
-  longgrass:  3,
-  nut:        10,
-  potato:     10,
-  cress:      8,   // leafy green — mild restore
-  onion:      10,   // bulb — same as potato
-  berry:     13,   // sweet — between potato and rainberry
-  rainberry: 16,   // also waters all crops within 20m
-  pairy:     16,   // also shows the nearest undiscovered chest for 5 min
-  starfruit: 35,
-  gemfruit:  26,
-  coffee:    46,
-  sunflower:  78,
-  fireflower: 117,
-  iceflower: 195,
-  dawnfruit: 0, // Utility food: full light and vision, without healing.
-  miracle_lettuce: 0, // Utility food: a little luck, without healing.
-  chicken:    39,
-  crab:       26,
-  cow:       52,
-  // cats + dogs are companions, not food — no FOOD_ENERGY entry means the
-  // eat button never appears for them and eatSelected() refuses.
-  egg:        13,
-  milk:       52,
-  mushroom:   21,
-  poisonberry: 3,   // a mouthful, then the poison's minute
-  goldenberry: 4,   // a mouthful; its charm is for a foe's mouth
-  apple:      16, cherry: 18, worldpeach: 16, banana: 23, orange: 16, mango: 26, coconut: 23, apricot: 13,
-  minnow:      7, bass: 20, trout: 60, salmon: 100, goldenfish: 180,
-  blind_cavefish: 45, sewer_eel: 110,
-  meat:       59,   // hunted from deer; dog favourite
-};
+// Base FOOD_ENERGY entries come from ITEMS above; cooked rows follow through GRILL_ENERGY_MUL.
 FOOD_ENERGY.grilled_meat = Math.round(FOOD_ENERGY.meat * GRILL_ENERGY_MUL);
 for (const [raw, c] of Object.entries(COOKED_FOODS)) {
   FOOD_ENERGY[c.id] = Math.round(FOOD_ENERGY[raw] * GRILL_ENERGY_MUL);

@@ -55,11 +55,7 @@
     // A pushed creature may occupy a reserved spawn seat. Allow it to leave
     // that cell without treating its own seat as a solid wall.
     const leavingSeat = from && p.tx === from.tx && p.ty === from.ty && p.ix === from.ix && p.iy === from.iy;
-    const opts = leavingSeat ? { ...entry._spawnOpts, occupied: null } : entry._spawnOpts;
-    const cls = scroll ? 'enemy' : 'hazard';
-    return W.isSpawnCell(entry.grid, entry.cellsPerEdge, entry.cellsPerEdge,
-      p.ix, p.iy, opts, cls)
-      && !W.privateVetoAt(p.tx, p.ty, p.ix, p.iy);
+    return isHazardCellFree(scene, entry, p, { cls: scroll ? 'enemy' : 'hazard', ignoreOccupied: !!leavingSeat });
   }
   function frame(hazard, now) {
     const age = Math.max(0, now - hazard.born);
@@ -72,7 +68,7 @@
       nextTurn: now + CONFIG.warningMs, rng, contacts: new Map() };
   }
   function observe(scene, now, wall = Date.now()) {
-    const x = scene.startWorldM.x + scene.playerM.x, y = scene.startWorldM.y + scene.playerM.y;
+    const { x, y } = playerWorldM(scene);
     const p = scene.cellAt(x, y);
     if (!p.loaded) return;
     const entry = root.WorldGen.tileCache.get(root.WorldGen.tileKey(p.tx, p.ty));
@@ -109,15 +105,13 @@
   // A forced move may not cross a road, building, private area or unloaded cell.
   // Quarter-cell sweeps also prevent a large timestep tunnelling through one.
   function sweep(scene, unit, dx, dy, anyGround = false) {
-    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (scene.cellM * .25)));
     const from = scene.cellAt(unit.x, unit.y);
-    let x = unit.x, y = unit.y;
-    for (let i = 0; i < steps; i++) {
-      const nx = x + dx / steps, ny = y + dy / steps;
-      if (!ground(scene, nx, ny, from, anyGround)) break;
-      x = nx; y = ny;
-    }
-    return { x, y };
+    let point = { x: unit.x, y: unit.y };
+    sweepSegmentSteps(unit.x, unit.y, unit.x + dx, unit.y + dy, scene.cellM * .25, (nx, ny) => {
+      if (!ground(scene, nx, ny, from, anyGround)) return false;
+      point = { x: nx, y: ny };
+    });
+    return point;
   }
   // THE ONE KNOCKBACK: a whirlwind's contact, and a Scroll of Wind's gust
   // (opts: `cells` how far, `ms` over how long, `anyGround` past the
@@ -127,8 +121,7 @@
   // player on a path or a park cell beside the funnel went nowhere, and one
   // on a lawn stopped at its edge — the full pushCells never showed.
   function impulse(scene, unit, hazard, now, player = false, opts = {}) {
-    const x = player ? scene.startWorldM.x + scene.playerM.x : unit.x;
-    const y = player ? scene.startWorldM.y + scene.playerM.y : unit.y;
+    const { x, y } = player ? playerWorldM(scene) : unit;
     const angle = x === hazard.x && y === hazard.y ? hazard.heading : Math.atan2(y - hazard.y, x - hazard.x);
     const ms = opts.ms ?? CONFIG.pushMs;
     unit._whirlwindPush = { x: Math.cos(angle), y: Math.sin(angle),
@@ -166,8 +159,7 @@
     push.last = now;
     if (now >= push.until) unit._whirlwindPush = null;
     if (!seconds) return;
-    const x = player ? scene.startWorldM.x + scene.playerM.x : unit.x;
-    const y = player ? scene.startWorldM.y + scene.playerM.y : unit.y;
+    const { x, y } = player ? playerWorldM(scene) : unit;
     const distance = (push.cells ?? CONFIG.pushCells) * scene.cellM * seconds * 1000 / (push.ms ?? CONFIG.pushMs);
     const end = sweep(scene, { x, y }, push.x * distance, push.y * distance, push.anyGround);
     if (player) {
@@ -192,16 +184,13 @@
     return found;
   }
   function contact(scene, hazard, unit, now, player = false) {
-    const x = player ? scene.startWorldM.x + scene.playerM.x : unit.x;
-    const y = player ? scene.startWorldM.y + scene.playerM.y : unit.y;
+    const { x, y } = player ? playerWorldM(scene) : unit;
     if (Math.hypot(x - hazard.x, y - hazard.y) > CONFIG.contactRadiusCells * scene.cellM) return;
     const id = player ? scene : unit;
     if (now < (hazard.contacts.get(id) || 0)) return;
     hazard.contacts.set(id, now + CONFIG.contactMs);
-    if (player) {
-      const lost = scene._losePlayerEnergy(root.Combat.incomingDamage(scene.save, CONFIG.damage), { closeShop: true });
-      if (lost > 0) scene._popEnergy(-lost);
-    } else {
+    if (player) applyEnvironmentalDamage(scene, CONFIG.damage);
+    else {
       // This existing environmental dispatcher also owns NPC rest, pet
       // retreat and summoned-companion recovery, not just enemy deaths.
       scene._damageBurningUnit(unit, CONFIG.damage, 'obstacle', now);

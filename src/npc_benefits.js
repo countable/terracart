@@ -89,12 +89,11 @@ const NPCBenefits = (() => {
   // Work may leave the ordinary four-cell stroll, but never the NPC spawn
   // gate, roads, fire, traps or the shared character movement sweep.
   function allows(scene, c, home, x, y) {
-    const cell = scene.cellAt(x, y), centre = centreOf(home, c);
-    if (!cell.loaded || cell.underRoad || Combat.faunaBlocksCell(cell.type) || WorldGen.isRoadTerrain(cell.type)
-      || Math.hypot(x - centre.x, y - centre.y) > (RANGE_CELLS + NPC.WANDER_CELLS + 2) * scene.cellM) return false;
-    const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-    return !!entry && WorldGen.isSpawnCell(entry.grid, entry.cellsPerEdge, entry.cellsPerEdge,
-      cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'npc') && !creatureStepRefused(scene, c, x, y);
+    return NPC.canStandAt(scene, c, x, y, {
+      anchor: centreOf(home, c),
+      maxDistM: (RANGE_CELLS + NPC.WANDER_CELLS + 2) * scene.cellM,
+      checkStep: true, requireEntry: true, depth: 0,
+    });
   }
   // One bounded breadth-first search finds the nearest reachable watering
   // seat. Goals sit on the crop or its cardinal neighbours, never across a
@@ -107,28 +106,14 @@ const NPCBenefits = (() => {
     } else for (const crop of crops) {
       const cell = worldMetersToAbsCell(scene, crop.x, crop.y);
       for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const seat = absCellOffset(scene, cell.cellIX, cell.cellIY, dx, dy);
-        goals.set(key(seat), crop);
+        goals.set(key(absCellOffset(scene, cell.cellIX, cell.cellIY, dx, dy)), crop);
       }
     }
-    const start = worldMetersToAbsCell(scene, c.x, c.y), queue = [{ ...start, parent: -1 }];
-    const seen = new Set([key(start)]);
-    for (let i = 0; i < queue.length && i < 1600; i++) {
-      const current = queue[i], k = key(current);
-      if (goals.has(k)) {
-        const path = [];
-        for (let j = i; j >= 0; j = queue[j].parent) path.push(absCellCenterMeters(scene, queue[j].cellIX, queue[j].cellIY));
-        return { path: path.reverse(), crop: goals.get(k), returning };
-      }
-      for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
-        const next = absCellOffset(scene, current.cellIX, current.cellIY, dx, dy), nk = key(next);
-        if (seen.has(nk)) continue;
-        seen.add(nk);
-        const point = absCellCenterMeters(scene, next.cellIX, next.cellIY);
-        if (allows(scene, c, home, point.x, point.y)) queue.push({ ...next, parent: i });
-      }
-    }
-    return null;
+    const res = NPC.findGridRoute(scene, c,
+      (_pt, node) => { const k = key(node); return goals.has(k) ? goals.get(k) : undefined; },
+      (x, y) => allows(scene, c, home, x, y),
+      { absCell: true, includeStart: true, maxNodes: 1600 });
+    return res ? { path: res.path, crop: res.goal, returning } : null;
   }
   function persist(scene) { Save.persist(scene.save); }
   function tick(scene, c, now, dt, epoch = Date.now()) {
@@ -174,13 +159,14 @@ const NPCBenefits = (() => {
       trip = c._npcBenefitRoute = route(scene, c, home, targets, !working);
       if (!trip) return true;
     }
-    while (trip.path.length && Math.hypot(c.x - trip.path[0].x, c.y - trip.path[0].y) < 0.08) trip.path.shift();
     if (trip.path.length) {
-      const target = trip.path[0], step = NPC.WALK_MPS * dt * Combat.paceMul(c);
-      c._moving = characterMove(scene, c, target.x, target.y, now,
-        { pace: step, allow: (x, y) => allows(scene, c, home, x, y) });
-      if (!c._moving) c._npcBenefitRoute = null;
-      return true;
+      const moved = NPC.stepRoute(c, trip.path, NPC.WALK_MPS, dt, {
+        scene, now, allow: (x, y) => allows(scene, c, home, x, y),
+      });
+      if (trip.path.length) {
+        if (!moved) c._npcBenefitRoute = null;
+        return true;
+      }
     }
     if (working && trip.crop && now >= (c._npcBenefitWaterAt || 0)) {
       const crop = trip.crop;

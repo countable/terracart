@@ -252,11 +252,11 @@ class SceneVenues {
     const save = this.save;
     const inv = save.bankInvest;
     const pct = Math.round(Macros.BANK_INTEREST * 100);
+    const say = (title, body) => this.showMessageModal({ ...dress, kind: dress.kind, title, body });
     if (inv && inv.bank === o.id) {
       const pay = Macros.bankWithInterest(inv.principal);
       if (now < inv.due) {
-        this.showMessageModal({ ...dress, kind: dress.kind, title: 'Your savings',
-          body: `You have ${this.moneyHTML(inv.principal)} on deposit here. It returns ${this.moneyHTML(pay)} in ${shortDuration(inv.due - now)}.` });
+        say('Your savings', `You have ${this.moneyHTML(inv.principal)} on deposit here. It returns ${this.moneyHTML(pay)} in ${shortDuration(inv.due - now)}.`);
         return;
       }
       this.showOfferModal({
@@ -281,25 +281,18 @@ class SceneVenues {
       const block = Macros.bankBorrowBlock(save, now);
       if (block === 'loan') {
         const l = save.bankLoan;
-        this.showMessageModal({ ...dress, kind: dress.kind, title: 'The bank is lending today',
-          body: `You already owe ${this.moneyHTML(l.owed)}. A collector comes for it in ${shortDuration(Math.max(0, l.due - now))}; the bank lends no more until it is settled.` });
+        say('The bank is lending today', `You already owe ${this.moneyHTML(l.owed)}. A collector comes for it in ${shortDuration(Math.max(0, l.due - now))}; the bank lends no more until it is settled.`);
         return;
       }
-      if (block === 'today') {
-        this.showMessageModal({ ...dress, kind: dress.kind, title: 'The bank is lending today',
-          body: `The bank lends once a day. Come back in ${wait}.` });
-        return;
-      }
+      if (block === 'today') { say('The bank is lending today', `The bank lends once a day. Come back in ${wait}.`); return; }
     } else if (inv) {
-      this.showMessageModal({ ...dress, kind: dress.kind, title: 'The bank takes deposits today',
-        body: `You already have ${this.moneyHTML(inv.principal)} on deposit at another bank. Collect it there first.` });
+      say('The bank takes deposits today', `You already have ${this.moneyHTML(inv.principal)} on deposit at another bank. Collect it there first.`);
       return;
     }
     const cap = kind === 'borrow' ? Macros.bankBorrowCap(save) : Macros.bankInvestCap(save);
     const amounts = Macros.bankAmounts(cap);
     if (!amounts.length) {
-      this.showMessageModal({ ...dress, kind: dress.kind, title: 'The bank takes deposits today',
-        body: `Bring coins to invest. The bank returns them with ${pct}% interest after a day.` });
+      say('The bank takes deposits today', `Bring coins to invest. The bank returns them with ${pct}% interest after a day.`);
       return;
     }
     const pick = amounts[Math.min(share, amounts.length - 1)];
@@ -456,42 +449,30 @@ class SceneVenues {
   // spells never sends the player through a chain of confirmation dialogs.
   _presentScholar(sx, sy, o, dress) {
     const { wrap, box, mount, mkBtn } = this.makeModalShell('scholar-modal', {
-      kind: dress.kind, kindLabel: 'Book Club', art: dress.art, scroll: true,
+      kind: dress.kind, kindLabel: 'Book Club', art: dress.art, scroll: true, closeLabel: 'Done',
     });
-    const credit = document.createElement('div');
-    credit.id = 'scholar-credit';
-    credit.style.cssText = 'color:#ffe066;font-weight:700;margin-bottom:5px';
-    box.appendChild(credit);
-    const help = document.createElement('details');
-    const helpTitle = document.createElement('summary');
-    helpTitle.textContent = 'How lending works';
-    helpTitle.style.cssText = 'font-size:11px;cursor:pointer;padding:3px 0 6px';
-    help.appendChild(helpTitle);
-    const hint = document.createElement('div');
-    hint.style.cssText = 'font-size:11px;line-height:1.4;opacity:.85;margin-bottom:7px';
-    hint.textContent = 'Each collected Book gives 1 credit. Return tomes here or at another Book Club to free credit. Returns keep spell cooldowns.';
-    help.appendChild(hint);
-    box.appendChild(help);
-    const tabs = document.createElement('div');
-    tabs.style.cssText = 'display:flex;gap:6px;margin-bottom:6px';
-    box.appendChild(tabs);
-    const list = document.createElement('div');
-    list.id = 'scholar-shelf';
-    list.style.cssText = 'text-align:left;';
+    const el = (tag, css, text, parent = box, id) => {
+      const n = document.createElement(tag);
+      if (id) n.id = id;
+      if (css) n.style.cssText = css;
+      if (text != null) n.textContent = text;
+      if (parent) parent.appendChild(n);
+      return n;
+    };
+    const credit = el('div', 'color:#ffe066;font-weight:700;margin-bottom:5px', null, box, 'scholar-credit');
+    const help = el('details');
+    el('summary', 'font-size:11px;cursor:pointer;padding:3px 0 6px', 'How lending works', help);
+    el('div', 'font-size:11px;line-height:1.4;opacity:.85;margin-bottom:7px',
+      'Each collected Book gives 1 credit. Return tomes here or at another Book Club to free credit. Returns keep spell cooldowns.', help);
+    const tabs = el('div', 'display:flex;gap:6px;margin-bottom:6px');
+    const list = el('div', 'text-align:left;', null, box, 'scholar-shelf');
     list.setAttribute('aria-label', 'Tomes available to borrow');
-    box.appendChild(list);
-    const receipt = document.createElement('div');
-    receipt.id = 'scholar-receipt';
+    const receipt = el('div', 'font-size:11px;min-height:15px;margin:6px 0;', null, box, 'scholar-receipt');
     receipt.setAttribute('role', 'status');
-    receipt.style.cssText = 'font-size:11px;min-height:15px;margin:6px 0;';
-    box.appendChild(receipt);
-    const close = mkBtn('Done', { variant: 'ghost' });
-    close.addEventListener('click', (e) => { e.stopPropagation(); wrap.remove(); });
-    box.appendChild(close);
     let onLoanOnly = false;
     const allTab = mkBtn('All tomes', { variant: 'ghost', css: 'flex:1;padding:7px;' });
     const loansTab = mkBtn('On loan', { variant: 'ghost', css: 'flex:1;padding:7px;' });
-    tabs.appendChild(allTab); tabs.appendChild(loansTab);
+    tabs.append(allTab, loansTab);
     const render = () => {
       const credits = Macros.scholarCredits(this.save);
       credit.textContent = `${credits.available} / ${credits.total} credits free · ${credits.used} on loan`;
@@ -502,47 +483,26 @@ class SceneVenues {
       list.replaceChildren();
       const catalog = Macros.scholarCatalog(this.save);
       const rows = onLoanOnly ? catalog.filter(row => row.borrowed > 0) : catalog;
-      if (!rows.length) {
-        const empty = document.createElement('p');
-        empty.textContent = onLoanOnly ? 'No tomes on loan. Browse the shelf to prepare your spells.' : 'The shelf is empty.';
-        list.appendChild(empty);
-      }
+      if (!rows.length) el('p', null, onLoanOnly ? 'No tomes on loan. Browse the shelf to prepare your spells.' : 'The shelf is empty.', list);
       for (const row of rows) {
-        const card = document.createElement('div');
+        const card = el('div', 'display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:3px 8px;padding:8px 1px;border-top:1px solid #ffffff28;', null, list);
         card.dataset.tome = row.id;
-        card.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:3px 8px;padding:8px 1px;border-top:1px solid #ffffff28;';
-        const description = document.createElement('details');
-        description.style.gridColumn = '1';
-        const name = document.createElement('summary');
-        name.style.cssText = 'display:flex;align-items:center;gap:7px;font-weight:700;cursor:pointer;';
+        const description = el('details', 'grid-column:1', null, card);
+        const name = el('summary', 'display:flex;align-items:center;gap:7px;font-weight:700;cursor:pointer;', null, description);
         name.innerHTML = this.iconSpanHTML(row.id);
-        const label = document.createElement('span');
-        label.textContent = itemName(row.id);
-        name.appendChild(label); description.appendChild(name); card.appendChild(description);
-        const detail = document.createElement('div');
-        detail.style.cssText = 'grid-column:1;font-size:11px;line-height:1.4;opacity:.9';
-        const ownWait = Math.max(0, (this.save.tomeMagicCd?.[row.id] || 0) - Date.now());
-        detail.textContent = `${row.borrowed} on loan`
-          + (row.owned ? ` · ${row.owned} owned` : '')
-          + (ownWait ? ` · Resting ${shortDuration(ownWait)}` : '')
-          + (row.borrowed || row.owned ? ' · Copies share a cooldown.' : '');
-        card.appendChild(detail);
+        el('span', null, itemName(row.id), name);
         name.setAttribute('aria-label', `${itemName(row.id)} — spell details`);
-        const effect = document.createElement('div');
-        effect.style.cssText = 'font-size:11px;line-height:1.4;margin-bottom:6px;color:#9fe6ff;';
-        effect.textContent = this._scholarSpellDetail(row.id);
-        description.appendChild(effect);
+        el('div', 'font-size:11px;line-height:1.4;margin-bottom:6px;color:#9fe6ff;', this._scholarSpellDetail(row.id), description);
+        const ownWait = Math.max(0, (this.save.tomeMagicCd?.[row.id] || 0) - Date.now());
+        el('div', 'grid-column:1;font-size:11px;line-height:1.4;opacity:.9',
+          `${row.borrowed} on loan` + (row.owned ? ` · ${row.owned} owned` : '')
+            + (ownWait ? ` · Resting ${shortDuration(ownWait)}` : '')
+            + (row.borrowed || row.owned ? ' · Copies share a cooldown.' : ''), card);
         const reason = !row.unlocked ? `Unlocks at ${row.booksAt} Books · ${row.booksAt - Macros.booksRead(this.save)} more to collect`
           : row.why === 'credit' ? `Need ${Math.max(0, row.cost - credits.available)} more free credits`
           : row.why === 'full' ? 'Your bag cannot hold another copy.' : '';
-        if (reason) {
-          const why = document.createElement('div');
-          why.textContent = reason;
-          why.style.cssText = 'grid-column:1;font-size:11px;margin-bottom:3px;opacity:.8';
-          card.appendChild(why);
-        }
-        const actions = document.createElement('div');
-        actions.style.cssText = 'grid-column:2;grid-row:1 / span 3;display:flex;flex-direction:column;justify-content:center;gap:5px;';
+        if (reason) el('div', 'grid-column:1;font-size:11px;margin-bottom:3px;opacity:.8', reason, card);
+        const actions = el('div', 'grid-column:2;grid-row:1 / span 3;display:flex;flex-direction:column;justify-content:center;gap:5px;', null, card);
         const transact = (action) => (e) => {
           e.stopPropagation();
           if (!wrap.isConnected) return;
@@ -563,7 +523,6 @@ class SceneVenues {
           back.addEventListener('click', transact('return'));
           actions.appendChild(back);
         }
-        card.appendChild(actions); list.appendChild(card);
       }
     };
     allTab.addEventListener('click', (e) => { e.stopPropagation(); onLoanOnly = false; render(); });
@@ -1054,16 +1013,18 @@ class SceneVenues {
   _forEachHouseNear(pc, fn) { this._forEachDerivedNear(pc, 'house', fn); }
 
   homeWorldPos() {
-    if ((this.depth || 0) !== 0) return null;
+    const opts = arguments[0];
+    if (!opts?.anyDepth && (this.depth || 0) !== 0) return null;
     const homeId = this.save.starterShopId;
-    if (!homeId) return null;
+    if (!homeId) return opts?.fallbackStart ? HomeArea.startPosition(this) : null;
     const st = this.save.starterTrailer;
     if (st && st.id === homeId) return st;   // O(1) — the common case
     const memo = this._homePosMemo;
     if (memo && memo.id === homeId) return memo.pos;
-    for (const e of WorldGen.tileCache.values()) {
+    const cache = opts?.anyDepth && WorldGen.tileCacheFor ? WorldGen.tileCacheFor(0) : WorldGen.tileCache;
+    for (const e of cache.values()) {
       for (const o of (e.objects || [])) {
-        if (o.kind !== 'house' || o.id !== homeId) continue;
+        if (o.id !== homeId || (!opts?.anyKind && o.kind !== 'house')) continue;
         this._homePosMemo = { id: homeId, pos: o };
         return o;
       }
@@ -1146,6 +1107,21 @@ class SceneVenues {
     return best;
   }
 
+  // Shared ground-legality predicate for Home footprints, firepits, and erased building fill.
+  static _isOpenHomeTerrain(t) {
+    return t != null && !WorldGen.isBuildingTerrain(t) && t !== WorldGen.T.WATER
+      && t !== WorldGen.T.PIER && !WorldGen.isCobbleTerrain(t);
+  }
+  // Carry any surface fire standing on cell `from` to `to`.
+  static _moveHomeFire(scene, from, to) {
+    if (!from || !to) return;
+    for (const fire of scene.save.fires || []) {
+      if (PlacedFloor.onDepth(fire, 0) && sameAbsCell(scene, fire.x, fire.y, from.x, from.y)) {
+        fire.x = to.x; fire.y = to.y;
+      }
+    }
+  }
+
   // A new 2×2 house may occupy only loaded, open ground. Existing buildings
   // are never overwritten, including those beyond the adoption radius.
   _homeSiteClear(x, y) {
@@ -1158,8 +1134,7 @@ class SceneVenues {
       const index = t.iy * t.n + t.ix, terrain = e?.grid?.[index];
       const st = this.save.starterTrailer;
       const movingOwn = st && !st.adopted && e?.ownerKeys?.[e.owners?.[index]] === st.id;
-      if (terrain == null || (BUILDING_TYPES.has(terrain) && !movingOwn) || terrain === WorldGen.T.WATER
-          || terrain === WorldGen.T.PIER || WorldGen.isCobbleTerrain(terrain)) return false;
+      if (terrain == null || (BUILDING_TYPES.has(terrain) ? !movingOwn : !SceneVenues._isOpenHomeTerrain(terrain))) return false;
     }
     return true;
   }
@@ -1234,7 +1209,7 @@ class SceneVenues {
   }
 
   _placePendingHomeFirepit() {
-    const save = this.save, trailer = this._homeFootingAnchor();
+    const save = this.save, trailer = this.homeWorldPos();
     if (!save.homeFirepitPending || (this.depth || 0) !== 0
         || !trailer || save.starterShopId !== trailer.id) return false;
     if (!save.homeCompassDetected) {
@@ -1282,12 +1257,7 @@ class SceneVenues {
     // Do not relocate a saved lit fire into water or a road. An unsuitable
     // neighbourhood leaves an existing pit intact.
     if (pit) {
-      const old = save.homeFirepit;
-      for (const fire of save.fires || []) {
-        if (old && PlacedFloor.onDepth(fire, 0) && sameAbsCell(this, fire.x, fire.y, old.x, old.y)) {
-          fire.x = pit.x; fire.y = pit.y;
-        }
-      }
+      SceneVenues._moveHomeFire(this, save.homeFirepit, pit);
       save.homeFirepit = pit;
     }
     save.homeFirepitPending = false;
@@ -1300,9 +1270,7 @@ class SceneVenues {
   _firepitGroundOK(x, y) {
     const c = worldMetersToTileCell(this, x, y);
     const entry = WorldGen.tileCache.get(WorldGen.tileKey(c.tx, c.ty));
-    const t = entry?.grid?.[c.iy * c.n + c.ix];
-    if (t == null) return false;
-    if (BUILDING_TYPES.has(t) || t === WorldGen.T.WATER || t === WorldGen.T.PIER || WorldGen.isCobbleTerrain(t)) return false;
+    if (!SceneVenues._isOpenHomeTerrain(entry?.grid?.[c.iy * c.n + c.ix])) return false;
     const at = worldMetersToAbsCell(this, x, y);
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const cell = absCellOffset(this, at.cellIX, at.cellIY, dx, dy);
@@ -1388,12 +1356,7 @@ class SceneVenues {
     if (pit && this._centeredHomeFirepit !== pit) {
       const cell = worldMetersToAbsCell(this, pit.x, pit.y);
       const centre = absCellCenterMeters(this, cell.cellIX, cell.cellIY);
-      for (const fire of this.save.fires || []) {
-        if (PlacedFloor.onDepth(fire, 0) && sameAbsCell(this, fire.x, fire.y, pit.x, pit.y)) {
-          fire.x = centre.x;
-          fire.y = centre.y;
-        }
-      }
+      SceneVenues._moveHomeFire(this, pit, centre);
       pit.x = centre.x;
       pit.y = centre.y;
       this._centeredHomeFirepit = pit;
@@ -1537,6 +1500,14 @@ class SceneVenues {
     const { tx, ty } = worldMetersToTile(this, x, y);
     const bounds = this._retailInteriorBounds || (this._retailInteriorBounds = new WeakMap());
     const castleShapes = this._castleInteriorShapes || (this._castleInteriorShapes = new WeakMap());
+    const boxOf = pts => {
+      const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+      for (const p of pts) {
+        if (p.x < box.minX) box.minX = p.x; if (p.x > box.maxX) box.maxX = p.x;
+        if (p.y < box.minY) box.minY = p.y; if (p.y > box.maxY) box.maxY = p.y;
+      }
+      return box;
+    };
     const inspect = (entry, entryTx, entryTy) => {
       // Castle occupancy follows the real footprint, independently of claim
       // state, renderer, camera position or the availability of tower art.
@@ -1551,14 +1522,9 @@ class SceneVenues {
         if (!Number.isFinite(ox) || !Number.isFinite(oy)) continue;
         let cached = castleShapes.get(shape.ring);
         if (!cached || cached.ox !== ox || cached.oy !== oy) {
-          const ring = [], box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-          for (let i = 0; i < shape.ring.length; i += 2) {
-            const p = { x: ox + shape.ring[i], y: oy + shape.ring[i + 1] };
-            ring.push(p);
-            box.minX = Math.min(box.minX, p.x); box.maxX = Math.max(box.maxX, p.x);
-            box.minY = Math.min(box.minY, p.y); box.maxY = Math.max(box.maxY, p.y);
-          }
-          cached = { ox, oy, ring, box }; castleShapes.set(shape.ring, cached);
+          const ring = [];
+          for (let i = 0; i < shape.ring.length; i += 2) ring.push({ x: ox + shape.ring[i], y: oy + shape.ring[i + 1] });
+          cached = { ox, oy, ring, box: boxOf(ring) }; castleShapes.set(shape.ring, cached);
         }
         const { ring, box } = cached;
         if (x < box.minX || x > box.maxX || y < box.minY || y > box.maxY) continue;
@@ -1569,14 +1535,7 @@ class SceneVenues {
         const rings = interior.rings;
         if (!rings?.[0]?.length) continue;
         let box = bounds.get(rings);
-        if (!box) {
-          box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-          for (const p of rings[0]) {
-            box.minX = Math.min(box.minX, p.x); box.maxX = Math.max(box.maxX, p.x);
-            box.minY = Math.min(box.minY, p.y); box.maxY = Math.max(box.maxY, p.y);
-          }
-          bounds.set(rings, box);
-        }
+        if (!box) { box = boxOf(rings[0]); bounds.set(rings, box); }
         if (x < box.minX || x > box.maxX || y < box.minY || y > box.maxY) continue;
         if (PolygonGeometry.pointInRings(rings, x, y)) {
           return { kind: 'retail', key: interior.key, buildingKey: interior.key,
@@ -1611,7 +1570,7 @@ class SceneVenues {
   // footprints, and saved player objects always remain intact.
   clearHomeFooting() {
     if ((this.depth || 0) !== 0) return;
-    const home = this._homeFootingAnchor();
+    const home = this.homeWorldPos();
     if (!home) return;
     const hc = worldMetersToAbsCell(this, home.x, home.y);
     const pit = this.save.homeFirepit;
@@ -1662,18 +1621,8 @@ class SceneVenues {
     }
   }
 
-  // The saved Home anchor, or for an older save without one,
-  // the adopted house wherever it is loaded.
-  _homeFootingAnchor() {
-    const id = this.save.starterShopId;
-    if (!id) return null;
-    const st = this.save.starterTrailer;
-    if (st && st.id === id) return st;
-    for (const e of WorldGen.tileCache.values()) {
-      for (const o of (e.objects || [])) if (o.kind === 'house' && o.id === id) return o;
-    }
-    return null;
-  }
+  // Compatibility alias for callers expecting the Home anchor by its old name.
+  _homeFootingAnchor() { return this.homeWorldPos(); }
 
   // Erase every cell of the buildings keyed in `keys` from one built tile:
   // the cell takes the most common open ground bordering the erased cells
@@ -1694,8 +1643,6 @@ class SceneVenues {
     if (!gone.length) return;
     const N = entry.cellsPerEdge || Math.round(Math.sqrt(g.length));
     const erased = new Set(gone);
-    const open = (t) => !BUILDING_TYPES.has(t) && t !== WorldGen.T.WATER
-      && t !== WorldGen.T.PIER && !WorldGen.isCobbleTerrain(t);
     const votes = new Map();
     for (const i of gone) {
       const ix = i % N, iy = (i - ix) / N;
@@ -1703,7 +1650,7 @@ class SceneVenues {
         const x = ix + dx, y = iy + dy;
         if (x < 0 || y < 0 || x >= N || y >= N) continue;
         const j = y * N + x;
-        if (erased.has(j) || !open(g[j])) continue;
+        if (erased.has(j) || !SceneVenues._isOpenHomeTerrain(g[j])) continue;
         votes.set(g[j], (votes.get(g[j]) || 0) + 1);
       }
     }

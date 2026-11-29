@@ -15,10 +15,10 @@
   function members(entry) {
     const source = entry.creatures;
     if (!source?.length) return [];
-    const last = source[source.length - 1], cached = memberships.get(entry);
-    if (cached?.source === source && cached.length === source.length && cached.last === last) return cached.pirates;
+    const cached = memberships.get(entry);
+    if (SpawnPipeline.sameArrayStamp(cached, source)) return cached.pirates;
     const pirates = source.filter(isPirate);
-    memberships.set(entry, { source, length: source.length, last, pirates });
+    memberships.set(entry, { ...SpawnPipeline.arrayStamp(source), pirates });
     return pirates;
   }
 

@@ -30,7 +30,7 @@
   }
   // Public pool query delegates to the same habitat selector as generation.
   function surfaceRows(type, context) {
-    const terrain = typeof type === 'string' ? type : Object.keys(root.WorldGen.T).find(key => root.WorldGen.T[key] === type);
+    const terrain = root.SpawnPipeline.terrainName(type);
     return root.HabitatSpawns.densityRows('Terrain:' + terrain, null, null, context?.beach)
       .filter(row => row.category === 'enemy').map(row => root.EnemyRoster.get(row.kind)).filter(Boolean);
   }
@@ -129,8 +129,7 @@
       && previous.caught === caughtArray && previous.caughtLength === caughtArray.length
       && previous.entries.length === entries.length
       && entries.every((entry, i) => previous.entries[i] === entry
-        && previous.arrays[i] === entry.creatures && previous.lengths[i] === (entry.creatures?.length || 0)
-        && previous.tails[i] === entry.creatures?.[entry.creatures.length - 1]
+        && root.SpawnPipeline.sameArrayStamp(previous.stamps[i], entry.creatures)
         && previous.discarded[i] === entry.variantDiscarded);
     const rebuild = force || !unchanged;
     const caught = rebuild ? new Set(caughtArray) : previous.caughtSet;
@@ -154,8 +153,7 @@
     if (rebuild) {
       scene._homeFaunaState = { x: anchor?.x, y: anchor?.y, variantX: variantAnchor?.x, variantY: variantAnchor?.y, caught: caughtArray,
         caughtLength: caughtArray.length, caughtSet: caught, candidates, entries,
-        arrays: entries.map(e => e.creatures), lengths: entries.map(e => e.creatures?.length || 0),
-        tails: entries.map(e => e.creatures?.[e.creatures.length - 1]),
+        stamps: entries.map(e => root.SpawnPipeline.arrayStamp(e.creatures)),
         discarded: entries.map(e => e.variantDiscarded), deer };
       for (const c of bodies) {
         if (homeFaunaSubject(c) || c._homeFaunaInactive || (c._habitatSpawn && !c._surfaceSpawn)) surfaceActive(scene, c);

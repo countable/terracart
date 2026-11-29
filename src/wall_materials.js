@@ -41,9 +41,24 @@
     const total = WOOD.height + WOOD.tipHeight;
     return (Math.trunc(index) & 1) ? total * WOOD.staggerScale - WOOD.tipHeight : WOOD.height;
   }
-  function multiplyColors(a, b) {
-    const channel = shift => Math.round(((a >>> shift) & 255) * ((b >>> shift) & 255) / 255);
-    return (channel(16) << 16) | (channel(8) << 8) | channel(0);
+  const WALL_CLIP_KEYS = ['x', 'y', 'z', 's', 't'];
+  function outlineNormals(points) {
+    const n = points.length;
+    return points.map((a, i) => { const b = points[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y); return { x: (b.y - a.y) / l, y: (a.x - b.x) / l }; });
+  }
+  function insetOutline(points, normals, open, d) {
+    const n = points.length;
+    return points.map((p, i) => {
+      const prev = (i + n - 1) % n, a = normals[prev], b = normals[i], da = open[prev] ? 0 : d, db = open[i] ? 0 : d;
+      const det = a.x * b.y - a.y * b.x;
+      if (Math.abs(det) < 1e-8) return { x: p.x - b.x * db, y: p.y - b.y * db };
+      return { x: p.x + (-da * b.y + db * a.y) / det, y: p.y + (-db * a.x + da * b.x) / det };
+    });
+  }
+  function applyTint(faces, tint) {
+    if (tint == null) return faces;
+    for (const face of faces) { face.color = mulTint(face.color, tint); face.flatColor = mulTint(face.flatColor, tint); }
+    return faces;
   }
   function prepare(scene) {
     if (!scene.textures?.createCanvas || !scene.textures?.exists) return null;
@@ -102,20 +117,6 @@
     texture.setFilter(global.Phaser?.Textures?.FilterMode?.NEAREST ?? 1);
     return texture;
   }
-  function clip(poly, axis, bound, greater) {
-    const out = [];
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i], b = poly[(i + 1) % poly.length], ai = greater ? a[axis] >= bound : a[axis] <= bound,
-        bi = greater ? b[axis] >= bound : b[axis] <= bound;
-      if (ai) out.push(a);
-      if (ai !== bi) {
-        const t = (bound - a[axis]) / (b[axis] - a[axis]), p = {};
-        for (const k of ['x', 'y', 'z', 's', 't']) p[k] = a[k] + (b[k] - a[k]) * t;
-        out.push(p);
-      }
-    }
-    return out;
-  }
   // A point of a slot's painted tile as sheet UV: s across, t down, both 0..1.
   // The wall surfaces below and the fingerposts (StreetSigns.mesh) sample by it.
   function texel(material, s, t) {
@@ -124,14 +125,12 @@
   }
   // Split only at texture repeat boundaries; individual texels never create geometry.
   function surface(result, points, material, normal, tint = 0xffffff) {
-    const lo = Math.floor(Math.min(...points.map(p => p.s))), hi = Math.ceil(Math.max(...points.map(p => p.s)));
-    const bottom = Math.floor(Math.min(...points.map(p => p.t))), top = Math.ceil(Math.max(...points.map(p => p.t)));
-    for (let s = lo; s < Math.max(lo + 1, hi); s++) for (let t = bottom; t < Math.max(bottom + 1, top); t++) {
-      let ring = clip(clip(points, 's', s, true), 's', s + 1, false);
-      ring = clip(clip(ring, 't', t, true), 't', t + 1, false);
-      if (ring.length < 3) continue;
-      ring = ring.map(p => ({ x: p.x, y: p.y, z: p.z, ...texel(material, p.s - s, p.t - t) }));
-      for (let i = 1; i + 1 < ring.length; i++) result.push({ points: [ring[0], ring[i], ring[i + 1]], normal, color: tint, flatColor: multiplyColors(colors[material], tint) });
+    const flatColor = mulTint(colors[material], tint);
+    for (const byS of splitPolygonAxis(points, 's', 1, WALL_CLIP_KEYS, 1e-9)) {
+      for (const byT of splitPolygonAxis(byS, 't', 1, WALL_CLIP_KEYS, 1e-9)) {
+        const ring = byT.map(p => ({ x: p.x, y: p.y, z: p.z, ...texel(material, p.s, p.t) }));
+        for (let i = 1; i + 1 < ring.length; i++) result.push({ points: [ring[0], ring[i], ring[i + 1]], normal, color: tint, flatColor });
+      }
     }
   }
   // Clipped hedges are bushes, not masonry: convex corners round off in plan,
@@ -174,13 +173,7 @@
     const faces = [], rounded = roundHedgeOutline(points, options.openEdges || []), open = rounded.open;
     points = rounded.points;
     const n = points.length, originX = options.textureOriginX || 0, originY = options.textureOriginY || 0;
-    const normals = points.map((a, i) => { const b = points[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y); return { x: (b.y - a.y) / l, y: (a.x - b.x) / l }; });
-    const inset = d => points.map((p, i) => {
-      const prev = (i + n - 1) % n, a = normals[prev], b = normals[i], da = open[prev] ? 0 : d, db = open[i] ? 0 : d;
-      const det = a.x * b.y - a.y * b.x;
-      if (Math.abs(det) < 1e-8) return { x: p.x - b.x * db, y: p.y - b.y * db };
-      return { x: p.x + (-da * b.y + db * a.y) / det, y: p.y + (-db * a.x + da * b.x) / det };
-    });
+    const normals = outlineNormals(points), inset = d => insetOutline(points, normals, open, d);
     const rise = Math.min(HEDGE.rise, height / 2), shoulder = Math.min(HEDGE.shoulder, rise);
     const wall = height - rise, foot = Math.min(HEDGE.footRise, wall);
     const dip = p => hash(Math.round((p.x + originX) * 4), Math.round((p.y + originY) * 4)) * HEDGE.dip;
@@ -212,11 +205,7 @@
       }
     }
     for (const tri of global.PolygonGeometry.triangulate(rings[rings.length - 1].ring)) surface(faces, tri.map(top), options.vine ? 'vineTop' : 'hedgeTop', null);
-    if (options.tint != null) for (const face of faces) {
-      face.color = multiplyColors(face.color, options.tint);
-      face.flatColor = multiplyColors(face.flatColor, options.tint);
-    }
-    return faces;
+    return applyTint(faces, options.tint);
   }
   // Approved dense field: global blade seats avoid seams when cells rebuild.
   const GRASS = Object.freeze({ texture: 'grass-blades-v1', width: 5.6, height: 11.9, spacing: 4.2, stagger: 1, rootShade: .45, sparseScale: .65, sparseModulo: 3 });
@@ -285,13 +274,7 @@
     const shadeHeight = wood ? (height + WOOD.tipHeight) / 2 : 0;
     if (n < 3 || height <= 0) return faces;
     const open = options.openEdges || [], d = hedge ? 1.6 : .7, bevel = Math.min(height / 3, hedge ? 1.5 : .65);
-    const normals = points.map((a, i) => { const b = points[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y); return { x: (b.y - a.y) / l, y: (a.x - b.x) / l }; });
-    const cap = points.map((p, i) => {
-      const prev = (i + n - 1) % n, a = normals[prev], b = normals[i], da = open[prev] ? 0 : d, db = open[i] ? 0 : d;
-      const det = a.x * b.y - a.y * b.x;
-      if (Math.abs(det) < 1e-8) return { x: p.x - b.x * db, y: p.y - b.y * db };
-      return { x: p.x + (-da * b.y + db * a.y) / det, y: p.y + (-db * a.x + da * b.x) / det };
-    });
+    const normals = outlineNormals(points), cap = insetOutline(points, normals, open, d);
     const minX = Math.min(...points.map(p => p.x)), minY = Math.min(...points.map(p => p.y));
     const horizontal = Math.max(...points.map(p => p.x)) - minX >= Math.max(...points.map(p => p.y)) - minY;
     const originX = options.textureOriginX || 0, originY = options.textureOriginY || 0;
@@ -302,8 +285,8 @@
       // only at the five footprint regions, never at individual texels.
       if (!hedge && options.capRegions?.length) {
         for (const region of options.capRegions) {
-          let ring = clip(clip(poly, 'x', region.x0, true), 'x', region.x1, false);
-          ring = clip(clip(ring, 'y', region.y0, true), 'y', region.y1, false);
+          let ring = clipPolygonAxis(clipPolygonAxis(poly, 'x', region.x0, 1, WALL_CLIP_KEYS, 0), 'x', region.x1, -1, WALL_CLIP_KEYS, 0);
+          ring = clipPolygonAxis(clipPolygonAxis(ring, 'y', region.y0, 1, WALL_CLIP_KEYS, 0), 'y', region.y1, -1, WALL_CLIP_KEYS, 0);
           if (ring.length < 3) continue;
           surface(faces, ring.map(p => ({ ...topPoint(p, region.horizontal), z: p.z })),
             region.joints === false ? 'stonePlain' : 'stoneTop', normal, tint);
@@ -335,7 +318,7 @@
           if (z1 <= z0) continue;
           surface(faces, [sidePoint(a, z0, 0), sidePoint(b, z0, 1), sidePoint(b, z1, 1), sidePoint(a, z1, 0)],
             (!wood && !hedge && distance <= 8 ? 'stoneEnd' : prefix + 'Side'), normal,
-            wood && z0 < shadeHeight ? multiplyColors(tint, WOOD.lowerTint) : tint);
+            wood && z0 < shadeHeight ? mulTint(tint, WOOD.lowerTint) : tint);
         }
       }
       if (wood) {
@@ -349,11 +332,7 @@
         topSurface(edge, normal, hedge ? 0xffffff : 0xd5c9b6);
       }
     }
-    if (options.tint != null) for (const face of faces) {
-      face.color = multiplyColors(face.color, options.tint);
-      face.flatColor = multiplyColors(face.flatColor, options.tint);
-    }
-    return faces;
+    return applyTint(faces, options.tint);
   }
   global.WallMaterials = { prepare, prepareGrass, geometry, postHeight, texel, WOOD, HEDGE, GRASS, KEY, WHITE };
 })(globalThis);

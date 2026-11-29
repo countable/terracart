@@ -301,8 +301,10 @@ test('armor: every enemy blow uses shared incoming damage before reaching the ba
     'the shared mitigation, unless the caller already mitigated by packets');
   assert.truthy(/foeBlowLands\(scene, c, raw, \{ condition: Combat\.monster\(c\.kind\)\?\.condition, conditionDurationMs: row\.conditionDurationMs \}\)/.test(CREATURE_AI_SRC),
     'a roster foe\'s melee lands through it');
-  assert.eq((CREATURE_AI_SRC.match(/foeBlowLands\(scene, [^,]+, Combat\.playerDamageRate\(|foeBlowLands\(scene, c, loss, \{ mitigated: true \}\)/g) || []).length, 2,
-    'the aura and the slime trail hand over packet-mitigated rates');
+  assert.truthy(/Combat\.playerDamageRate\(/.test(CREATURE_AI_SRC)
+    && /foeBlowLands\(scene, source, loss, \{ mitigated: true \}\)/.test(CREATURE_AI_SRC)
+    && (CREATURE_AI_SRC.match(/applyAuraDamage\(/g) || []).length === 3,
+    'the aura and the slime trail hand over packet-mitigated rates through applyAuraDamage');
   assert.eq((SCENE_SRC.match(/foeBlowLands\(this, c, /g) || []).length, 2,
     'ghost touches and the serpent\'s coils land through it');
   assert.falsy(/Combat\.incomingDamage\(this\.save, (?:raw|dmg|slimeBite)\)/.test(SCENE_SRC), 'no second mitigation site in the sim loop');

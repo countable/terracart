@@ -8,11 +8,7 @@
   const canvas=document.createElement('canvas');canvas.width=320;canvas.height=142;const c=canvas.getContext('2d');c.drawImage(image,0,0);
   // Carry boundary texels outward. The roof/shaft boundary stays stone or tile,
   // including oblique edge samples, instead of falling through to a swatch.
-  for(const ox of [0,80,160,240]){const d=c.getImageData(ox,0,80,142),p=d.data,seen=new Uint8Array(80*142),q=new Int32Array(80*142);let head=0,tail=0;
-   for(let i=0;i<seen.length;i++)if(p[i*4+3]){seen[i]=1;q[tail++]=i;}
-   while(head<tail){const i=q[head++],x=i%80;for(const j of [x?i-1:-1,x<79?i+1:-1,i-80,i+80]){if(j<0||j>=seen.length||seen[j])continue;seen[j]=1;q[tail++]=j;for(let k=0;k<3;k++)p[j*4+k]=p[i*4+k];p[j*4+3]=255;}}
-   c.putImageData(d,ox,0);
-  }
+  for(const ox of [0,80,160,240])AuthoredMesh.extendSourceEdges(c,ox,0,80,142);
   ctx.drawImage(canvas,0,16);
   // The sprite outline belongs to the rendered silhouette, not to a meridian
   // on the cone. Keep projected edge UVs inside the purple roof material.
@@ -28,7 +24,7 @@
   const width=ring?Math.max(...ring.map(p=>p.x))-Math.min(...ring.map(p=>p.x)):48,depth=ring?Math.max(...ring.map(p=>p.y))-Math.min(...ring.map(p=>p.y)):48;
   if(ring)return buildPolygon(template,a,ring);
   const faces=[],rx=width/2,ry=depth/2,cx=rx,cy=ry,H=74/C;
-  function polygon(points,uv,kind='wall'){for(let i=1;i<points.length-1;i++){const indices=[0,i,i+1],ps=indices.map(j=>({...points[j],tu:uv[j][0]/512,tv:(uv[j][1]+16)/1024}));faces.push({...template,points:ps,projected:ps.map(()=>({})),kind,feature:'body',sourceArt:true,layer:0,fallbackUV:[280.5/512,100.5/1024],wallDirection:kind==='wall'?{x:ps[1].x-ps[0].x,y:ps[1].y-ps[0].y}:undefined});}}
+  const polygon=AuthoredMesh.faceEmitter(faces,template,{fallbackUV:[280.5/512,100.5/1024],vOffset:16});
   const point=(i,r,z)=>({x:cx+Math.cos(i*2*Math.PI/N)*rx*r,y:cy+Math.sin(i*2*Math.PI/N)*ry*r,z});
   const uv=(p,rear=false)=>[280+(p.x-cx)*24/rx,126+Math.abs(p.y-cy)*24/ry*.5-C*p.z];
   // Unwrap every facet against the same front-facing source wedge. Global
@@ -57,13 +53,10 @@
  // cover concave wings without triangles bridging courtyards or membrane holes.
  function buildPolygon(template,a,ring){
   const faces=[],H=74/C,Z=117/C;
-  function poly(ps,uv,kind='wall'){for(let i=1;i<ps.length-1;i++){const p=[0,i,i+1].map(j=>({...ps[j],tu:uv[j][0]/512,tv:(uv[j][1]+16)/1024}));faces.push({...template,points:p,projected:p.map(()=>({})),kind,feature:'body',sourceArt:true,layer:0,fallbackUV:[280.5/512,100.5/1024],wallDirection:kind==='wall'?{x:p[1].x-p[0].x,y:p[1].y-p[0].y}:undefined});}}
-  let r=ring.map(p=>({...p}));if(r.reduce((s,p,i)=>s+p.x*r[(i+1)%r.length].y-r[(i+1)%r.length].x*p.y,0)<0)r.reverse();
-  const inside=(x,y)=>{let yes=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)yes=!yes;}return yes;};
+  const poly=AuthoredMesh.faceEmitter(faces,template,{fallbackUV:[280.5/512,100.5/1024],vOffset:16});
+  const {ring:r}=AuthoredMesh.normalizeRing(ring,ring);
   for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length],L=Math.hypot(b.x-a.x,b.y-a.y);for(let k=0;k<L;k+=36){const end=Math.min(L,k+36),at=(t,z)=>({x:a.x+(b.x-a.x)*t/L,y:a.y+(b.y-a.y)*t/L,z});poly([at(k,0),at(end,0),at(end,H),at(k,H)],[[262,135],[262+end-k,135],[262+end-k,65],[262,65]]);}}
-  const xs=[...new Set(r.map(p=>p.x))].sort((a,b)=>a-b),ys=[...new Set(r.map(p=>p.y))].sort((a,b)=>a-b),cells=[];
-  for(let j=1;j<ys.length;j++){let start=null;for(let i=1;i<=xs.length;i++){const occupied=i<xs.length&&inside((xs[i-1]+xs[i])/2,(ys[j-1]+ys[j])/2);if(occupied&&start===null)start=xs[i-1];if(!occupied&&start!==null){const b=xs[i-1],previous=cells.find(c=>c.x0===start&&c.x1===b&&c.y1===ys[j-1]);if(previous)previous.y1=ys[j];else cells.push({x0:start,x1:b,y0:ys[j-1],y1:ys[j]});start=null;}}}
-  for(const cell of cells){const {x0,x1,y0,y1}=cell,cx=(x0+x1)/2,cy=(y0+y1)/2,base=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1}],levels=[[1,H],[.92,H+7/C],[.73,H+14/C],[.52,H+22/C],[.31,H+31/C],[.12,Z]];
+  for(const cell of AuthoredMesh.sections(r)){const {x0,x1,y0,y1}=cell,cx=(x0+x1)/2,cy=(y0+y1)/2,base=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1}],levels=[[1,H],[.92,H+7/C],[.73,H+14/C],[.52,H+22/C],[.31,H+31/C],[.12,Z]];
    const point=(i,s,z)=>({x:cx+(base[i].x-cx)*s,y:cy+(base[i].y-cy)*s,z});
    poly(base.slice().reverse().map(p=>({...p,z:0})),Array(4).fill([265.5,120.5]),'floor');
    for(let k=1;k<levels.length;k++)for(let i=0;i<4;i++){const j=(i+1)%4,[r0,z0]=levels[k-1],[r1,z1]=levels[k],ps=[point(i,r0,z0),point(j,r0,z0),point(j,r1,z1),point(i,r1,z1)],v0=65-(z0-H)*C,v1=65-(z1-H)*C;const length=Math.min(240,Math.hypot(ps[1].x-ps[0].x,ps[1].y-ps[0].y)),slope=Math.min(240,Math.hypot(ps[3].x-ps[0].x,ps[3].y-ps[0].y,ps[3].z-ps[0].z));const course=levels.slice(1,k).reduce((sum,level,m)=>{const p=point(i,levels[m][0],levels[m][1]),q=point(i,level[0],level[1]);return sum+Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z);},0);poly(ps,[[256,600+course],[256+length,600+course],[256+length*(1+r1/r0)/2,600+course+slope],[256+length*(1-r1/r0)/2,600+course+slope]],'roof');}

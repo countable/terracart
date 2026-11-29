@@ -102,7 +102,7 @@
       fruittrees: [{ id: 'saved_tree', ...at(31, 30) }],
       furniture: [{ id: 'saved_furniture', itemId: 'bed_quilted', ...at(30, 31), depth: 0 }] }), {
       clearHomeFooting: lift('clearHomeFooting'), _homeFootingAnchor: lift('_homeFootingAnchor'),
-      _eraseHomeBuildings: lift('_eraseHomeBuildings'),
+      homeWorldPos: lift('homeWorldPos'), _eraseHomeBuildings: lift('_eraseHomeBuildings'),
     });
     const saved = { kind: 'tree', id: 'saved_tree', ...at(31, 30) };
     const planted = { kind: 'tree', id: 'planted_tree', planted: true, ...at(29, 30) };
@@ -124,6 +124,7 @@
     const st = { id: 'starter_trailer', ...at(30, 30) };
     const s = Object.assign(scene({ starterTrailer: st, starterShopId: st.id, homeFirepit: at(30, 34) }), {
       clearHomeFooting: lift('clearHomeFooting'), _homeFootingAnchor: lift('_homeFootingAnchor'),
+      homeWorldPos: lift('homeWorldPos'),
     });
     const onPit = { kind: 'tree', id: 'on_pit', ...at(30, 34) };
     const palm = { crop: 'palm', id: 'palm_on_pit', ...at(30, 34) };

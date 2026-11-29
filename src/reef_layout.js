@@ -43,20 +43,15 @@
       const shoreOpts={...landOpts,occupied:null};
       const shore=s.cells.filter(i => { const c = at(i); return grid[i] !== WG.T.WATER
         && WG.isSpawnCell(grid,N,N,c.ix,c.iy,shoreOpts,'reward'); });
-      const queue=[], depths=new Map();
-      for(const i of shore) for(const next of neighbours(i)) {
-        if(grid[next]!==WG.T.WATER || depths.has(next) || !allowed(next,true,'minor')) continue;
-        depths.set(next,1);queue.push(next);
+      const seeds = [];
+      for (const i of shore) for (const next of neighbours(i)) {
+        if (grid[next] === WG.T.WATER && allowed(next, true, 'minor')) seeds.push(next);
       }
-      for(let head=0;head<queue.length;head++) {
-        if((head&127)===0) yield 'reef water footprint';
-        const i=queue[head],d=depths.get(i);
-        if(d>=config.waterReachCells) continue;
-        for(const next of neighbours(i)) {
-          if(grid[next]!==WG.T.WATER || depths.has(next) || !allowed(next,true,'minor')) continue;
-          depths.set(next,d+1);queue.push(next);
-        }
-      }
+      yield 'reef water footprint';
+      const { queue } = gridBFS(seeds, (i, d, add) => {
+        if (d >= config.waterReachCells) return;
+        for (const next of neighbours(i)) if (grid[next] === WG.T.WATER && allowed(next, true, 'minor')) add(next);
+      }, { startDist: 1 });
       const water=[];
       for(const i of queue) {
         if(waterOwners.has(i)) continue;

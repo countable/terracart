@@ -27,21 +27,17 @@
   // Follow the actual park coverage across tile seams. An absent tile, or a
   // ready terrain tile whose creatures have not spawned, cannot prove a clear.
   function coverage(o, cache, tileEdgeM) {
-    const key = zoneKey(o), queue = [], visited = new Set(), entries = [];
+    const key = zoneKey(o), entries = [];
     if (!key || !cache || !(tileEdgeM > 0)) return { complete: false, entries };
-    const a = o.templeAnchor;
-    queue.push([Math.floor(o.x / tileEdgeM), Math.floor(o.y / tileEdgeM)]);
-    if (a && Number.isFinite(a.gx) && Number.isFinite(a.gy)) queue.push([Math.floor(a.gx / 4096), Math.floor(a.gy / 4096)]);
+    const a = o.templeAnchor, seeds = [[Math.floor(o.x / tileEdgeM), Math.floor(o.y / tileEdgeM)]];
+    if (a && Number.isFinite(a.gx) && Number.isFinite(a.gy)) seeds.push([Math.floor(a.gx / 4096), Math.floor(a.gy / 4096)]);
     let complete = true, found = false;
-    for (let q = 0; q < queue.length; q++) {
-      const [tx, ty] = queue[q], tk = root.WorldGen.tileKey(tx, ty);
-      if (visited.has(tk)) continue;
-      visited.add(tk);
-      const entry = cache.get(tk), N = entry?.cellsPerEdge;
-      if (entry?.status !== 'ready' || !entry._spawned || !(N > 0)) { complete = false; continue; }
+    gridBFS(seeds, ([tx, ty], _d, add) => {
+      const entry = cache.get(root.WorldGen.tileKey(tx, ty)), N = entry?.cellsPerEdge;
+      if (entry?.status !== 'ready' || !entry._spawned || !(N > 0)) { complete = false; return; }
       const f = field(entry), mask = f?.coverage || f?.idx;
       // A fully spawned neighbour with no zones proves this edge ends here.
-      if (!mask) continue;
+      if (!mask) return;
       // Resolve ownership once per anchor, not once per terrain cell. A
       // native mask search proves presence; only the perimeter can lead to
       // another tile. Read it live so in-place coverage edits, replacement
@@ -50,7 +46,7 @@
       for (let i = 0; i < (f.anchors?.length || 0); i++) {
         if (sameZone(f.anchors[i], key)) slots.add(i + 1);
       }
-      if (![...slots].some(slot => mask.includes(slot))) continue;
+      if (![...slots].some(slot => mask.includes(slot))) return;
       found = true;
       entries.push({ entry, tx, ty });
       let west = false, east = false, north = false, south = false;
@@ -61,15 +57,15 @@
         south ||= slots.has(mask[(N - 1) * N + i]);
         if (west && east && north && south) break;
       }
-      if (west) queue.push([tx - 1, ty]);
-      if (east) queue.push([tx + 1, ty]);
-      if (north) queue.push([tx, ty - 1]);
-      if (south) queue.push([tx, ty + 1]);
-      if (slots.has(mask[0])) queue.push([tx - 1, ty - 1]);
-      if (slots.has(mask[N - 1])) queue.push([tx + 1, ty - 1]);
-      if (slots.has(mask[(N - 1) * N])) queue.push([tx - 1, ty + 1]);
-      if (slots.has(mask[N * N - 1])) queue.push([tx + 1, ty + 1]);
-    }
+      if (west) add([tx - 1, ty]);
+      if (east) add([tx + 1, ty]);
+      if (north) add([tx, ty - 1]);
+      if (south) add([tx, ty + 1]);
+      if (slots.has(mask[0])) add([tx - 1, ty - 1]);
+      if (slots.has(mask[N - 1])) add([tx + 1, ty - 1]);
+      if (slots.has(mask[(N - 1) * N])) add([tx - 1, ty + 1]);
+      if (slots.has(mask[N * N - 1])) add([tx + 1, ty + 1]);
+    }, { key: ([tx, ty]) => root.WorldGen.tileKey(tx, ty) });
     return { complete: complete && found, entries };
   }
   function status(save, o, opts = {}) {

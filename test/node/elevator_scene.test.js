@@ -16,12 +16,20 @@
     const scene = Object.assign({ depth, save: { starterShopId: hasHome ? 'home' : null },
       _elevatorHomePosition: () => hasHome ? home : anchor,
       changeDepth: (delta, position) => trips.push({ delta, position }),
-      makeModalShell: () => ({ wrap: { remove() {} }, box: { appendChild() {} }, mount() {},
-        mkBtn(label, opts) {
+      makeModalShell: (_id, shellOpts = {}) => {
+        const wrap = { remove() {} }, box = { appendChild() {} };
+        const mkBtn = (label, opts) => {
           const button = { label, opts, disabled: !!opts?.disabled, style: {}, addEventListener: (event, callback) => { button.click = () => callback({ stopPropagation() {} }); } };
           buttons.push(button);
           return button;
-        } }),
+        };
+        return { wrap, box, mkBtn, mount() {
+          if (shellOpts.closeLabel) {
+            const b = mkBtn(shellOpts.closeLabel, { variant: shellOpts.closeVariant || 'ghost' });
+            b.addEventListener('click', () => { wrap.remove(); shellOpts.onClose?.(); });
+          }
+        } };
+      },
     }, methods);
     scene.openElevator({ x: 0, y: 0 });
     return { buttons, trips, scene, anchor, home };

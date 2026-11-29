@@ -109,6 +109,76 @@ const CAST_ROWS = {
 // the core a wand casts, the scroll's wrapper adding only the spend.
 const WAND_CASTS = { fireball_scroll: '_castFireball', moonbeam_scroll: '_castMoonbeam' };
 
+// Refusal message keeping an unused consumable: "<why> — <noun> kept."
+function kept(why, noun) { return `${why} — ${noun} kept.`; }
+
+// Instant consumables: selection check, effect, and modal copy in one table.
+var INSTANT_CONSUMABLES = {
+  healing_potion: {
+    run: s => s._restoreEnergy(HEALING_POTION_ENERGY),
+    title: '\u2728 You drink the Potion of Healing',
+    body: (_s, restored) => restored > 0
+      ? 'Warmth spreads through your arms. Your grip feels sure again.'
+      : 'You were already brimming. The flask goes down anyway.',
+  },
+  antidote: {
+    run: s => Conditions.useAntidote(s.save) ? s._syncStatusRow() : (s.flashAtPlayer(kept('No debuffs', 'Antidote')), false),
+    body: 'The bitter draught burns your tongue. Every affliction falls away.',
+  },
+  elixir: {
+    run: s => {
+      const before = s.save.energy ?? 0;
+      if (!Conditions.useElixir(s.save)) {
+        s.flashAtPlayer(before <= 0 ? 'Elixir cannot revive you.' : kept('No need', 'Elixir'));
+        return false;
+      }
+      s._popEnergy(s.save.energy - before);
+      s.updateEnergyDOM();
+      s._syncStatusRow();
+    },
+    body: 'The draught glows against your lips. Strength returns as every affliction falls away.',
+  },
+  time_potion: { run: s => PlayerTime.reset(s), body: 'All effects fade. Your items are ready again.' },
+  poison_flask: { run: s => s._applyCondition('poison'), body: () => CONSUMABLE_SPEC.poison_flask.get },
+  revive: {
+    select: s => {
+      const sel = getSelectedSlot(s.save);
+      const frac = sel && sel.id !== 'crow_feather' && REVIVE_ITEM_FRAC[sel.id];
+      return frac && (sel.count ?? 0) > 0 && Combat.playerDowned(s.save.energy) ? { sel, frac } : null;
+    },
+    run: (s, { frac }) => s._restoreEnergy(Energy.reviveLevel(s.getMaxEnergy(), frac) - (s.save.energy ?? 0)),
+    title: (_s, _r, { sel }) => `\u2728 You drink the ${ITEM_BY_ID[sel.id]?.name || 'Potion of Revival'}`,
+    body: 'Your eyes snap open. The ground presses cold against your palms as you rise.',
+  },
+};
+function runInstantConsumable(scene, id) {
+  const spec = INSTANT_CONSUMABLES[id];
+  if (!spec) return false;
+  const picked = spec.select ? spec.select(scene) : scene._selectedConsumable(id);
+  if (!picked) return false;
+  const res = spec.run(scene, picked);
+  if (res === false) return false;
+  const title = typeof spec.title === 'function' ? spec.title(scene, res, picked)
+    : (spec.title || `You drink the ${itemName(id)}`);
+  const body = typeof spec.body === 'function' ? spec.body(scene, res, picked) : spec.body;
+  return scene._finishConsumable(title, body);
+}
+function buffActive(scene, id) {
+  return Buffs.until(id, scene.save, scene) > Date.now();
+}
+function applyPlayerEnvDamage(scene, computeDmg, { persist = false } = {}) {
+  const before = scene.save.energy ?? 0;
+  if (Combat.playerDowned(before) || Conditions.damageImmune(scene.save)) return 0;
+  Energy.set(scene.save, before - computeDmg(before));
+  const lost = before - scene.save.energy;
+  scene._flashPlayerHit(lost);
+  scene._popEnergy(-lost);
+  scene._warnIfTiring(before);
+  if (scene.updateEnergyDOM) scene.updateEnergyDOM();
+  if (persist) persistSave(scene.save);
+  return lost;
+}
+
 // Shared per-frame aura helpers: capped perf-clock step, radial creature scan
 // (takes `world` so lifted tests injecting a mock WorldGen work), and mitigated DPS.
 function stepPerfClock(scene, field) {
@@ -133,6 +203,28 @@ function applyAuraDps(scene, c, dps, dt) {
 }
 
 class SceneConsumables {
+  _moveDepthAtFeet(delta, { anchorExtra, beforePersist } = {}) {
+    const target = (this.depth || 0) + delta;
+    const feet = playerWorldM(this);
+    const anchor = { x: feet.x, y: feet.y + this.feetOffsetM, ...anchorExtra };
+    let landingKey, landingWasOpen;
+    if (target > 0) {
+      const c = this.cellAt(anchor.x, anchor.y);
+      landingKey = `${target}:${cellKeyFromAbsCell(c.cellIX, c.cellIY)}`;
+      landingWasOpen = this.dugWallSet.has(landingKey);
+      this.dugWallSet.add(landingKey);
+    }
+    this.changeDepth(delta, anchor);
+    if (this.depth !== target) {
+      if (landingKey && !landingWasOpen) this.dugWallSet.delete(landingKey);
+      return false;
+    }
+    consumeSelected(this.save);
+    beforePersist?.(anchor);
+    persistSave(this.save);
+    this.buildInventoryDOM();
+    return true;
+  }
   // Eat one of the selected food stack (consumes 1, restores FOOD_ENERGY[id]).
   // Returns true if eaten, false if not edible / nothing selected.
   // Side-effects read their duration and radius from CONSUMABLE_SPEC.
@@ -446,102 +538,32 @@ class SceneConsumables {
   }
 
   drinkHealingPotion() {
-    if (!this._selectedConsumable('healing_potion')) return false;
-    const restored = this._restoreEnergy(HEALING_POTION_ENERGY);
-    return this._finishConsumable(
-      '\u2728 You drink the Potion of Healing',
-      restored > 0
-        ? 'Warmth spreads through your arms. Your grip feels sure again.'
-        : 'You were already brimming. The flask goes down anyway.',
-    );
+    return runInstantConsumable(this, 'healing_potion');
   }
-
   drinkAntidote() {
-    if (!this._selectedConsumable('antidote')) return false;
-    if (!Conditions.useAntidote(this.save)) {
-      this.flashAtPlayer(kept('No debuffs', 'Antidote'));
-      return false;
-    }
-    this._syncStatusRow();
-    return this._finishConsumable('You drink the Antidote', 'The bitter draught burns your tongue. Every affliction falls away.');
+    return runInstantConsumable(this, 'antidote');
   }
-
   drinkElixir() {
-    if (!this._selectedConsumable('elixir')) return false;
-    const before = this.save.energy ?? 0;
-    if (!Conditions.useElixir(this.save)) {
-      this.flashAtPlayer(before <= 0 ? 'Elixir cannot revive you.' : kept('No need', 'Elixir'));
-      return false;
-    }
-    this._popEnergy(this.save.energy - before);
-    this.updateEnergyDOM();
-    this._syncStatusRow();
-    return this._finishConsumable('You drink the Elixir', 'The draught glows against your lips. Strength returns as every affliction falls away.');
+    return runInstantConsumable(this, 'elixir');
   }
-
   drinkTimePotion() {
-    if (!this._selectedConsumable('time_potion')) return false;
-    PlayerTime.reset(this);
-    return this._finishConsumable('You drink the Potion of Time', 'All effects fade. Your items are ready again.');
+    return runInstantConsumable(this, 'time_potion');
   }
-
-  // Poison Flask, drunk: the player's own `poison` row (_applyCondition —
-  // the lesson, the row and the announcement), the flask spent either way;
-  // a poison already running is refreshed to its full minute.
   drinkPoisonFlask() {
-    if (!this._selectedConsumable('poison_flask')) return false;
-    this._applyCondition('poison');
-    return this._finishConsumable(`You drink the Poison Flask`,
-      CONSUMABLE_SPEC.poison_flask.get);
+    return runInstantConsumable(this, 'poison_flask');
+  }
+  drinkRevivePotion() {
+    return runInstantConsumable(this, 'revive');
   }
 
-  // The Scroll of the Raven's bird (SpriteLayout.CREATURE_BEHAVIOUR.spirit_raven,
-  // a slime-strength ally hunting the nearest foe or pest deer through
-  // wanderCreatures' pet lane): only the EXPIRY reaches the save
-  // (save.spiritRavenUntil, the `raven` buff), so the timer is honest across
-  // a reload; the bird is session state this keeper holds at your side while
-  // it runs. The scroll, the tome and player_time.js all call it, so it stays
-  // a named method.
   _tickSpiritRaven() {
     Companions.tick(this, 'spirit_raven');
   }
 
-  // Potion of Revival (T2) and Potion of Resurrection (T5): drunk while
-  // DOWN, it stands you back up where you fell with REVIVE_ITEM_FRAC of the
-  // bar — the field answer to the walk Home, and on hard the way out of the
-  // zero-energy lockout besides the Crow Feather. Refused above zero (the Drink dialog
-  // greys its button off the same test), so it can't be wasted as a top-up.
-  drinkRevivePotion() {
-    const sel = getSelectedSlot(this.save);
-    const frac = sel && sel.id !== 'crow_feather' && REVIVE_ITEM_FRAC[sel.id];
-    if (!frac || (sel.count ?? 0) <= 0) return false;
-    if (!Combat.playerDowned(this.save.energy)) return false;
-    this._restoreEnergy(Energy.reviveLevel(this.getMaxEnergy(), frac) - (this.save.energy ?? 0));
-    const name = ITEM_BY_ID[sel.id]?.name || 'Potion of Revival';
-    return this._finishConsumable(
-      `\u2728 You drink the ${name}`,
-      'Your eyes snap open. The ground presses cold against your palms as you rise.',
-    );
-  }
-
-  // True while a Potion of Blight's minute runs. In the save like the other
-  // potions (save.blightPotionUntil), so it survives a tile reload; the
-  // timestamp self-expires.
   isBlightActive() {
-    return (this.save.blightPotionUntil ?? 0) > Date.now();
+    return buffActive(this, 'blight');
   }
 
-  // The Blight aura's bite: every ENEMY (Combat.isEnemy — never a crow, a deer
-  // or a pet) whose centre is within BLIGHT_R_CELLS of the player's FEET
-  // (playerM, never the camera anchor) loses BLIGHT_DPS × dt through
-  // _damageEnemy — the one damage lane, so the "-N" popups, the health bar,
-  // the regen stamp and the kill payout all come with it. Collected first and
-  // hurt after: a kill removes the foe from its tile's array mid-scan.
-  //
-  // Timed off its own wall clock (like the melee wheel), not the frame's dt:
-  // Phaser smooths and caps its delta, so a slow device would bite for less
-  // than BLIGHT_DPS. Capped per step so a stalled tab can't land seconds of
-  // bite at once.
   _tickBlightAura() {
     const dt = stepPerfClock(this, '_blightLastT');
     if (!(dt > 0) || !this.isBlightActive()) return;
@@ -654,20 +676,9 @@ class SceneConsumables {
     }
   }
 
-  // True while a Dragon Powder is active. The buff is a 1-minute in-memory
-  // timer (this._dragonUntil) — deliberately NOT persisted to the save, so a
-  // refresh ends it. _walkRelics (the tier-8 legs) and interact.js's 2×-damage
-  // check both route through here.
   isDragonActive() {
-    return (this._dragonUntil ?? 0) > Date.now();
+    return buffActive(this, 'dragon');
   }
-
-  // Dragon Powder (the `dragon` buff): for its minute you wear a red dragon
-  // and get its stats — tier-8 boots (DRAGON_WALK_COST_TIER, so the stick
-  // walks faster and for less stamina than Frost boots can) and 2× attack
-  // damage (interact.js halves the kill-wheel duration while in dragon
-  // form). No flight, no separate movement mode: a dragon walks the way
-  // everyone walks.
 
   // Growth Powder: everything growing within 20 m completes its current stage
   // on the spot — every timer ends (Crops.completeStageWithin — the crop model
@@ -764,13 +775,8 @@ class SceneConsumables {
     }
   }
 
-  // True while a Shadow Powder is active: the same in-memory timer the dragon
-  // keeps (this._shadowUntil, NOT persisted — a refresh ends it). wanderCreatures
-  // reads it to switch off every hostile's pursuit AND its hit; startCombat and
-  // the ranged cadence read it too, so the player's own arm stays quiet for the
-  // spell.
   isShadowActive() {
-    return (this._shadowUntil ?? 0) > Date.now();
+    return buffActive(this, 'shadow');
   }
 
   // Powder, collapse and passenger safety conceal the player from everyone.
@@ -809,24 +815,14 @@ class SceneConsumables {
     });
   }
 
-  // True while a Torch burns: the same in-memory timer the dragon keeps
-  // (this._torchUntil, NOT persisted — a refresh puts it out). Lighting.draw
-  // reads it through Lighting.playerKind to stamp the `torch` row at the feet.
-  // The Torch (the `torch` buff): for its three minutes the player's own light
-  // reaches TORCH_RADIUS_MUL times as far — the `torch` row of Lighting.KINDS,
-  // added on top of the reach ramp (light adds; the plateau, and so the tap
-  // gate, are untouched). Never gated on depth: a torch by night on the
-  // surface is fine, and free.
   isEvertorchActive() {
-    return Buffs.until('evertorch', this.save, this) > Date.now();
+    return buffActive(this, 'evertorch');
   }
   isTorchActive() {
-    return (this._torchUntil ?? 0) > Date.now();
+    return buffActive(this, 'torch');
   }
-  // A held Starflower (the `starlight` buff): the same in-memory timer as the
-  // torch, read by Lighting.playerKind for its softer, colder row.
   isStarlightActive() {
-    return (this._starlightUntil ?? 0) > Date.now();
+    return buffActive(this, 'starlight');
   }
 
   // The ENEMIES (Combat.isEnemy, never a caught one) `where` accepts, over
@@ -972,38 +968,24 @@ class SceneConsumables {
   }
 
   // A sapphire opens a descent and a brief return to the exact entry point.
-  // The Return status chip stays available after spending the last gem.
   useSapphirePortal() {
     if (!this._selectedConsumable('sapphire')) return false;
     if ((this.save.energy ?? 0) <= 0) {
       this.flashAtPlayer('Too tired to open a portal.');
       return false;
     }
-    const fromDepth = this.depth || 0;
-    const depth = fromDepth + 1;
+    const fromDepth = this.depth || 0, depth = fromDepth + 1;
     if (typeof DungeonProgression !== 'undefined' && !DungeonProgression.canUseDescent(this.save, fromDepth, depth, 'sapphire')) {
       this.flashAtPlayer(fromDepth === 1 ? 'Use a rope or repair the elevator to go deeper.' : 'Solve five arena challenges to earn the Level 5 key.');
       return false;
     }
-    const feet = playerWorldM(this), stair = { x: feet.x, y: feet.y + this.feetOffsetM };
-    // A mined entry may still be solid rock below. Open that landing just as
-    // rope does, before changeDepth asks the destination tile to render.
-    const cell = this.cellAt(stair.x, stair.y);
-    const landing = `${depth}:${cellKeyFromAbsCell(cell.cellIX, cell.cellIY)}`;
-    const wasOpen = this.dugWallSet.has(landing);
-    this.dugWallSet.add(landing);
-    this.changeDepth(+1, stair);
-    if (this.depth !== depth) {
-      if (!wasOpen) this.dugWallSet.delete(landing);
-      return false;
-    }
-    consumeSelected(this.save);
-    this.save.sapphireReturn = { fromDepth, depth, ...stair,
-      until: Date.now() + CONSUMABLE_SPEC.sapphire.returnMs };
-    persistSave(this.save);
-    this.buildInventoryDOM();
-    this._syncStatusRow();
-    return true;
+    const moved = this._moveDepthAtFeet(+1, {
+      beforePersist: (stair) => {
+        this.save.sapphireReturn = { fromDepth, depth, ...stair, until: Date.now() + CONSUMABLE_SPEC.sapphire.returnMs };
+      },
+    });
+    if (moved) this._syncStatusRow();
+    return moved;
   }
 
   sapphireReturnPortal(now = Date.now()) {
@@ -1018,8 +1000,6 @@ class SceneConsumables {
   returnThroughSapphire() {
     const portal = this.sapphireReturnPortal();
     if (!portal) return false;
-    // The entry is a cell the player already occupied. No extra excavation,
-    // gem or energy is needed to return, even with an exhausted energy bar.
     this.changeDepth(-1, { x: portal.x, y: portal.y });
     if (this.depth !== portal.fromDepth) return false;
     delete this.save.sapphireReturn;
@@ -1028,21 +1008,7 @@ class SceneConsumables {
     return true;
   }
 
-  // Rope: spend one to move a level UP (delta -1) or DOWN (delta +1), in
-  // place — the Use-button dialog asks which way (the rope row of CONSUMABLE
-  // in syncConsumableButton offers both). Up from the surface is refused:
-  // there is nowhere to climb to. Down on an empty tank is refused here, the
-  // same gate changeDepth applies to a staircase, so — like the sapphire —
-  // the rope is only consumed once the move actually happens.
-  //
-  // THE LANDING CELL IS OPENED BEFORE THE MOVE. Cave levels mirror the
-  // surface, so a floor cell here is floor on the next level too — except a
-  // cell the player MINED, which is dug on this level only and solid rock one
-  // level up or down. Stamping the landing into dugWalls at the target depth
-  // lets _applyDugWalls (run over every tile of every ensureTilesAround pass,
-  // cached or fresh, and a no-op on a cell that is floor already) open it as
-  // the new level comes in, so the rope never lowers the player into the wall
-  // of the tunnel they just dug. The surface has no walls to open.
+  // Rope: move one level up (-1) or down (+1) in place, spending on success.
   useRope(delta) {
     if (!this._selectedConsumable('rope')) return false;
     const target = (this.depth || 0) + delta;
@@ -1062,26 +1028,7 @@ class SceneConsumables {
       this.flashAtPlayer('Too tired to climb down.');
       return false;
     }
-    // Synthetic "stair" at the player's own world cell, as the portal does:
-    // changeDepth GPS-mirrors the feet onto it, so the move is straight up or
-    // down with no sideways step.
-    const feet = playerWorldM(this), anchor = { x: feet.x, y: feet.y + this.feetOffsetM, descentSource: 'rope' };
-    let landingKey, landingWasOpen;
-    if (target > 0) {
-      const c = this.cellAt(anchor.x, anchor.y);
-      landingKey = `${target}:${cellKeyFromAbsCell(c.cellIX, c.cellIY)}`;
-      landingWasOpen = this.dugWallSet.has(landingKey);
-      this.dugWallSet.add(landingKey);
-    }
-    this.changeDepth(delta, anchor);
-    if (this.depth !== target) {
-      if (landingKey && !landingWasOpen) this.dugWallSet.delete(landingKey);
-      return false;
-    }
-    consumeSelected(this.save);
-    persistSave(this.save);
-    this.buildInventoryDOM();
-    return true;
+    return this._moveDepthAtFeet(delta, { anchorExtra: { descentSource: 'rope' } });
   }
   useRopeUp()   { return this.useRope(-1); }
   useRopeDown() { return this.useRope(+1); }
@@ -1459,41 +1406,19 @@ class SceneConsumables {
     });
   }
 
-  // A potion that explodes in the fire (items.js fireBurnOutcome). A blow on
-  // the body like any other: armour soaks it (Combat.playerDamage), nothing
-  // comes off an empty bar, it flinches the sprite where it is banked and
-  // pops its −N⚡ on the player's cell.
+  // A potion that explodes in the fire (items.js fireBurnOutcome): armour soaks it.
   _potionBlast(rawDmg, fire) {
-    const before = this.save.energy ?? 0;
-    if (fire) this._burstAtWorld('pain', fire.x, fire.y, { ringPx: CELL_PX / 3 });
-    if (fire) this.flashAtWorld('💥 It exploded!', fire.x, fire.y);
-    else this.flash('💥 It exploded!');
-    if (Combat.playerDowned(before) || Conditions.damageImmune(this.save)) return 0;
-    const dmg = Combat.playerDamage(rawDmg, this.save.armor, 1, this.save.mode, Combat.armorBonus(this.save));
-    Energy.set(this.save, before - dmg);
-    const lost = before - this.save.energy;
-    this._flashPlayerHit(lost);
-    this._popEnergy(-lost);
-    this._warnIfTiring(before);
-    if (this.updateEnergyDOM) this.updateEnergyDOM();
-    return lost;
+    if (fire) {
+      this._burstAtWorld('pain', fire.x, fire.y, { ringPx: CELL_PX / 3 });
+      this.flashAtWorld('💥 It exploded!', fire.x, fire.y);
+    } else this.flash('💥 It exploded!');
+    return applyPlayerEnvDamage(this, () => Combat.playerDamage(rawDmg, this.save.armor, 1, this.save.mode, Combat.armorBonus(this.save)));
   }
 
-  // A STINGING PLANT, picked (WILDPLANT_RULES `sting`): `line` at the plant
-  // and `energy` off the bar. A blow on bare skin — Combat.playerDamage with
-  // no armour, so the mode's penalty and the damage shield still apply.
+  // A stinging plant (WILDPLANT_RULES `sting`): bare-skin blow, no armour.
   _sting(sting, x, y) {
-    const before = this.save.energy ?? 0;
     this.flashAtWorld(sting.line, x, y);
-    if (Combat.playerDowned(before) || Conditions.damageImmune(this.save)) return 0;
-    Energy.set(this.save, before - Combat.playerDamage(sting.energy, {}, 1, this.save.mode));
-    const lost = before - this.save.energy;
-    this._flashPlayerHit(lost);
-    this._popEnergy(-lost);
-    this._warnIfTiring(before);
-    if (this.updateEnergyDOM) this.updateEnergyDOM();
-    persistSave(this.save);
-    return lost;
+    return applyPlayerEnvDamage(this, () => Combat.playerDamage(sting.energy, {}, 1, this.save.mode), { persist: true });
   }
 
   // ── THE MACRO STALLS (loot.js macroFor; the rules are src/macros.js) ─────

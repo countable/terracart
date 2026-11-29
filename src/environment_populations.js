@@ -4,12 +4,11 @@
 (function (root) {
   'use strict';
   function reservations(scene, context) {
-    const { N, tx, ty, cellM, creatures, authoredCreatures = [] } = context;
+    const { N, tx, ty, creatures, authoredCreatures = [] } = context;
     const reserved = context.reserved || new Set(context.opts?.creatureCells || []);
     for (const c of [...creatures, ...authoredCreatures]) {
-      const cx = Math.floor((c.x - tx * scene.tileEdgeM) / cellM);
-      const cy = Math.floor((c.y - ty * scene.tileEdgeM) / cellM);
-      if (cx >= 0 && cy >= 0 && cx < N && cy < N) reserved.add(cy * N + cx);
+      const idx = root.SpawnPipeline.tileCellIndex(c.x, c.y, tx, ty, scene.tileEdgeM, N);
+      if (idx >= 0) reserved.add(idx);
     }
     return reserved;
   }
@@ -29,8 +28,7 @@
       },
       seat(member, ordinal) {
         let cell = null, best = -Infinity;
-        const kind = member.kind, row = root.EnemyRoster?.get(kind);
-        const waterOnly = !!(row?.movement?.waterOnly || row?.rareBehaviour?.waterSpawn || row?.rareBehaviour?.amphibious);
+        const kind = member.kind, waterOnly = root.SpawnPipeline.isWaterOnly(kind);
         for (const candidate of request.candidates(member, ordinal)) {
           if (!Number.isInteger(candidate) || candidate < 0 || candidate >= N * N || reserved.has(candidate)
               || request.accept && !request.accept(candidate, member)) continue;
@@ -215,9 +213,7 @@
   // ground no row lists). Pure in the bush's id and the ground's terrain.
   function bushAmbusherKind(id, terrain) {
     if (bushRoll(id) >= maxBushAmbushShare()) return null;
-    const name = typeof terrain === 'string' ? terrain
-      : Object.keys(root.WorldGen.T).find(key => root.WorldGen.T[key] === terrain);
-    const rows = BUSH_AMBUSHERS[name];
+    const rows = BUSH_AMBUSHERS[root.SpawnPipeline.terrainName(terrain)];
     if (!rows?.length) return null;
     const total = rows.reduce((sum, row) => sum + row.weight, 0);
     let r = root.EnemySpawns.roll(id + '|ambush-kind') * total;
@@ -230,13 +226,13 @@
     return !creature?._bushAmbush || bushRoll(creature._bushAmbush) < ambushShare(profile);
   }
   function bushes(scene, creatures, N, tx, ty, cellM, grid, opts, caughtSet, entry, authoredCreatures = []) {
-    const tileM = scene.tileEdgeM, picks = [];
+    const picks = [];
     for (const o of entry?.wildplants || []) {
       if (!isAmbushBush(o)) continue;
-      const cx = Math.floor((o.x - tx * tileM) / cellM), cy = Math.floor((o.y - ty * tileM) / cellM);
-      if (cx < 0 || cy < 0 || cx >= N || cy >= N) continue;
-      const kind = bushAmbusherKind(o.id, grid[cy * N + cx]);
-      if (kind) picks.push({ bush: o, kind, cell: cy * N + cx });
+      const cell = root.SpawnPipeline.tileCellIndex(o.x, o.y, tx, ty, scene.tileEdgeM, N);
+      if (cell < 0) continue;
+      const kind = bushAmbusherKind(o.id, grid[cell]);
+      if (kind) picks.push({ bush: o, kind, cell });
     }
     picks.sort((a, b) => (a.bush.id < b.bush.id ? -1 : a.bush.id > b.bush.id ? 1 : 0));
     if (!picks.length) { if (entry) entry.bushAmbushPopulation = { requested: 0, placed: 0 }; return []; }

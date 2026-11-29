@@ -231,7 +231,8 @@ test('shadow: a 3-minute in-memory buff, read out with shortDuration beside the 
   const body = methodBody('_useTimedBuff(id, { mul = 1, spend = true } = {}');
   assert.truthy(/Buffs\.extend\(this\.save, this, buff, spec\.durationMs \* mul\);/.test(body), 'extended through the one writer');
   assert.truthy(/this\._spendScroll\(id\);/.test(body), 'consumed through the shared spend');
-  assert.truthy(/isShadowActive\(\) \{\n    return \(this\._shadowUntil \?\? 0\) > Date\.now\(\);/.test(app),
+  assert.truthy(/isShadowActive\(\) \{\n    return buffActive\(this, 'shadow'\);/.test(app)
+    && /Buffs\.until\(id, scene\.save, scene\) > Date\.now\(\)/.test(app),
     'isShadowActive reads the timer');
   assert.truthy(!/save\.shadowUntil|save\._shadowUntil|shadowPowderUntil/.test(app), 'never written to the save');
   assert.eq(Buffs.KINDS.shadow.scene, '_shadowUntil', 'its countdown is a chip of the status row under the HUD');

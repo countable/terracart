@@ -95,6 +95,35 @@
  // prepareFootprintMaterial's tiled roof (256,616) repeats one source sample;
  // a whole number of samples is its seamless period.
  function roofTilePeriod(key){const r=roofSamples[key];return r?[Math.floor(256/r[2])*r[2],Math.floor(256/r[3])*r[3]]:null;}
+ // Shared orthogonal footprint decomposition, opaque-edge BFS dilation, ring
+ // normalization and face-record emission used by all authored building shells.
+ function sections(ring,{merge=true}={}){
+  const xs=[...new Set(ring.map(p=>p.x))].sort((a,b)=>a-b),ys=[...new Set(ring.map(p=>p.y))].sort((a,b)=>a-b),out=[];
+  const inside=(x,y)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)hit=!hit;}return hit;};
+  if(!merge){for(let i=1;i<xs.length;i++)for(let j=1;j<ys.length;j++)if(inside((xs[i-1]+xs[i])/2,(ys[j-1]+ys[j])/2))out.push({x0:xs[i-1],x1:xs[i],y0:ys[j-1],y1:ys[j]});return out;}
+  for(let j=1;j<ys.length;j++){let start=null;for(let i=1;i<=xs.length;i++){const yes=i<xs.length&&inside((xs[i-1]+xs[i])/2,(ys[j-1]+ys[j])/2);if(yes&&start===null)start=xs[i-1];if(!yes&&start!==null){const prev=out.find(s=>s.x0===start&&s.x1===xs[i-1]&&s.y1===ys[j-1]);if(prev)prev.y1=ys[j];else out.push({x0:start,x1:xs[i-1],y0:ys[j-1],y1:ys[j]});start=null;}}}
+  return out;
+ }
+ function normalizeRing(polygon,fallback,{validate=false}={}){
+  const ring=(polygon||fallback).map(p=>Array.isArray(p)?{x:p[0],y:p[1]}:{...p});
+  if(validate)validateFootprint(ring);
+  if(ring.length>1&&ring[0].x===ring.at(-1).x&&ring[0].y===ring.at(-1).y)ring.pop();
+  const signed=ring.reduce((s,p,i)=>{const q=ring[(i+1)%ring.length];return s+p.x*q.y-q.x*p.y;},0)/2;
+  if(signed<0)ring.reverse();
+  return {ring,area:Math.abs(signed)};
+ }
+ function extendSourceEdges(ctx,x,y,w,h,{minAlpha=1,copyAlpha=false}={}){
+  const data=ctx.getImageData(x,y,w,h),p=data.data,n=w*h,queue=new Int32Array(n),seen=new Uint8Array(n);let head=0,tail=0;
+  for(let i=0;i<n;i++)if(p[i*4+3]>=minAlpha){seen[i]=1;queue[tail++]=i;}
+  while(head<tail){const i=queue[head++],ix=i%w;for(const j of [ix?i-1:-1,ix<w-1?i+1:-1,i-w,i+w]){if(j<0||j>=n||seen[j])continue;seen[j]=1;queue[tail++]=j;for(let k=0;k<3;k++)p[j*4+k]=p[i*4+k];p[j*4+3]=copyAlpha?p[i*4+3]:255;}}
+  ctx.putImageData(data,x,y);return data;
+ }
+ function faceEmitter(faces,template,{fallbackUV,vOffset=0,base=null,autoWallDir=true}={}){
+  const poly=(ps,uv,kind='wall',extra=null)=>{if(ps.length<3)return;for(let i=1;i<ps.length-1;i++){const points=[0,i,i+1].map(j=>({x:ps[j].x,y:ps[j].y,z:ps[j].z,tu:uv[j][0]/512,tv:(uv[j][1]+vOffset)/1024}));faces.push({...template,...base,points,projected:points.map(()=>({})),kind,feature:'body',sourceArt:true,layer:0,fallbackUV,wallDirection:autoWallDir&&kind==='wall'?{x:points[1].x-points[0].x,y:points[1].y-points[0].y}:undefined,...extra});}};
+  poly.constant=(ps,u,v,kind='wall',extra=null)=>poly(ps,ps.map(()=>[u,v]),kind,extra);
+  return poly;
+ }
+ root.AuthoredMesh={sections,normalizeRing,extendSourceEdges,faceEmitter};
  root.roofTilePeriod=roofTilePeriod;
  root.facadeDoorRect=facadeDoorRect;
  root.sourceFacadeSlices=sourceFacadeSlices;

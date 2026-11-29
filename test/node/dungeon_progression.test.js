@@ -161,6 +161,7 @@
       persistSave() {}, consumeSelected(save) { save.inv[0].count--; },
     };
     scene.changeDepth = liftedMethod('changeDepth', deps);
+    scene._moveDepthAtFeet = liftedMethod('_moveDepthAtFeet', deps);
     scene.useRope = liftedMethod('useRope', deps);
     return scene;
   }
@@ -245,10 +246,9 @@
   });
   test('dungeon progression: the lift uses the initial location until Home is rebuilt', () => {
     const fallback = {x: 10,y: 20};
-    const position = liftedMethod('_elevatorHomePosition', {
-      WorldGen: {tileCacheFor: () => new Map()}, HomeArea,
-    });
-    const scene = {save: {}, startWorldM: fallback};
+    const env = { WorldGen: {tileCacheFor: () => new Map()}, HomeArea };
+    const position = liftedMethod('_elevatorHomePosition', env);
+    const scene = {save: {}, startWorldM: fallback, homeWorldPos: liftedMethod('homeWorldPos', env)};
     assert.eq(position.call(scene), fallback, 'missing IDs must not match an absent memo');
     const crates = {x: 30,y: 40};
     scene.save.starterCratesAt = crates;

@@ -152,11 +152,12 @@ test('campfire: two potions TRANSMUTE through fixed recipes; the rest EXPLODE', 
 });
 
 test('campfire: a potion blast is a blow on the body — armour soaks it', () => {
-  // Mirrors app.js _potionBlast: through Combat.playerDamage, never raw.
+  // Mirrors scene_consumables.js _potionBlast → applyPlayerEnvDamage: through Combat.playerDamage, never raw.
   const src = SCENE_SRC.match(/_potionBlast\(rawDmg, fire\) \{[\s\S]*?\n  \}/)[0];
+  const helper = SCENE_SRC.match(/function applyPlayerEnvDamage[\s\S]*?\n\}/)[0];
   assert.truthy(/Combat\.playerDamage\(rawDmg, this\.save\.armor, 1, this\.save\.mode, Combat\.armorBonus\(this\.save\)\)/.test(src), 'worn armour and Stoneskin soak the blast');
-  assert.truthy(/Combat\.playerDowned\(before\)/.test(src), 'nothing off an empty bar');
-  assert.truthy(/_flashPlayerHit\(/.test(src) && /_popEnergy\(-lost\)/.test(src), 'flinch + −N⚡ pop');
+  assert.truthy(/applyPlayerEnvDamage\(this,/.test(src) && /Combat\.playerDowned\(before\)/.test(helper), 'nothing off an empty bar');
+  assert.truthy(/_flashPlayerHit\(/.test(helper) && /_popEnergy\(-lost\)/.test(helper), 'flinch + −N⚡ pop');
   const worn = { chestplate: { tier: 7 }, helmet: { tier: 7 } };
   const raw = fireBurnOutcome('resurrection_potion').blastDmg;
   assert.truthy(Combat.playerDamage(raw, worn) < raw, 'heavy armour takes the edge off');

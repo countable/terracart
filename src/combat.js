@@ -672,14 +672,27 @@
     for (const [id, row] of Object.entries(STATUS_LOOKS)) if (row.slow && hasStatus(c, id, now)) mul *= row.slow;
     return mul;
   }
-  function isSleeping(c, now = Date.now()) { return hasStatus(c, 'sleep', now); }
-  function isParalyzed(c, now = Date.now()) { return hasStatus(c, 'paralysis', now); }
+  // Compact accessors for STATUS_LOOKS rows (keeping every public method name).
+  const statusApi = {};
+  for (const [id, isName, applyName, fixedMs] of [
+    ['sleep',     'isSleeping',   'applySleep',     FLOWER_STATUS_MS],
+    ['paralysis', 'isParalyzed'],
+    ['charm',     'isCharmed'],
+    ['psychosis', 'isPsychotic',  'applyPsychosis'],
+    ['fear',      'isFrightened', 'applyFear'],
+    ['frozen',    'isChilled',    'applyFrost'],
+  ]) {
+    statusApi[isName] = (c, now) => hasStatus(c, id, now);
+    if (applyName) statusApi[applyName] = fixedMs != null
+      ? (c, now) => applyStatus(c, id, fixedMs, now)
+      : (c, durationMs, now) => applyStatus(c, id, durationMs, now);
+  }
+  const { isCharmed } = statusApi;
   // Webs catch any body, including pets, neighbours and concealed creatures.
   function paralyze(c, durationMs, now = Date.now()) {
     if (!c || !Number.isFinite(durationMs) || durationMs <= 0) return false;
     return landStatus(c, 'paralysis', durationMs, now);
   }
-  function isCharmed(c, now = Date.now()) { return hasStatus(c, 'charm', now); }
   // CALM (the Sugar Potion): an animal — never a foe or a neighbour — stays
   // put for `durationMs`: no bolt when you close on it, no flight from a
   // blow, no run from the net. Every escape lane reads isCalm.
@@ -726,17 +739,7 @@
     c._startX = c._targetX = c.x;
     c._startY = c._targetY = c.y;
   }
-  // The rows by name (callers outside combat.js use these):
-  //   SLEEP / CHARM (the flowers, the Sleep Powder; a thrown Honey charms):
-  //   FLOWER_STATUS_MS each. A charmed foe also forgets Home's ward and its
-  //   wander-off — it is yours now.
-  //   PSYCHOSIS (the Powder of Psychosis, app.js usePsychosisPowder): for
-  //   `durationMs` the foe loses its head — wanderCreatures reads isPsychotic
-  //   as one more reason in the ROUT lane (the flee pace, no blow, no target)
-  //   and rosterEnemyMove rolls a RANDOM heading in place of fear's away angle.
-  //   FEAR (the Fear Scroll): the rout, away from the player, for `durationMs`.
-  //   FROST (the Frost Powder, the magic trap's hold): a SLOW, never a freeze.
-  function applySleep(c, now) { return applyStatus(c, 'sleep', FLOWER_STATUS_MS, now); }
+  // A charmed foe also forgets Home's ward and its wander-off — it is yours now.
   // `durationMs`: the flower's minute unless the caller names one (a golden
   // berry's minute less the tier squared — items.js charmFeedMs).
   function applyCharm(c, now, durationMs = FLOWER_STATUS_MS) {
@@ -745,12 +748,6 @@
     c._wanderOffUntilT = null;
     return true;
   }
-  function isPsychotic(c, now = performance.now()) { return hasStatus(c, 'psychosis', now); }
-  function applyPsychosis(c, durationMs, now) { return applyStatus(c, 'psychosis', durationMs, now); }
-  function isFrightened(c, now = performance.now()) { return hasStatus(c, 'fear', now); }
-  function applyFear(c, durationMs, now) { return applyStatus(c, 'fear', durationMs, now); }
-  function isChilled(c, now = Date.now()) { return hasStatus(c, 'frozen', now); }
-  function applyFrost(c, durationMs, now) { return applyStatus(c, 'frozen', durationMs, now); }
   // An ice aura reaches every body and REFILLS the chill it finds (the
   // frozen row's top-up, owner Nov 2026): a body in the aura stays chilled,
   // and thaws its row's duration after leaving; a longer chill already
@@ -965,20 +962,11 @@
   function poisonTick(c, now = performance.now()) {
     if (!c?._poisonState) return 0;
     const def = poisonDef();
-    let { remainingMs, nextTickMs } = c._poisonState;
-    let elapsed = Math.max(0, now - c._poisonAtT);
-    let ticks = 0;
-    // Advance to each bite's boundary, like Conditions.tick: a delayed frame
-    // pays exactly what the one-second updates would.
-    while (elapsed > 0 && remainingMs > 0) {
-      const step = Math.min(elapsed, nextTickMs, remainingMs);
-      remainingMs -= step; elapsed -= step; nextTickMs -= step;
-      if (nextTickMs <= 0) { ticks++; nextTickMs = def.intervalMs; }
-    }
+    const res = Conditions.advancePeriodicTick(c._poisonState, Math.max(0, now - c._poisonAtT), def.intervalMs);
     c._poisonAtT = now;
-    if (remainingMs <= 0) { delete c._poisonState; c._poisonBy = null; }
-    else c._poisonState = { remainingMs, nextTickMs };
-    return root.Conditions?.damageImmune(c) ? 0 : ticks * def.energyLoss;
+    if (res.remainingMs <= 0) { delete c._poisonState; c._poisonBy = null; }
+    else c._poisonState = { remainingMs: res.remainingMs, nextTickMs: res.nextTickMs };
+    return root.Conditions?.damageImmune(c) ? 0 : res.ticks * def.energyLoss;
   }
   function burnTick(c, now = performance.now(), exposed = false) {
     if (root.Conditions?.fireImmune(c)) {
@@ -1497,43 +1485,31 @@
     return shot;
   }
 
-  // Find the first contact along the whole frame's flight, including a
-  // grazing contact between sample points. Only that foe takes impact damage.
-  function stepImpactShot(s, dt, targets, onHit, opts) {
-    const travel = Math.min(s.speedMps * dt, Math.max(0, s.rangeM - s.travelledM));
-    let contact = null, distance = travel;
+  // How finely a shot's flight is sampled against the world (`blocked`), in
+  // cells: half a cell is under the thinnest thing that stops a shot (a cave
+  // wall), so a long frame can't step over one.
+  const BLOCK_SAMPLE_CELLS = 0.5;
+
+  function canStrikeTarget(e, s, canHit) {
+    return !isConcealed(e) && (!canHit || canHit(e, s));
+  }
+
+  function nearestShotHit(targets, x, y, r2, s, canHit) {
+    let hit = null, bestD2 = r2;
     for (const e of targets) {
-      if (isConcealed(e)) continue;
-      if (opts?.canHit && !opts.canHit(e, s)) continue;
-      const dx = e.x - s.x, dy = e.y - s.y;
-      const along = dx * s.vx + dy * s.vy;
-      const across = dx * s.vy - dy * s.vx;
-      const chordSquared = s.radiusM * s.radiusM - across * across;
-      if (chordSquared < 0) continue;
-      const halfChord = Math.sqrt(chordSquared);
-      if (along + halfChord < 0) continue;
-      const entry = Math.max(0, along - halfChord);
-      if (entry > distance || (contact && entry === distance)) continue;
-      contact = e;
-      distance = entry;
+      if (!canStrikeTarget(e, s, canHit)) continue;
+      const d2 = (e.x - x) ** 2 + (e.y - y) ** 2;
+      if (d2 <= bestD2) { bestD2 = d2; hit = e; }
     }
-    s.x += s.vx * distance; s.y += s.vy * distance;
-    s.travelledM += distance;
-    if (contact) onHit(contact, s);
-    if (contact || s.travelledM >= s.rangeM - 1e-8) {
-      opts?.onExplode?.(s);
-      return false;
-    }
-    return true;
+    return hit;
   }
 
   function explodeShot(s, targets, onHit, opts, cellM) {
     const blocked = opts?.blocked && ((x, y) => opts.blocked(x, y, s));
     const struck = new Set();
     for (const e of targets) {
-      if (isConcealed(e)) continue;
       if (!(s.damage > 0)) break;
-      if (opts?.canHit && !opts.canHit(e, s)) continue;
+      if (!canStrikeTarget(e, s, opts?.canHit)) continue;
       const key = e.id != null ? e.id : e;
       if (struck.has(key) || Math.hypot(e.x - s.x, e.y - s.y) > s.blastRadiusM) continue;
       if (!lineOfFire(s.x, s.y, e.x, e.y, blocked, cellM)) continue;
@@ -1543,148 +1519,91 @@
     opts?.onExplode?.(s);
   }
 
-  // Sweep fireballs at sub-cell intervals, even after a long frame. Clamp
-  // to their remaining range so a missed cast bursts at a stable distance.
-  function stepExplosiveShot(s, dt, targets, onHit, opts, cellM) {
-    const travel = Math.min(s.speedMps * dt, Math.max(0, s.rangeM - s.travelledM));
-    const sampleM = Math.max(0.01, Math.min(cellM * BLOCK_SAMPLE_CELLS, s.radiusM));
-    const samples = Math.max(1, Math.ceil(travel / sampleM));
+  // Unified projectile stepper parameterized by hit policy:
+  //   'impact'  — swept chord hit ignoring terrain, calls onExplode at contact/range
+  //   'explode' — sub-stepped flight with fireball trail hooks, bursts on wall/hit/range
+  //   'pierce'  — ignores terrain, hits every target in radius once via _struck
+  //   'single'  — sub-stepped against walls, hits nearest target in radius
+  function stepShot(s, dt, targets, hitRadiusM, onHit, opts, policy) {
+    const canHit = opts?.canHit;
+    const blocked = opts?.blocked;
+    const cellM = opts?.cellM || hitRadiusM;
+    const r = s.radiusM != null ? s.radiusM : hitRadiusM;
+    const r2 = r * r;
+    if (policy === 'impact') {
+      const travel = Math.min(s.speedMps * dt, Math.max(0, s.rangeM - s.travelledM));
+      let contact = null, distance = travel;
+      for (const e of targets) {
+        if (!canStrikeTarget(e, s, canHit)) continue;
+        const dx = e.x - s.x, dy = e.y - s.y;
+        const along = dx * s.vx + dy * s.vy, across = dx * s.vy - dy * s.vx;
+        const chord2 = r2 - across * across;
+        if (chord2 < 0) continue;
+        const halfChord = Math.sqrt(chord2);
+        if (along + halfChord < 0) continue;
+        const entry = Math.max(0, along - halfChord);
+        if (entry > distance || (contact && entry === distance)) continue;
+        contact = e; distance = entry;
+      }
+      s.x += s.vx * distance; s.y += s.vy * distance; s.travelledM += distance;
+      if (contact) onHit(contact, s);
+      if (contact || s.travelledM >= s.rangeM - 1e-8) { opts?.onExplode?.(s); return false; }
+      return true;
+    }
+    const isExplode = policy === 'explode', isPierce = policy === 'pierce';
+    const travel = isExplode ? Math.min(s.speedMps * dt, Math.max(0, s.rangeM - s.travelledM)) : s.speedMps * dt;
+    const baseSampleM = Math.max(0.01, cellM * BLOCK_SAMPLE_CELLS);
+    const sampleM = isExplode ? Math.max(0.01, Math.min(baseSampleM, r)) : baseSampleM;
+    const samples = (isExplode || (!isPierce && blocked && travel > 0)) ? Math.max(1, Math.ceil(travel / sampleM)) : 1;
     const step = travel / samples;
-    const ignite = s.projectile === 'fireball' ? opts?.onFireCell : null;
-    ignite?.(s.x, s.y, s);
+    const fireball = isExplode && s.projectile === 'fireball';
+    if (fireball) opts?.onFireCell?.(s.x, s.y, s);
+    const x0 = s.x, y0 = s.y, t0 = s.travelledM;
+    let stopped = false;
     for (let i = 0; i < samples; i++) {
-      const x = s.x + s.vx * step, y = s.y + s.vy * step;
-      if (opts?.blocked?.(x, y, s)) {
-        explodeShot(s, targets, onHit, opts, cellM);
-        return false;
+      const dist = (i + 1) * step;
+      const nx = x0 + s.vx * dist, ny = y0 + s.vy * dist;
+      if (!isPierce && blocked?.(nx, ny, s)) {
+        if (isExplode) { explodeShot(s, targets, onHit, opts, cellM); return false; }
+        stopped = true;
+        break;
       }
-      if (s.projectile === 'fireball') opts?.onFireSegment?.(s.x, s.y, x, y, s);
-      s.x = x; s.y = y; s.travelledM += step;
-      ignite?.(s.x, s.y, s);
-      if (targets.some(e => !isConcealed(e) && (!opts?.canHit || opts.canHit(e, s))
-          && Math.hypot(e.x - x, e.y - y) <= s.radiusM)) {
+      if (fireball) opts?.onFireSegment?.(s.x, s.y, nx, ny, s);
+      s.x = nx; s.y = ny; s.travelledM = t0 + dist;
+      if (fireball) opts?.onFireCell?.(s.x, s.y, s);
+      if (isExplode && nearestShotHit(targets, nx, ny, r2, s, canHit)) {
         explodeShot(s, targets, onHit, opts, cellM);
         return false;
       }
     }
-    if (s.travelledM >= s.rangeM - 1e-8) {
-      explodeShot(s, targets, onHit, opts, cellM);
-      return false;
+    if (isExplode) {
+      if (s.travelledM >= s.rangeM - 1e-8) { explodeShot(s, targets, onHit, opts, cellM); return false; }
+      return true;
     }
-    return true;
+    if (isPierce) {
+      for (const e of targets) {
+        if (!canStrikeTarget(e, s, canHit) || (e.x - s.x) ** 2 + (e.y - s.y) ** 2 > r2) continue;
+        const key = e.id != null ? e.id : e;
+        if ((s._struck ||= new Set()).has(key)) continue;
+        s._struck.add(key);
+        onHit(e, s);
+      }
+    } else {
+      const hit = nearestShotHit(targets, s.x, s.y, r2, s, canHit);
+      if (hit) { onHit(hit, s); return false; }
+    }
+    return !stopped && s.travelledM < s.rangeM;
   }
 
-  // How finely a shot's flight is sampled against the world (`blocked`), in
-  // cells: half a cell is under the thinnest thing that stops a shot (a cave
-  // wall), so a long frame can't step over one.
-  const BLOCK_SAMPLE_CELLS = 0.5;
-
-  // Advance every shot by `dt` seconds and resolve the first enemy each one
-  // touches. `enemies` is the caller's already-filtered hostile list; `onHit`
-  // takes (enemy, shot). A shot is dropped when it hits, when it has flown its
-  // range, or when it runs into something solid. Returns the survivors —
-  // assign the result back.
-  //
-  // `hitRadiusM` is the fallback sweep for a shot that carries no `radiusM`
-  // of its own; a shot from spawnShot always does (sized by its tier), and
-  // that wins, so a Frost bolt sweeps wider than a Wood one through the same
-  // call.
-  //
-  // No swept-collision maths for the FOES: the fastest shot covers ~0.5 m a
-  // frame against a hit radius of ~6 m, so nothing can tunnel through one.
-  //
-  // `opts.blocked(x, y, shot)` — optional world test for solid ground, in world
-  // metres. This module knows nothing about the map, so the caller hands the
-  // question over: underground, app.js answers with the cave-wall collision
-  // test, which is what stops a bow or staff shooting through solid rock at a
-  // monster in the next tunnel. Without it a shot ignores the world entirely,
-  // which is exactly right on the surface — there is nothing up there a shot
-  // should stop against (you can shoot over a fence or a river). A shot that
-  // runs into rock stops at the face rather than inside it, so the streak
-  // reads as hitting the wall, and it is then dropped.
-  // `opts.cellM` sizes the sampling; it falls back to the hit radius, which is
-  // just under a cell.
-  // `opts.onFireCell(x, y, shot)` ignites fireball trail samples in world
-  // metres, including the launch and final positions. The scene resolves
-  // its tile grid and deduplicates cells already burned.
-  // `opts.onFireSegment(x0, y0, x1, y1, shot)` supplies each accepted sweep
-  // for exact grid traversal, including brief crossings at cell corners.
-  //
-  // `opts.hostileTargets` — what a HOSTILE shot (a monster's arrow, flagged
-  // `hostile` by monsterShot) can hit: the player, handed over as a marker
-  // `{ id, x, y }` at the feet. A hostile shot never sweeps `enemies` (an
-  // archer can't shoot its own pack) and a friendly one never sweeps the
-  // player; the two lists never mix, whichever order the shots sit in.
+  // Advance every shot by `dt` seconds and return the surviving shots.
   function stepShots(shots, dt, enemies, hitRadiusM, onHit, opts) {
-    const alive = [];
-    const r2 = hitRadiusM * hitRadiusM;
-    const blocked = opts && opts.blocked;
-    const hostileTargets = (opts && opts.hostileTargets) || [];
-    const canHit = opts && opts.canHit;
-    const sampleM = Math.max(0.01,
-      ((opts && opts.cellM) || hitRadiusM) * BLOCK_SAMPLE_CELLS);
+    const alive = [], hostileTargets = opts?.hostileTargets || [];
     for (const s of shots) {
-      const targets = s.potionId ? (opts?.potionTargets || enemies) : s.hostile ? hostileTargets : enemies;
-      if (s.blastRadiusM > 0 || s.impactOnly) {
-        // Blasts can reach beyond the viewport used to choose auto-attack
-        // targets. The caller supplies nearby hostiles across that boundary.
-        const blastTargets = !s.hostile && opts?.explosiveTargets ? opts.explosiveTargets : targets;
-        const flying = s.impactOnly
-          ? stepImpactShot(s, dt, blastTargets, onHit, opts)
-          : stepExplosiveShot(s, dt, blastTargets, onHit, opts, opts?.cellM || hitRadiusM);
-        if (flying) alive.push(s);
-        continue;
-      }
-      const sr2 = s.radiusM != null ? s.radiusM * s.radiusM : r2;
-      const step = s.speedMps * dt;
-      // How far of this frame's step the shot actually gets to travel: all of
-      // it, unless something solid is in the way. A PIERCING shot (the staff
-      // bolt) never consults the world at all — magic crosses rock and timber.
-      let travel = step;
-      let stopped = false;
-      if (!s.pierce && blocked && step > 0) {
-        const samples = Math.max(1, Math.ceil(step / sampleM));
-        for (let i = 1; i <= samples; i++) {
-          const t = (step * i) / samples;
-          if (!blocked(s.x + s.vx * t, s.y + s.vy * t, s)) continue;
-          travel = Math.max(0, t - step / samples);   // stop at the face, not inside
-          stopped = true;
-          break;
-        }
-      }
-      s.x += s.vx * travel;
-      s.y += s.vy * travel;
-      s.travelledM += travel;
-      if (s.pierce) {
-        // Piercing: damage every foe inside the radius ONCE each, keep flying.
-        // The per-shot hit ledger is what stops a slow bolt re-hitting the
-        // same foe on every frame it spends crossing them.
-        for (const e of targets) {
-          if (isConcealed(e)) continue;
-          if (canHit && !canHit(e, s)) continue;
-          const d2 = (e.x - s.x) * (e.x - s.x) + (e.y - s.y) * (e.y - s.y);
-          if (d2 > sr2) continue;
-          const key = e.id != null ? e.id : e;
-          if (!s._struck) s._struck = new Set();
-          if (s._struck.has(key)) continue;
-          s._struck.add(key);
-          onHit(e, s);
-        }
-      } else {
-        let hit = null, bestD2 = sr2;
-        for (const e of targets) {
-          if (isConcealed(e)) continue;
-          if (canHit && !canHit(e, s)) continue;
-          const d2 = (e.x - s.x) * (e.x - s.x) + (e.y - s.y) * (e.y - s.y);
-          if (d2 <= bestD2) { bestD2 = d2; hit = e; }
-        }
-        // A foe standing right against the far side of the wall is more than a
-        // hit radius from where the shot stopped, so this can't reach through.
-        if (hit) { onHit(hit, s); continue; }
-      }
-      if (stopped) continue;                          // spent against the rock
-      if (s.travelledM >= s.rangeM) continue;
-      alive.push(s);
+      const base = s.potionId ? (opts?.potionTargets || enemies) : s.hostile ? hostileTargets : enemies;
+      const policy = s.impactOnly ? 'impact' : s.blastRadiusM > 0 ? 'explode' : s.pierce ? 'pierce' : 'single';
+      const targets = (policy === 'impact' || policy === 'explode') && !s.hostile && opts?.explosiveTargets
+        ? opts.explosiveTargets : base;
+      if (stepShot(s, dt, targets, hitRadiusM, onHit, opts, policy)) alive.push(s);
     }
     return alive;
   }
@@ -1829,9 +1748,9 @@
     PLAYER_KILL_SOURCES, isPlayerKill, shotSource, isSharedHit, PEER_SOURCE, isPeerHit,
     MONSTER_TREASURE_CHANCE, ELITE_TREASURE_CONTEXT, ELITE_DROP_CHANCES, eliteDropTier,
     FAUNA_BLOCKED_TYPES, faunaBlocksCell,
-    FLOWER_STATUS_MS, isSleeping, isParalyzed, paralyze, isCharmed, calm, isCalm, isPacified, isBurrowed, isDisguised, isConcealed, applySleep, applyCharm,
+    FLOWER_STATUS_MS, ...statusApi, paralyze, calm, isCalm, isPacified, isBurrowed, isDisguised, isConcealed, applyCharm,
     STATUS_FLASH_MS, STATUS_LOOKS, statusLook, flagStatus, statusFlashTint, hasStatus, applyStatus, slowMul, paceMul,
-    isPsychotic, applyPsychosis, isFrightened, applyFear, isChilled, applyFrost, applyAuraFrost, applyFrostAura, cancelCreatureAction,
+    applyAuraFrost, applyFrostAura, cancelCreatureAction,
     isTame, isAlly,
     isEnemyKind, isEnemy, enemyKinds, onQuestBoard, enemyName, hp, REST_HEAL_MS, healIfRested, damage, damageDealt, hpFraction, isUndead, lifestealHeal, feed,
     ENVIRONMENT_SOURCES, isEnvironmentSource,

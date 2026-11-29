@@ -393,13 +393,14 @@ test('magic trap: a magenta light row, collected like the campfires', () => {
 test('magic trap: placed on an empty cell, the id from the cell, never a clock', () => {
   const src = INTERACT_SRC.slice(INTERACT_SRC.indexOf("{ name: 'place-magic-trap'"),
     INTERACT_SRC.indexOf("{ name: 'place-rock'"));
-  assert.truthy(/sel\.id === 'magic_trap'/.test(src), 'armed by the item');
-  assert.truthy(/Traps\.canLay\(entry, cell\.ix, cell\.iy\)/.test(src), 'the one "can a trap sit here" test');
+  assert.truthy(/itemId: 'magic_trap'/.test(src), 'armed by the item via placeOnEmptyCell');
+  assert.truthy(/checkCanLay: true/.test(src) && /Traps\.canLay\(entry, opts\.cell\.ix, opts\.cell\.iy\)/.test(INTERACT_SRC),
+    'the one "can a trap sit here" test');
   assert.truthy(/id: Traps\.magicTrapId\(scene\.depth, cell\.tx, cell\.ty, cell\.ix, cell\.iy\)/.test(src),
     'the id is the level + tile + local cell');
   assert.truthy(/PlacedFloor\.stampDepth\(/.test(src), 'stamped with its level');
   assert.falsy(/Date\.now|Math\.random/.test(src), 'no clock, no dice');
-  assert.truthy(/consumeSelected\(save\)/.test(src), 'spends one');
+  assert.truthy(/placeOnEmptyCell\(ctx,/.test(src) && /consumeSelected\(save\)/.test(INTERACT_SRC), 'spends one');
   assert.eq(Traps.magicTrapId(2, 5, -3, 7, 8), 'mtrap_d2_5_-3_7_8');
 });
 

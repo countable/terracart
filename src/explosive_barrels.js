@@ -39,9 +39,7 @@
     const now = Date.now(), combatNow = scene.time?.now ?? performance.now();
     const player = playerWorldM(scene);
     if (inside(player) && !root.Combat.playerDowned(scene.save.energy)) {
-      const damage = root.Conditions.fireDamage(scene.save, root.Combat.incomingDamage(scene.save, CONFIG.damage, 1, now), now);
-      const lost = damage > 0 ? scene._losePlayerEnergy(damage, { closeShop: true }) : 0;
-      if (lost > 0) scene._popEnergy?.(-lost);
+      applyEnvironmentalDamage(scene, CONFIG.damage, { fire: true, now });
       root.Conditions.apply(scene.save, 'burning', now, { durationMs: CONFIG.burningMs });
     }
     const caught = setOf(scene.save.caught), seen = new Set();

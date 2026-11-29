@@ -34,6 +34,7 @@
     const row = at(entry, Math.floor(pc.cx), Math.floor(pc.cy));
     if (!row || scene.save.storySeen?.[row.art]) return false;
     // A busy modal does not mark the story seen; retry while standing here.
+    if (typeof MemoryStory !== 'undefined' && !MemoryStory.canRunBeat(scene, { held: false })) return false;
     return scene._storySplashOnce(row.art, row);
   }
   root.UndergroundStories = { KINDS, at, tick };

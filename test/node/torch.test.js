@@ -180,7 +180,7 @@ test('torch: lighting it runs for the row\'s length, extending from the current 
     assert.eq(titles.join('|'), '🔥 You light the Torch|🔥 You light another Torch', 'the title knows a torch was burning');
   } finally { Date.now = old; }
   assert.falsy(/shortDuration/.test(JSON.stringify(titles)), 'the story leaves time to the live torch readout');
-  assert.truthy(/\n  isTorchActive\(\) \{\n    return \(this\._torchUntil \?\? 0\) > Date\.now\(\);\n  \}/.test(app),
+  assert.truthy(/\n  isTorchActive\(\) \{\n    return buffActive\(this, 'torch'\);\n  \}/.test(app),
     'isTorchActive is the timer test');
   assert.falsy(/save\.(_)?torchUntil|torchUntil: /.test(app), 'never on the save — a refresh puts it out');
 });
@@ -269,7 +269,7 @@ test('starflower: held up, it is a torch with a softer, colder light for the tor
   s.isEvertorchActive = () => true;
   assert.eq(Lighting.playerKind(s), 'evertorch');
   assert.eq(Lighting.playerKind(scene({ isStarlightActive: () => false })), 'player');
-  assert.truthy(/\n  isStarlightActive\(\) \{\n    return \(this\._starlightUntil \?\? 0\) > Date\.now\(\);\n  \}/.test(app),
+  assert.truthy(/\n  isStarlightActive\(\) \{\n    return buffActive\(this, 'starlight'\);\n  \}/.test(app),
     'isStarlightActive is the timer test');
   assert.falsy(/save\.(_)?starlightUntil|starlightUntil: /.test(app), 'never on the save');
   assert.truthy(/if \(this\.isTorchActive\(\) \|\| this\.isEvertorchActive\(\)\) Combat\.ignite/.test(app),

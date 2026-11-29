@@ -855,3 +855,119 @@ function buildingBackgroundMaterial(material) {
   cache.set(material, background);
   return background;
 }
+
+// === Shared traversal, hazard & geometry primitives =========================
+function gridBFS(seeds, expand, opts = {}) {
+  const maxVisited = typeof opts === 'number' ? opts : (opts.maxVisited ?? Infinity);
+  const keyOf = opts.key || null, startDist = opts.startDist ?? 0;
+  const seen = opts.seen || new Map(), isMask = ArrayBuffer.isView(seen), queue = [], dists = isMask ? [] : null;
+  const add = (node, d) => {
+    if (queue.length >= maxVisited) return false;
+    const k = keyOf ? keyOf(node) : node;
+    if (isMask ? seen[k] : seen.has(k)) return false;
+    if (isMask) { seen[k] = 1; dists.push(d); } else seen.set(k, d);
+    queue.push(node); return true;
+  };
+  for (const seed of seeds) add(seed, startDist);
+  for (let head = 0; head < queue.length; head++) {
+    const node = queue[head], d = isMask ? dists[head] : seen.get(keyOf ? keyOf(node) : node);
+    expand(node, d, next => add(next, d + 1));
+  }
+  return { queue, dist: seen };
+}
+function sweepSegmentSteps(x0, y0, x1, y1, stepM, fn, { includeStart = false, includeEnd = true } = {}) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / stepM));
+  for (let i = includeStart ? 0 : 1, to = includeEnd ? steps : steps - 1; i <= to; i++) {
+    if (fn(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, i, steps) === false) return false;
+  }
+  return true;
+}
+function playerFeetWorldM(scene) {
+  return { x: scene.startWorldM.x + scene.playerM.x, y: scene.startWorldM.y + scene.playerM.y + (scene.feetOffsetM || 0) };
+}
+function applyEnvironmentalDamage(scene, raw, { fire = false, checkImmune = false, direct = false, now } = {}) {
+  const save = scene.save;
+  if (checkImmune && typeof Conditions !== 'undefined' && Conditions.damageImmune?.(save, now)) return 0;
+  let damage = fire === 'only' ? Conditions.fireDamage(save, raw, now)
+    : direct ? raw : (now === undefined ? Combat.incomingDamage(save, raw) : Combat.incomingDamage(save, raw, 1, now));
+  if (fire === true) damage = Conditions.fireDamage(save, damage, now);
+  const lost = damage > 0 ? scene._losePlayerEnergy(damage, { closeShop: true }) : 0;
+  if (lost > 0) scene._popEnergy?.(-lost);
+  return lost;
+}
+function makeBoundedCache(maxSize = 96) {
+  const map = new Map();
+  return {
+    has: k => map.has(k), get: k => map.get(k), clear: () => map.clear(), get size() { return map.size; },
+    set(k, v) { if (!map.has(k) && map.size >= maxSize) map.delete(map.keys().next().value); map.set(k, v); return v; },
+  };
+}
+function mergeTileSpawnOpts(entry, extra) {
+  const base = entry?._spawnOpts;
+  if (!base) return null;
+  return { ...base, spawnWhy: entry.spawnWhy || base.spawnWhy, gameplayTiers: entry.gameplayTiers || base.gameplayTiers,
+    roadMask: entry.roadMask || base.roadMask, roadClass: entry.roadClass || base.roadClass, ...extra };
+}
+function isHazardCellFree(scene, entry, cell, { cls = 'hazard', ignoreOwnSeat = false, ignoreOccupied = false, checkProps = null, checkCharacters = false } = {}) {
+  const W = WorldGen;
+  if (!entry?._spawnOpts) return false;
+  let extra = ignoreOccupied ? { occupied: null } : null;
+  if (!extra && ignoreOwnSeat && entry._spawnOpts.occupied) {
+    const occ = entry._spawnOpts.occupied, own = cell.iy * entry.cellsPerEdge + cell.ix;
+    extra = { occupied: { has: i => i !== own && occ.has(i) } };
+  }
+  if (!W.isSpawnCell(entry.grid, entry.cellsPerEdge, entry.cellsPerEdge, cell.ix, cell.iy, mergeTileSpawnOpts(entry, extra), cls)) return false;
+  if (W.privateVetoAt(cell.tx, cell.ty, cell.ix, cell.iy)) return false;
+  const sameCell = o => { const at = scene.cellAt(o.x, o.y); return at.cellIX === cell.cellIX && at.cellIY === cell.cellIY; };
+  if (checkProps) {
+    const centre = absCellCenterMeters(scene, cell.cellIX, cell.cellIY), half = scene.cellM / 2;
+    let blocked = false;
+    for (const prop of checkProps) {
+      if (typeof W.forEachItemInBox === 'function') {
+        W.forEachItemInBox(entry, prop, centre.x - half, centre.y - half, centre.x + half, centre.y + half, o => {
+          if (!blocked && Math.abs(o.x - centre.x) <= half + 1e-9 && Math.abs(o.y - centre.y) <= half + 1e-9 && sameCell(o)) blocked = true;
+        });
+      } else if ((entry[prop] || []).some(sameCell)) blocked = true;
+      if (blocked) return false;
+    }
+  }
+  return !checkCharacters || !(entry.creatures || []).some(c => !c._spent && !c._surfaceInactive && sameCell(c));
+}
+function depthMapState(scene, slot, init) {
+  const map = scene[slot] ||= new Map(), depth = scene.depth || 0;
+  if (!map.has(depth)) map.set(depth, init(depth));
+  return map.get(depth);
+}
+function retainHazardsNear(scene, list, px, py, radiusM, onEvict) {
+  return list.filter(h => {
+    const keep = Math.hypot(h.x - px, h.y - py) <= radiusM && scene.cellAt(h.x, h.y).loaded;
+    if (!keep && onEvict) onEvict(h);
+    return keep;
+  });
+}
+function clipPolygonHalfPlane(poly, evalDist, keys, eps = 1e-8) {
+  const out = [], n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n], da = evalDist(a), db = evalDist(b);
+    if (da >= -eps) out.push(a);
+    if ((da < -eps && db > eps) || (da > eps && db < -eps)) {
+      const t = da / (da - db), p = {};
+      for (let k = 0; k < keys.length; k++) { const key = keys[k]; if (a[key] !== undefined) p[key] = a[key] + (b[key] - a[key]) * t; }
+      out.push(p);
+    }
+  }
+  return out;
+}
+function clipPolygonAxis(poly, axis, bound, side, keys, eps = 1e-8) {
+  return clipPolygonHalfPlane(poly, p => (p[axis] - bound) * side, keys, eps);
+}
+function splitPolygonAxis(poly, axis, period, keys, eps = 1e-8) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < poly.length; i++) { const v = poly[i][axis]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  const out = [], start = Math.floor(lo / period), end = Math.floor((hi - eps) / period);
+  for (let tile = start; tile <= Math.max(start, end); tile++) {
+    const piece = clipPolygonAxis(clipPolygonAxis(poly, axis, tile * period, 1, keys, eps), axis, (tile + 1) * period, -1, keys, eps);
+    if (piece.length >= 3) out.push(tile ? piece.map(p => ({ ...p, [axis]: p[axis] - tile * period })) : piece);
+  }
+  return out;
+}

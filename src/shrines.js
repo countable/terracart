@@ -47,10 +47,12 @@
   // the rule when the hint alone would leave it unclear. The visit card adds
   // the boon's chip word and duration under them (cardBody). Frames are the
   // sheet's order.
-  const SHRINE_KINDS = {
+  // Base shrine rows plus compact derived rows (via `base`) that inherit
+  // presentation and boon/reward fields while keeping empty placement defaults.
+  const SHRINE_KINDS = Object.entries({
     drill: { art: 'underground_miners_way', light: 0x9fdcff, lever: 'mining', durationMs: MIN, boon: 'Mining',
       sprite: { key: 'cave_props', frame: 6, scale: 4 / 3 }, spriteName: 'Drill construct',
-      zoneVariants: [], streets: [], locations: ['Underground'], perTile: 10,
+      locations: ['Underground'], perTile: 10,
       name: 'Drill shrine', flash: 'Your pick feels weightless.',
       body: 'You touch the humming drill. Your hands tingle, and your pick feels weightless.' },
     wayfarer_post: { art: 'shrine_wayfarer_post', frame: 0, light: 0xf2d9a0, lever: 'pairy', get durationMs() { return CONSUMABLE_SPEC.pairy.durationMs; },
@@ -58,15 +60,14 @@
       name: "Wayfarer's post", flash: 'The bell rings. Seek treasure.',
       body: "You ring the bell. The taste of a Pairy fills your mouth, and you sense treasure nearby." },
     lantern_saint: { art: 'shrine_lantern_saint', frame: 1, light: 0xffb347, lever: 'light', durationMs: 5 * MIN,
-      zoneVariants: [], streets: ['lantern'],
-      name: 'Lantern saint', flash: 'Her lantern warms your hand.',
+      streets: ['lantern'], name: 'Lantern saint', flash: 'Her lantern warms your hand.',
       body: "A stone saint holds out a lantern. You pause beneath its warm light." },
     tide_bell: { art: 'shrine_tide_bell', frame: 2, light: 0x9fdcff, lever: 'reach', durationMs: 3 * MIN,
       zoneVariants: ['shellwater_strand'], streets: ['promenade', 'causeway'],
       name: 'Tide bell', flash: 'Your arms feel long as tides.',
       body: "You ring the bell and hear the rush of waves. The sound seems close, though the shore is far away." },
     bone_watcher: { art: 'shrine_bone_watcher', frame: 3, light: 0xd8d4e8, lever: 'shield', durationMs: 3 * MIN,
-      zoneVariants: ['ordered_graves', 'overgrown_graves'], streets: [],
+      zoneVariants: ['ordered_graves', 'overgrown_graves'],
       name: 'Bone watcher', flash: 'Something watches your back.',
       body: "A hooded stone figure stands guard. You rest beside it, feeling safer." },
     moss_cairn: { art: 'shrine_moss_cairn', frame: 4, light: 0x9be08a, lever: 'hidden', durationMs: 3 * MIN, boon: 'Unseen',
@@ -94,42 +95,31 @@
       zoneVariants: ['black_ring', 'flint_field', 'quarry-crater'], streets: ['burned'],
       name: 'Ember altar', flash: 'Fire gathers in your hands.',
       body: "You reach toward the glowing ember. Fire gathers in your hands, ready to strike." },
-    poison_path_shrine: { art: 'shrine_toad_idol', frame: 8, light: 0x7fe0a0, lever: 'regen', durationMs: 8 * MIN, boon: 'Mending',
-      zoneVariants: [], streets: ['poison_path'], streetChance: 1,
-      name: 'Poison path shrine', flash: 'Your wounds begin to heal.',
-      body: 'The cool stone eases your wounds beside the poisonous steam.' },
-    fire_path_shrine: { art: 'shrine_ember_altar', frame: 9, light: 0xff5a3c, lever: 'wand', durationMs: 5 * MIN, boon: 'Ember',
-      zoneVariants: [], streets: ['fire_path'], streetChance: 1,
-      name: 'Fire path shrine', flash: 'Fire gathers in your hands.',
-      body: 'You warm your hands above the altar. Its ember strengthens your magic.' },
-    paralysis_path_shrine: { art: 'shrine_bone_watcher', frame: 3, light: 0xd8d4e8, lever: 'shield', durationMs: 3 * MIN,
-      zoneVariants: [], streets: ['paralysis_path'], streetChance: 1,
-      name: 'Paralysis path shrine', flash: 'Something watches your back.',
-      body: 'You rest beside the watcher. A protective shimmer gathers around you.' },
-    confusion_path_shrine: { art: 'shrine_lantern_saint', frame: 1, light: 0xffb347, lever: 'light', durationMs: 5 * MIN,
-      zoneVariants: [], streets: ['confusion_path'], streetChance: 1,
-      name: 'Confusion path shrine', flash: 'Her lantern warms your hand.',
-      body: 'The lantern offers a steady light among the swirling vapours.' },
-    // The GRASSY LANE's wheelbarrow: off the shared sheet (`sprite`), it
-    // speeds walking with the stick (ghost walking) for a while.
+    poison_path_shrine: { base: 'toad_idol', streets: ['poison_path'], streetChance: 1,
+      name: 'Poison path shrine', body: 'The cool stone eases your wounds beside the poisonous steam.' },
+    fire_path_shrine: { base: 'ember_altar', streets: ['fire_path'], streetChance: 1,
+      name: 'Fire path shrine', body: 'You warm your hands above the altar. Its ember strengthens your magic.' },
+    paralysis_path_shrine: { base: 'bone_watcher', streets: ['paralysis_path'], streetChance: 1,
+      name: 'Paralysis path shrine', body: 'You rest beside the watcher. A protective shimmer gathers around you.' },
+    confusion_path_shrine: { base: 'lantern_saint', streets: ['confusion_path'], streetChance: 1,
+      name: 'Confusion path shrine', body: 'The lantern offers a steady light among the swirling vapours.' },
     wheelbarrow: { art: 'street_grassy_lane', sprite: { key: 'wheelbarrow', frame: 0, scale: 1.6 }, light: 0xd9b27a,
-      lever: 'barrow', durationMs: 5 * MIN, boon: 'Barrow',
-      zoneVariants: [], streets: ['grassy_lane'],
+      lever: 'barrow', durationMs: 5 * MIN, boon: 'Barrow', streets: ['grassy_lane'],
       name: 'Wheelbarrow', flash: 'Your steps roll lighter.',
-      body: 'An old wheelbarrow leans by the lane. You give it a push, and your feet keep rolling after it.', },
-    // The GOLDEN ROAD's shrine: no boon — once a UTC day it spills a coin on
-    // every free verge cell of its road on this tile (`coinSeats`, laid by
-    // street_variants.js; app.js _coinBurstInteract's path mode). Every
-    // Golden Road gets one (streetChance), since the road's coins are its.
+      body: 'An old wheelbarrow leans by the lane. You give it a push, and your feet keep rolling after it.' },
     golden_idol: { art: 'street_golden', frame: 10, light: 0xefc46a, reward: 'coins', fillScreen: true, path: true,
-      zoneVariants: [], streets: ['golden'], streetChance: 1,
-      name: 'Golden shrine', flash: 'Coins spill along the road.', spent: 'The shrine is dull today',
+      streets: ['golden'], streetChance: 1, name: 'Golden shrine', flash: 'Coins spill along the road.', spent: 'The shrine is dull today',
       body: 'You touch the gilded shrine. Green coins spill from its hands and roll along both sides of the road.' },
-    golden_path_idol: { art: 'street_golden_path', frame: 10, light: 0xefc46a, reward: 'coins', fillScreen: true, path: true,
-      zoneVariants: [], streets: ['golden_path'], streetChance: 1,
-      name: 'Golden path shrine', flash: 'Coins line the path.', spent: 'The shrine is dull today',
+    golden_path_idol: { base: 'golden_idol', art: 'street_golden_path', streets: ['golden_path'],
+      name: 'Golden path shrine', flash: 'Coins line the path.',
       body: 'You touch the gilded shrine. Green coins appear in a line down the middle of the path.' },
-  };
+  }).reduce((table, [id, row]) => {
+    if (row.base) {
+      const { base, ...overrides } = row, { zoneVariants, streets, ...inherited } = table[base];
+      table[id] = { ...inherited, zoneVariants: [], streets: [], ...overrides };
+    } else { row.zoneVariants ||= []; row.streets ||= []; table[id] = row; }
+    return table;
+  }, {});
   const REWARD_KINDS = {
     bike: { name: "Courier's post", art: 'visit_bike', sprite: 'bike_rack', light: 0xaadbd1, ledger: 'day',
       reward: 'bike', effect: 'Faster walking', locations: ['Mapped bicycle parking'], get durationMs() { return BIKE_RACK_MS; },

@@ -42,8 +42,8 @@ test('home: every crop raider asks the guard, none keeps its own test', () => {
   const app = SCENE_SRC;
   assert.eq((app.match(/raiderEatsCrop\(/g) || []).length, 2,
     'the bare kind test is read once, inside _cropRaidable (plus its definition)');
-  assert.truthy(/if \(!this\._cropRaidable\(p\)\) return;/.test(app), 'the deer\'s notice reads _cropRaidable');
-  assert.truthy(/if \(!this\._cropRaidable\(p\)\) return false;   \/\/ potato/.test(app),
+  assert.truthy(/nearestRaidableCrop\([^)]*p => this\._cropRaidable\(p\)\)/.test(app), 'the deer\'s notice reads _cropRaidable');
+  assert.truthy(/this\.save\.planted\.find\(p => this\._cropRaidable\(p\)/.test(app),
     'the deer graze reads _cropRaidable');
   assert.truthy(/this\.save\.planted\.some\(\(p\) => this\._cropRaidable\(p\)\)/.test(app),
     'the hard-mode pump only dispatches a deer for a crop it may eat');

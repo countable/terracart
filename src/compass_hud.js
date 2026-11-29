@@ -121,6 +121,7 @@ const CompassHUD = {
       document.body.classList.remove('compass-hud', 'compass-round');
       scene._compassHUD = false;
       delete scene._compassEnergy;
+      delete scene._compassRoad;
       delete scene._compassBearing;
       delete scene._compassKeyboardBindings;
       delete scene._compassDecorations;
@@ -193,32 +194,32 @@ const CompassHUD = {
       }
     }
     CompassModules.drain(scene);
-    // The owning road HUD still writes its accessible distance label. Re-seat
-    // those same characters in individual physical wheels after each update.
+    // Own the #roadchip digit wheels directly from Trail (falling back to the
+    // existing text when Trail is absent) so Wave P2 can drop redundant DOM
+    // writes in app.js without fighting between frames.
     const distance = document.querySelector('#roadchip .road-num');
-    if (distance && !distance.querySelector('.compass-wheel')) {
-      const label = distance.textContent.trim();
-      const match = label.match(/^([\d.,]+)\s*(.*)$/);
-      if (match) {
-        distance.setAttribute('aria-label', label);
-        const digits = /^0[.,]/.test(match[1]) ? match[1].slice(1) : match[1].padStart(3, '0');
-        distance.replaceChildren();
-        for (const character of digits) {
-          const wheel = document.createElement('span');
-          wheel.className = 'compass-wheel' + (/\d/.test(character) ? '' : ' compass-wheel-separator');
-          wheel.textContent = character;
-          if (/\d/.test(character)) {
-            wheel.dataset.previous = (Number(character) + 9) % 10;
-            wheel.dataset.next = (Number(character) + 1) % 10;
-          }
-          wheel.setAttribute('aria-hidden', 'true');
-          distance.append(wheel);
+    if (distance) {
+      const label = (typeof Trail !== 'undefined' && scene.save)
+        ? Trail.distanceLabel(Trail.restoredMetres(scene.save.trail || { metres: 0, prizes: 0 }, scene.save.playerClass))
+        : (distance.getAttribute('aria-label') || distance.textContent.trim());
+      if (label && (scene._compassRoad !== label || !distance.querySelector('.compass-wheel'))) {
+        scene._compassRoad = label;
+        const match = label.match(/^([\d.,]+)\s*(.*)$/);
+        if (match) {
+          distance.setAttribute('aria-label', label);
+          const digits = /^0[.,]/.test(match[1]) ? match[1].slice(1) : match[1].padStart(3, '0');
+          distance.replaceChildren();
+          const mkWheel = (cls, text, digit) => {
+            const w = document.createElement('span');
+            w.className = 'compass-wheel' + (cls ? ' ' + cls : '');
+            w.textContent = text;
+            if (digit) { w.dataset.previous = (Number(text) + 9) % 10; w.dataset.next = (Number(text) + 1) % 10; }
+            w.setAttribute('aria-hidden', 'true');
+            distance.append(w);
+          };
+          for (const ch of digits) mkWheel(/\d/.test(ch) ? '' : 'compass-wheel-separator', ch, /\d/.test(ch));
+          mkWheel('compass-wheel-unit', match[2], false);
         }
-        const unit = document.createElement('span');
-        unit.className = 'compass-wheel compass-wheel-unit';
-        unit.textContent = match[2];
-        unit.setAttribute('aria-hidden', 'true');
-        distance.append(unit);
       }
     }
     const pad = document.getElementById('move-pad');
@@ -243,10 +244,17 @@ const CompassHUD = {
     const key = `${value}|${max}`;
     if (energy && scene._compassEnergy !== key) {
       scene._compassEnergy = key;
-      energy.style.setProperty('--energy-angle', `${-65 + Math.min(1, value / Math.max(1, max)) * 130}deg`);
+      const pct = max > 0 ? value / max : 0;
+      energy.style.setProperty('--energy-angle', `${-65 + Math.min(1, pct) * 130}deg`);
       energy.setAttribute('aria-label', `Energy ${value} of ${max}`);
+      energy.title = `Energy ${value} of ${max}`;
       const label = document.getElementById('energy-label');
-      if (label) label.textContent = `${value} / ${max}`;
+      if (label) {
+        label.style.color = pct > 0.30 ? (typeof UI_GREEN !== 'undefined' ? UI_GREEN : '#77c54c')
+          : (pct > 0.10 ? (typeof UI_GOLD !== 'undefined' ? UI_GOLD : '#edc34d')
+            : (typeof UI_DANGER_INK !== 'undefined' ? UI_DANGER_INK : '#d94c39'));
+        label.textContent = `${value} / ${max}`;
+      }
     }
     const bearing = document.querySelector('.compass-bearing');
     const angle = scene.mapRot || 0;

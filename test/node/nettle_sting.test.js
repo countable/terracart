@@ -16,9 +16,11 @@ test('nettle sting: picking a stinging plant calls the scene sting', () => {
 });
 
 test('nettle sting: a bare blow through Combat.playerDamage, shielded like any other', () => {
-  const src = SCENE_SRC.slice(SCENE_SRC.indexOf('  _sting(sting, x, y) {'));
-  assert.truthy(/Conditions\.damageImmune\(this\.save\)\) return 0;/.test(src));
-  assert.truthy(/Energy\.set\(this\.save, before - Combat\.playerDamage\(sting\.energy, \{\}, 1, this\.save\.mode\)\)/.test(src));
+  const src = SCENE_SRC.match(/_sting\(sting, x, y\) \{[\s\S]*?\n  \}/)[0];
+  const helper = SCENE_SRC.match(/function applyPlayerEnvDamage[\s\S]*?\n\}/)[0];
+  assert.truthy(/Conditions\.damageImmune\(scene\.save\)\) return 0;/.test(helper));
+  assert.truthy(/applyPlayerEnvDamage\(this, \(\) => Combat\.playerDamage\(sting\.energy, \{\}, 1, this\.save\.mode\), \{ persist: true \}\)/.test(src));
+  assert.truthy(/Energy\.set\(scene\.save, before - computeDmg\(before\)\)/.test(helper));
   assert.eq(Combat.playerDamage(sting.energy, {}, 1, 'normal'), 7, 'normal mode: exactly seven');
 });
 })();

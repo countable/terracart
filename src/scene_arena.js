@@ -102,7 +102,7 @@ class SceneArena {
   }
   openArenaMenu() {
     if(this.depth!==Arena.DEPTH || this._dialogOpen()) return;
-    const {wrap,box,mount,mkBtn}=this.makeModalShell('arena-modal',{kind:'story',art:'progression_arena'});
+    const {wrap,box,mount,mkBtn}=this.makeModalShell('arena-modal',{kind:'story',art:'progression_arena',closeLabel:'Explore / resume'});
     const title=document.createElement('h3');title.textContent='Transcendent Arena';box.appendChild(title);
     const info=document.createElement('p');info.textContent='Solve five different trials to earn the key to Level 5. Violet hazards cost a strike; three strikes end a trial.';box.appendChild(info);
     const wins=DungeonProgression.state(this.save).challenges || [];
@@ -112,7 +112,7 @@ class SceneArena {
       b.title=c.text;b.addEventListener('click',e=>{e.stopPropagation();wrap.remove();this.startArenaChallenge(c.id);});box.appendChild(b);box.appendChild(detail);
     }
     const back=mkBtn('Return to the surface',false,false);back.addEventListener('click',e=>{e.stopPropagation();wrap.remove();this.exitArena();});box.appendChild(back);
-    const close=mkBtn('Explore / resume',false,false);close.addEventListener('click',()=>wrap.remove());box.appendChild(close);mount();
+    mount();
   }
   startArenaChallenge(id) {
     if(this.depth!==Arena.DEPTH || Combat.playerDowned(this.save.energy)) return false;

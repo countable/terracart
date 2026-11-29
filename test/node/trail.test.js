@@ -345,12 +345,15 @@ test('trail prize: the pick lays its cards out in one row; a tap selects, Take p
   const mat = shell.indexOf('\n  showChestRewardModal(');
   const modal = shell.slice(mat, shell.indexOf('\n  }\n', mat));
   assert.falsy(/ⓘ/.test(modal), 'the shell draws no ⓘ');
-  assert.truthy(/if \(!cards\) \{ choose\(a\); return; \}/.test(modal), 'word buttons still act on a tap');
-  assert.truthy(/selected = a;\s*\n\s*for \(const other of row\.children\) other\.style\.outline = other === b \? `2px solid \$\{accent\}` : '';\s*\n\s*infoLine\.innerHTML = a\.info \|\| '';/.test(modal),
+  const pat2 = shell.indexOf('\n  static _renderCardPicker(');
+  const picker = shell.slice(pat2, shell.indexOf('\n  }\n', pat2));
+  assert.truthy(/mode: cards \? 'select' : 'immediate'/.test(modal) && /if \(mode === 'immediate'/.test(picker), 'word buttons still act on a tap');
+  assert.truthy(/b\.style\.outline = selected === a \? `2px solid \$\{accent\}`/.test(picker)
+    && /if \(infoLine\) infoLine\.innerHTML = selected \? \(selected\.info \|\| ''\)/.test(picker),
     'a tap on a card selects it: outline and its line, nothing paid');
-  assert.truthy(/take\._setEnabled\(false\);/.test(modal), 'Take starts disabled');
-  assert.truthy(/if \(selected\) choose\(selected\);/.test(modal), 'and pays the selected card only');
-  assert.truthy(/infoLine\.innerHTML = `<span style="opacity:\.6">\$\{pickHint\}<\/span>`;/.test(modal), 'the hint sits on the line until a tap');
+  assert.truthy(/take\._setEnabled\(false\);/.test(picker), 'Take starts disabled');
+  assert.truthy(/if \(selected\) onImmediate\(selected\);/.test(picker), 'and pays the selected card only');
+  assert.truthy(/`<span style="opacity:\.6">\$\{pickHint\}<\/span>`/.test(picker), 'the hint sits on the line until a tap');
 });
 
 // app.js can't load headlessly, so the wiring AROUND those two methods — that

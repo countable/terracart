@@ -29,11 +29,11 @@ test('smithy: the modal category is Smithy, so Forge names only the action', () 
 test('smithy: showOfferModal renders getLabel / costLabel captions, costLabel replacing the "for" row', () => {
   assert.truthy(/showOfferModal\(\{[^}]*forLabel = 'for', getLabel, costLabel,[^}]*\}\)/.test(SCENE_SRC),
     'the params exist');
-  assert.truthy(/if \(getLabel\) box\.appendChild\(mkCaption\(getLabel\)\);\n    const getDiv/.test(SCENE_SRC),
+  assert.truthy(/if \(getLabel\) box\.appendChild\(mkCaption\(getLabel\)\);\n    const getCss/.test(SCENE_SRC),
     'the receive caption sits directly above the get line');
   // (Priced choice cards — the wreck's build pick — skip the caption first:
   // their one cost line is the caption; see showOfferModal's `priced`.)
-  assert.truthy(/if \(hasCost\) \{\n      if \(priced\) \{\n[^}]*\} else if \(costLabel\) \{\n        box\.appendChild\(mkCaption\(costLabel\)\);\n      \} else if \(forLabel\) \{\n        const forDiv/.test(SCENE_SRC),
+  assert.truthy(/if \(hasCost\) \{\n      if \(priced\) \{\n[^}]*\} else if \(costLabel\) \{\n        box\.appendChild\(mkCaption\(costLabel\)\);\n      \} else if \(forLabel\) \{\n        SceneModals\._el\('div', \{ css: 'opacity:\.85;margin:6px 0 4px', text: forLabel, parent: box \}\);/.test(SCENE_SRC),
     'the give caption stands in for the "for" row, never beside it');
 });
 

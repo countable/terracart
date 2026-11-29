@@ -26,19 +26,8 @@
   function extendSourceEdges(image, spec, key) {
     const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
     const ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.drawImage(image, 0, 0);
-    const [x, y, w, h] = spec.crop, data = ctx.getImageData(x, y, w, h), p = data.data;
-    const queue = new Int32Array(w * h), seen = new Uint8Array(w * h); let head = 0, tail = 0;
-    for (let i = 0; i < w * h; i++) if (p[i * 4 + 3] >= (spec.city ? 250 : 1)) { seen[i] = 1; queue[tail++] = i; }
-    while (head < tail) {
-      const i = queue[head++], ix = i % w;
-      for (const j of [ix ? i - 1 : -1, ix < w - 1 ? i + 1 : -1, i - w, i + w]) {
-        if (j < 0 || j >= w * h || seen[j]) continue;
-        seen[j] = 1; queue[tail++] = j;
-        for (let k = 0; k < 3; k++) p[j * 4 + k] = p[i * 4 + k];
-        p[j * 4 + 3] = 255;
-      }
-    }
-    ctx.putImageData(data, x, y);
+    const [x, y, w, h] = spec.crop;
+    AuthoredMesh.extendSourceEdges(ctx, x, y, w, h, { minAlpha: spec.city ? 250 : 1 });
     if (key === 'pp_plaster') {
       const H = spec.base - spec.eave;
       ctx.drawImage(canvas, spec.posts[0] + 1, spec.eave, 1, H, spec.left, spec.eave, spec.posts[0] - spec.left + 1, H);
@@ -53,23 +42,18 @@
     const t = s.textures.createCanvas(name, 512, 1024), c = t.getContext();
     c.imageSmoothingEnabled = false; c.clearRect(0, 0, 512, 1024);
     const im = extendSourceEdges(s.textures.get(imageKey(key)).getSourceImage(), SPECS[key], key);
-    if (specialBuilder(key)) {
-      specialBuilder(key).prepare(c, im, SPECS[key], key);
-      t.refresh(); t.setFilter(Phaser.Textures.FilterMode.NEAREST); return t;
+    if (specialBuilder(key)) specialBuilder(key).prepare(c, im, SPECS[key], key);
+    else if (key === 'wizard') WizardTower.prepare(c, im);
+    else {
+      c.drawImage(im, 0, 16);
+      if (SPECS[key].flatRoof && typeof FlatBuildings !== 'undefined') FlatBuildings.prepare(c, im, SPECS[key], key);
+      else {
+        const r = SPECS[key].wall;
+        for (let yy = 616; yy < 744; yy += r[3]) for (let x = 0; x < 256; x += r[2]) c.drawImage(im, ...r, x, yy, r[2], r[3]);
+        prepareFootprintMaterial(c, im, SPECS[key], key);
+        RoofMaterials.prepare(c, im, SPECS[key], key);
+      }
     }
-    if (key === 'wizard') {
-      WizardTower.prepare(c, im);
-      t.refresh(); t.setFilter(Phaser.Textures.FilterMode.NEAREST); return t;
-    }
-    c.drawImage(im, 0, 16);
-    if (SPECS[key].flatRoof && typeof FlatBuildings !== 'undefined') {
-      FlatBuildings.prepare(c, im, SPECS[key], key);
-      t.refresh(); t.setFilter(Phaser.Textures.FilterMode.NEAREST); return t;
-    }
-    const r = SPECS[key].wall;
-    for (let yy = 616; yy < 744; yy += r[3]) for (let x = 0; x < 256; x += r[2]) c.drawImage(im, ...r, x, yy, r[2], r[3]);
-    prepareFootprintMaterial(c, im, SPECS[key], key);
-    RoofMaterials.prepare(c, im, SPECS[key], key);
     t.refresh(); t.setFilter(Phaser.Textures.FilterMode.NEAREST); return t;
   }
 
@@ -101,9 +85,7 @@
   const residencePalette = () => 'yellow';
   const SHOP_ROOFS = { seed: 'lime', supply: 'blue', potion: 'teal', relic: 'red', pet: 'rose', book: 'plum', shop: 'blue' };
   function residenceFor(id) {
-    let n = 2166136261;
-    for (const c of String(id ?? '')) { n ^= c.charCodeAt(0); n = Math.imul(n, 16777619); }
-    return RESIDENCES[(n >>> 0) % RESIDENCES.length];
+    return RESIDENCES[fnv1a(id ?? '') % RESIDENCES.length];
   }
   function recipeFor(role, id, tier = 1, wizardSecond = false) {
     if (role === 'home') return { key: 'pp_cabin', palette: 'orange' };
@@ -224,5 +206,5 @@
     return result;
   }
 
-  root.AuthoredBuildings = { SPECS, RESIDENCES, SHOP_ROOFS, recipeFor, prepare, warm, build, skin };
+  root.AuthoredBuildings = { SPECS, RESIDENCES, SHOP_ROOFS, sections: AuthoredMesh.sections, recipeFor, prepare, warm, build, skin };
 })(typeof window !== 'undefined' ? window : globalThis);

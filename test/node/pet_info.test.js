@@ -18,10 +18,17 @@
       pet.bonuses.attack = 3;
       pet.accessories.collar = 'pet_collar';
       const shell = { wrap: element('div'), box: element('div'), mounted: false };
-      scene.makeModalShell = (id, options) => {
+      scene.makeModalShell = (id, options = {}) => {
         shell.id = id; shell.options = options;
-        return { ...shell, mount() { shell.mounted = true; },
-          mkBtn: label => Object.assign(element('button'), { textContent: label }) };
+        const mkBtn = label => Object.assign(element('button'), { textContent: label });
+        return { ...shell, mkBtn, mount() {
+          if (options.closeLabel) {
+            const b = mkBtn(options.closeLabel);
+            b.addEventListener('click', () => { shell.wrap.remove(); options.onClose?.(); });
+            shell.box.appendChild(b);
+          }
+          shell.mounted = true;
+        } };
       };
       scene.renderItemIcon = (id, size) => Object.assign(element('sprite'), { id, size });
       scene.presentPetMenu = id => { scene.returnedTo = id; };

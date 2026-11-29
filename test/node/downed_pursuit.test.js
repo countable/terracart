@@ -171,7 +171,7 @@ test('downed: pursuit and incoming damage agree on whether the player is down', 
   assert.truthy(/foeBlowLands\(scene, c, raw, \{ condition: /.test(attack)
     && /const dmg = mitigated \? raw : Combat\.incomingDamage\(scene\.save, raw\);/.test(CREATURE_AI_SRC),
     "the foe's melee uses the shared incoming damage guard (through the one blow writer)");
-  assert.truthy(/Combat\.playerDamageRate\(/.test(attack), 'and so does the aura');
+  assert.truthy(/applyAuraDamage\(/.test(attack) && /Combat\.playerDamageRate\(/.test(CREATURE_AI_SRC), 'and so does the aura');
   const arrow = methodBody('_shotHitsPlayer');
   assert.truthy(/Combat\.incomingProjectileDamage\(this\.save, shot\.damage/.test(arrow),
     'an arrow already in flight uses the same damage guard');

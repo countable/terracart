@@ -243,8 +243,17 @@ const MemoryStory = (() => {
   function storyHeld(scene) {
     return typeof scene?._storyHeld === 'function' ? !!scene._storyHeld() : dialogOpen(scene);
   }
+  function canRunBeat(scene, { held = true, flagKey = null, syncGate = false } = {}) {
+    if (!scene || scene._passingOut || (flagKey && scene[flagKey])) return false;
+    if (held ? storyHeld(scene) : dialogOpen(scene)) return false;
+    if (syncGate) {
+      scene._syncModalGate?.();
+      if (typeof document !== 'undefined' && document.body?.classList?.contains('modal-open')) return false;
+    }
+    return true;
+  }
   function drainPanel(scene, flagKey, panel, onDone) {
-    if (scene[flagKey] || storyHeld(scene)) return false;
+    if (!canRunBeat(scene, { flagKey })) return false;
     scene[flagKey] = true;
     scene._storyRun = true;   // the hold's run: its dismissing tap holds back nothing
     try {
@@ -253,6 +262,29 @@ const MemoryStory = (() => {
         onDone?.();
       } });
     } catch (error) { scene[flagKey] = false; throw error; }
+    return true;
+  }
+  // Shared neighbour gift/reply handoff: checks bag capacity before committing
+  // so the item and spent flag persist together, then presents Rewards or talk.
+  function grantGiftDialog(scene, { speaker, gift, body, fullBody, onCommit, onFull, portrait, source } = {}) {
+    const face = portrait ?? NPC.portrait(scene, speaker);
+    const src = source ?? NPC.dialogSource(scene, speaker);
+    const sp = NPC.speech(speaker);
+    if (gift && scene.addToInv(gift.id, gift.qty, false, { notWild: true, deferRefresh: true }) !== gift.qty) {
+      onFull?.();
+      if (fullBody) scene.showMessageModal({ ...sp, body: fullBody, portrait: face, source: src });
+      return false;
+    }
+    const committed = onCommit ? onCommit() : true;
+    if (committed === false || committed === null) return false;
+    Save.persist(scene.save);
+    const text = typeof committed === 'string' ? committed : body;
+    if (gift) {
+      scene._finishInventoryChange?.();
+      Rewards.present(scene, gift, { extra: { kind: 'talk', header: sp.kindLabel, portrait: face, source: src, sub: text } });
+    } else {
+      scene.showMessageModal({ ...sp, body: text, portrait: face, source: src });
+    }
     return true;
   }
   // A conversation is one scrollable dialog. Authored paintings and headings
@@ -430,6 +462,11 @@ const MemoryStory = (() => {
       ],
     },
   };
+  const FAMILIAR_CHOICES = [
+    { id: 'listen', label: 'Stay a little while.', response: 'I am glad you came. We need not solve anything before you go.' },
+    { id: 'doubt', label: 'You still have questions.', response: 'Good. I have space in the notebook, and you have a seat even when we disagree.' },
+    { id: 'tired', label: 'You could use a rest.', response: 'Then rest. The stones have waited a long time already; they can manage without either of us for a while.' },
+  ];
   function archaeologistState(save) {
     const value = save?.memoryStory?.archaeologist;
     const s = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -469,11 +506,7 @@ const MemoryStory = (() => {
             'There you are. I found the pencil, lost the label, and remembered that you might visit. Two successes out of three.',
             'You have a little dust caught on your hood. I would offer my clean cloth, but I appear to have used it for wrapping stones. Sit a while anyway.',
           ][s.visits % 3];
-      entry = { title: 'A familiar visitor', body: welcome, choices: [
-        { id: 'listen', label: 'Stay a little while.', response: 'I am glad you came. We need not solve anything before you go.' },
-        { id: 'doubt', label: 'You still have questions.', response: 'Good. I have space in the notebook, and you have a seat even when we disagree.' },
-        { id: 'tired', label: 'You could use a rest.', response: 'Then rest. The stones have waited a long time already; they can manage without either of us for a while.' },
-      ] };
+      entry = { title: 'A familiar visitor', body: welcome, choices: FAMILIAR_CHOICES };
     }
     // Include the current visit revision: an old modal cannot acknowledge a
     // later repeat or advance twice. Copy choices so UI cannot change canon.
@@ -486,10 +519,8 @@ const MemoryStory = (() => {
     const conversation = archaeologistConversation(save);
     if (conversation.id !== id || !conversation.choices.some(choice => choice.id === choiceId)) return null;
     const s = archaeologistState(save), topic = conversation.topic;
-    const response = ARCHAEOLOGIST_TOPICS[topic]?.choices.find(choice => choice.id === choiceId)?.response
-      || ({ listen: 'I am glad you came. We need not solve anything before you go.',
-        doubt: 'Good. I have space in the notebook, and you have a seat even when we disagree.',
-        tired: 'Then rest. The stones have waited a long time already; they can manage without either of us for a while.' })[choiceId];
+    const choices = ARCHAEOLOGIST_TOPICS[topic]?.choices || FAMILIAR_CHOICES;
+    const response = choices.find(choice => choice.id === choiceId)?.response;
     s.seen[topic] = { choice: choiceId, visit: s.visits + 1 };
     s.visits++;
     s.lastChoice = choiceId;
@@ -696,6 +727,6 @@ const MemoryStory = (() => {
   }
   return { START_MEMORIES, LEAVE_MEMORIES, REVEAL_MEMORIES, ABANDONED_NOTE, HALF_FORMED, LOCKED, ABANDONED, EMPTY,
     HOME, FIRST_ROOF, RUMOUR, NEIGHBOURS, STRANGER, STRANGER_RUMOURS, SCENES, AFTER, LUXURY_MILESTONES, LUXURY_BARE, luxuryRank, INTRO, FIRST_RETURN, ACT2, ACT2_MEMORIES, SURVIVORS, VISITS, REVEAL, DRAGON_DECLARATION,
-    state, total, reconcileLuxury, enqueue, panel, drain, atHome, dialogOpen, storyHeld, drainPanel, showPages, npcDialogue, wandererLine, wandererHoused, believerLine, survivorLine, act, towerAccess, objective,
+    state, total, reconcileLuxury, enqueue, panel, drain, atHome, dialogOpen, storyHeld, canRunBeat, drainPanel, grantGiftDialog, showPages, npcDialogue, wandererLine, wandererHoused, believerLine, survivorLine, act, towerAccess, objective,
     eligibleBeats, wizardSequence, pagesFor, visitWizard, archaeologistConversation, acknowledgeArchaeologist };
 })();

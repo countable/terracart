@@ -74,7 +74,7 @@
 
   test('footprint: one slot guard, one spend, one route from a row to its action', () => {
     assert.eq((app.match(/sel\.id !== '/g) || []).length, 1, 'the slot test is _selectedConsumable (the revive drink reads its own table of flasks)');
-    assert.eq((app.match(/consumeSelected\(this\.save\);/g) || []).length, 5,
+    assert.eq((app.match(/consumeSelected\(this\.save\);/g) || []).length, 4,
       '_consumeSelected owns the consume + persist + redraw triple; the stairs, the eat lane and the cauldron consume mid-method');
     const route = app.match(/\n  _useConsumable\(id\) \{\n([\s\S]*?)\n  \}\n/)[1];
     assert.truthy(/if \(row\.buff\) return this\._useTimedBuff\(id\);/.test(route) && /if \(row\.tome\) return this\._readTome\(id\);/.test(route)

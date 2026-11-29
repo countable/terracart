@@ -38,14 +38,10 @@
  }
  function build(template,a,key,polygon){
   const faces=[],W=102,D=108,H=76/C,R=34/C;
-  const ring=(polygon||[[0,0],[W,0],[W,D],[0,D]]).map(p=>Array.isArray(p)?{x:p[0],y:p[1]}:{...p});
-  if(ring.length>1&&ring[0].x===ring.at(-1).x&&ring[0].y===ring.at(-1).y)ring.pop();
-  if(ring.reduce((s,p,i)=>s+p.x*ring[(i+1)%ring.length].y-ring[(i+1)%ring.length].x*p.y,0)<0)ring.reverse();
-  const poly=(ps,uv,kind='wall')=>{for(let i=1;i<ps.length-1;i++){const ids=[0,i,i+1],points=ids.map(j=>({...ps[j],tu:uv[j][0]/512,tv:uv[j][1]/1024}));faces.push({...template,points,projected:points.map(()=>({})),kind,feature:'body',sourceArt:true,layer:0,fallbackUV:[60.5/512,165.5/1024],wallDirection:kind==='wall'?{x:points[1].x-points[0].x,y:points[1].y-points[0].y}:undefined});}};
-  const P=(x,y,z)=>({x,y,z}),uv=(x,v)=>[x,v+16],constant=(ps,u=30.5,v=145.5,kind='wall')=>poly(ps,ps.map(()=>uv(u,v)),kind);
-  const inside=(x,y)=>{let yes=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const p=ring[i],q=ring[j];if((p.y>y)!==(q.y>y)&&x<(q.x-p.x)*(y-p.y)/(q.y-p.y)+p.x)yes=!yes;}return yes;};
-  const xs=[...new Set(ring.map(p=>p.x))].sort((a,b)=>a-b),ys=[...new Set(ring.map(p=>p.y))].sort((a,b)=>a-b),cells=[];
-  for(let j=1;j<ys.length;j++){let start=null;for(let i=1;i<=xs.length;i++){const occupied=i<xs.length&&inside((xs[i-1]+xs[i])/2,(ys[j-1]+ys[j])/2);if(occupied&&start===null)start=xs[i-1];if(!occupied&&start!==null){const end=xs[i-1],prev=cells.find(c=>c.x0===start&&c.x1===end&&c.y1===ys[j-1]);if(prev)prev.y1=ys[j];else cells.push({x0:start,x1:end,y0:ys[j-1],y1:ys[j]});start=null;}}}
+  const {ring}=AuthoredMesh.normalizeRing(polygon,[[0,0],[W,0],[W,D],[0,D]]);
+  const poly=AuthoredMesh.faceEmitter(faces,template,{fallbackUV:[60.5/512,165.5/1024]});
+  const P=(x,y,z)=>({x,y,z}),uv=(x,v)=>[x,v+16],constant=(ps,u=30.5,v=145.5,kind='wall')=>poly.constant(ps,u,v+16,kind);
+  const cells=AuthoredMesh.sections(ring);
   ring.forEach((p,i)=>{const q=ring[(i+1)%ring.length],L=Math.hypot(q.x-p.x,q.y-p.y),front=q.x<p.x&&q.y===p.y,at=(t,z)=>P(p.x+(q.x-p.x)*t/L,p.y+(q.y-p.y)*t/L,z);
    for(let t=0;t<L;t+=W){const end=Math.min(L,t+W),w=end-t;poly([at(t,0),at(end,0),at(end,H),at(t,H)],front&&Math.abs(L-W)<.01?[uv(148,188),uv(148-w,188),uv(148-w,112),uv(148,112)]:[[W,476],[W-w,476],[W-w,400],[W,400]]);}
    if(front&&L>=50){const t=L/2-19,out=.2,dx=(q.y-p.y)/L,dy=-(q.x-p.x)/L,ps=[at(t,0),at(t+38,0),at(t+38,37/C),at(t,37/C)].map(p=>({...p,x:p.x+dx*out,y:p.y+dy*out}));poly(ps,[uv(114,188),uv(76,188),uv(76,151),uv(114,151)]);}
@@ -69,7 +65,7 @@
     if(x1-x0<=W+1){const tex=ps.map((p,i)=>front?uv(46+102*i/N,112-(p.z-H)*C):[128+102*i/N,834-(p.z-H)*C]);poly(front?ps:ps.slice().reverse(),front?tex:tex.slice().reverse());continue;}
     // Wide barrel ends repeat timber at native scale. A centred source-sized
     // gear panel avoids flattening the circular emblem across the whole span.
-    const clip=(points,x,greater)=>{const out=[];for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length],ina=greater?a.x>=x:a.x<=x,inb=greater?b.x>=x:b.x<=x;if(ina)out.push(a);if(ina!==inb){const t=(x-a.x)/(b.x-a.x);out.push(P(x,a.y,a.z+(b.z-a.z)*t));}}return out;};
+    const clip=(points,x,greater)=>clipPolygonAxis(points,'x',x,greater?1:-1,['x','y','z'],0);
     for(let x=x0;x<x1;x+=102){const end=Math.min(x1,x+102),panel=clip(clip(ps,x,true),end,false),tex=panel.map(p=>[128+p.x-x,834-(p.z-H)*C]);if(panel.length>=3)poly(front?panel:panel.slice().reverse(),front?tex:tex.slice().reverse());}
     if(front){const center=(x0+x1)/2,yy=y+.2;
      const panel=Array.from({length:N+1},(_,i)=>P(center-W/2+W*i/N,yy,roofZ(i/N)));

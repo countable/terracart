@@ -112,21 +112,10 @@
   function buildClassTierIndex() {
     const out = {};
     for (const it of _ITEMS) {
-      if (it.shiny || it.kind === 'unique_relic') continue;
-      // A BABY PET (items.js BABY_KINDS) comes from a nest bush or an egg, never a chest.
-      if (it.baby) continue;
-      // CAVE-ONLY finds (items.js `caveOnly` — the Magic Trap) are reachable
-      // only through CAVE_SUPPLY_SKEW's favourite set (below), never this pool.
-      if (it.caveOnly) continue;
-      // Made at a campfire, never found (items.js CAMPFIRE_MAKES).
-      if (it.cooked) continue;
-      // Progression ware (items.js `progressionOnly` — the Portal Stone, the depth key).
-      if (it.progressionOnly) continue;
-      const cls = it.kind;
-      const t = it.baseTier;
+      if (!isDropEligible(it)) continue;
+      const cls = it.kind, t = it.baseTier;
       if (!cls || typeof t !== 'number') continue;
-      (out[cls] = out[cls] || {});
-      (out[cls][t] = out[cls][t] || []).push(it.id);
+      ((out[cls] ||= {})[t] ||= []).push(it.id);
     }
     return out;
   }
@@ -190,20 +179,16 @@
   function pickItemInClass(cls, tier, rng) {
     if (cls === 'relic') return null;            // handled by reconcileRelicOffer
     if (cls === 'consumable') {
-      const items = _ITEMS.filter(i => ['magic', 'supply'].includes(i.kind) && !i.caveOnly && !i.uniqueJewelry && !i.cooked && !i.shiny && !i.progressionOnly && i.baseTier <= tier);
+      const items = _ITEMS.filter(i => (i.kind === 'magic' || i.kind === 'supply') && isDropEligible(i) && i.baseTier <= tier);
       if (!items.length) return null;
       const top = Math.max(...items.map(i => i.baseTier));
       return weightedPickBy(dropEligible(items.filter(i => i.baseTier === top)), i => i.dropWeight || 1, rng).id;
     }
     const byTier = ITEMS_BY_CLASS_TIER[cls];
     if (!byTier) return null;
-    let pool = (byTier[tier] || []).filter(id => !_ITEM_BY_ID[id]?.uniqueJewelry);
-    for (let t = tier - 1; t >= 1 && (!pool || !pool.length); t--) pool = (byTier[t] || []).filter(id => !_ITEM_BY_ID[id]?.uniqueJewelry);
-    if (!pool || !pool.length) return null;
-    // Weighted by item.dropWeight (default 1), so items can be rarer than tier
-    // peers without re-tiering. A dropWeight of 0 (syrup: the hive's prize,
-    // never a roll) leaves the pool while any peer remains, so the pool's
-    // total stays positive.
+    let pool = byTier[tier] || [];
+    for (let t = tier - 1; t >= 1 && !pool.length; t--) pool = byTier[t] || [];
+    if (!pool.length) return null;
     return weightedPickBy(dropEligible(pool), (id) => {
       const w = _ITEM_BY_ID[id]?.dropWeight;
       return (typeof w === 'number' && w > 0) ? w : 1;
@@ -217,47 +202,30 @@
     return kept.length ? kept : pool;
   }
 
-  // ────────────────────────────────────────────────────────────────
-  // Walk-up ladder for gear the player already owns. At each rung above the
-  // owned tier, coin flip between cashing out at half the gearPrice or
-  // climbing one rung; stops at the first cash-out, and reaching the cap
-  // returns the gear itself. The {jackpot} flag is propagated unchanged.
-  // `rolled.kind` selects relic (default) vs armor (save.armor), with the SAME
-  // treatment (fixedChestReward routes fixed armor payloads here too, so a
-  // starter chest can't downgrade equipped armor).
-  // ────────────────────────────────────────────────────────────────
-  // `cap` (default T7) is the highest tier this offer may climb to — the road
-  // prize's boots are held to one tier per 10 km (Trail.bootsTierCap).
-  function reconcileRelicOffer(rolled, save, rng, cap = 7) {
-    const kind = rolled.kind || 'relic';
-    const slot = rolled.slot;
-    const allowed = Gear.slotTiers(kind, slot).filter(t => t <= cap);
-    cap = allowed[allowed.length - 1];
-    let t = Gear.clampSlotTier(kind, slot, rolled.tier, 1, cap);
+  // Shared gear upgrade vs consolation-gold resolver used by reconcileRelicOffer,
+  // rollGearUpgrade, rollChestGear and eliteSignatureReward.
+  function gearCashOut(kind, slot, tier, extra) {
+    return { kind: 'gold', slot, gearKind: kind, tier, amount: consolationGold(kind, slot, tier), ...extra };
+  }
+  function resolveGearReward(save, kind, slot, tier, { minTier = 1, maxTier = 7, walkUpRng, extra } = {}) {
+    const allowed = Gear.slotTiers(kind, slot).filter(t => t <= maxTier);
+    const cap = allowed[allowed.length - 1];
+    let t = Gear.clampSlotTier(kind, slot, tier, minTier, maxTier);
     const owned = Gear.gearTier(save, kind, slot);
-    if (t > owned) return { kind, slot, tier: t, jackpot: rolled.jackpot || 0 };
+    if (t > owned) return { kind, slot, tier: t, ...extra };
+    if (!walkUpRng) return gearCashOut(kind, slot, t, extra);
     t = owned;
-    // Slot already at the cap: cash out consolation gold, not a useless duplicate.
-    if (t >= cap) {
-      return {
-        kind: 'gold',
-        slot, tier: t, gearKind: kind,
-        amount: consolationGold(kind, slot, t),
-        jackpot: rolled.jackpot || 0,
-      };
-    }
     while (t < cap) {
-      if (rng() < RARITY_TUNING.walkUpStepP) {
-        return {
-          kind: 'gold',
-          slot, tier: t, gearKind: kind,
-          amount: consolationGold(kind, slot, t),
-          jackpot: rolled.jackpot || 0,
-        };
-      }
-      t = allowed.find(tier => tier > t);
+      if (walkUpRng() < RARITY_TUNING.walkUpStepP) return gearCashOut(kind, slot, t, extra);
+      t = allowed.find(rung => rung > t);
     }
-    return { kind, slot, tier: cap, jackpot: rolled.jackpot || 0 };
+    return t > owned ? { kind, slot, tier: cap, ...extra } : gearCashOut(kind, slot, t, extra);
+  }
+
+  // Walk-up ladder for gear the player already owns (`cap` defaults to T7).
+  function reconcileRelicOffer(rolled, save, rng, cap = 7) {
+    return resolveGearReward(save, rolled.kind || 'relic', rolled.slot, rolled.tier,
+      { maxTier: cap, walkUpRng: rng, extra: { jackpot: rolled.jackpot || 0 } });
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -281,21 +249,6 @@
       magic_trap: 0.5,
     } },
   };
-  // A cave skew reaches only a row that asks for it (`caveSkew`) rolled
-  // underground. app.js digTreasureOpts passes its depth and tier; themed
-  // chests use ChestThemes.
-  function caveSkewable(contextKey) {
-    return !!LOOT_CONTEXTS[contextKey]?.caveSkew;
-  }
-  function caveSupplyApplies(contextKey, opts) {
-    return caveSkewable(contextKey) && (opts?.depth || 0) > 0
-      && ((opts?.tier) || 2) <= CAVE_SUPPLY_MAX_TIER;
-  }
-  // THE DEEP HOARD — the same overlay for a cave chest ABOVE the supply tiers
-  // (T3+): potions, powders, scrolls and gems. Consumables and minerals are
-  // added to the row's classes, and the favourite set is drawn `p` of the time,
-  // TIER-CAPPED (`tierCapped`: members at or under the rolled tier), so a gem
-  // arrives only where its tier does — a sapphire from T4, a diamond at T7.
   const CAVE_DEEP_SKEW = {
     classAdd:  { consumable: 0.25, ores: 0.25 },
     favourite: { p: 0.75, tierCapped: true, ids: {
@@ -306,16 +259,15 @@
       sapphire: 1, ruby: 1, emerald: 1, diamond: 1,
     } },
   };
-  function caveDeepApplies(contextKey, opts) {
-    return caveSkewable(contextKey) && (opts?.depth || 0) > 0
-      && ((opts?.tier) || 2) > CAVE_SUPPLY_MAX_TIER;
+  function caveSkewFor(contextKey, opts) {
+    if (!LOOT_CONTEXTS[contextKey]?.caveSkew || !((opts?.depth || 0) > 0)) return null;
+    return ((opts?.tier) || 2) <= CAVE_SUPPLY_MAX_TIER ? CAVE_SUPPLY_SKEW : CAVE_DEEP_SKEW;
   }
 
   function lootContext(contextKey, opts) {
     let ctx = LOOT_CONTEXTS[contextKey];
     if (!ctx) return null;
-    const caveSkew = caveSupplyApplies(contextKey, opts) ? CAVE_SUPPLY_SKEW
-      : caveDeepApplies(contextKey, opts) ? CAVE_DEEP_SKEW : null;
+    const caveSkew = caveSkewFor(contextKey, opts);
     if (caveSkew) {
       const classBias = { ...ctx.classBias };
       // Buried cave X marks keep a union pool of supply + magic: a loot group, never an inventory kind.
@@ -519,13 +471,7 @@
         tier: item.baseTier, cls: item.kind, ...meta };
       return unique ? Rewards.reconcileUnique(save, reward) : reward;
     }
-    const tier = Gear.clampSlotTier(drop.kind, drop.slot, target);
-    const owned = Gear.gearTier(save, drop.kind, drop.slot);
-    if (owned >= tier) {
-      return { kind: 'gold', slot: drop.slot, gearKind: drop.kind, tier,
-        amount: consolationGold(drop.kind, drop.slot, tier), ...meta };
-    }
-    return { ...drop, tier, ...meta };
+    return resolveGearReward(save, drop.kind, drop.slot, target, { extra: meta });
   }
 
   function pickEliteReward(save, rng, opts) {
@@ -672,10 +618,8 @@
     // Fortune reaches this lane too, without raising the source's tier ceiling.
     if (luck > 0 && random() < luck) pickedTier = Math.min(preferred, pickedTier + 1);
     const sp = _pickFromArray(allowedSlots || Gear.allSlots(), random);
-    pickedTier = Gear.clampSlotTier(sp.kind, sp.slot, pickedTier, minTier, preferred);
-    const cur = Gear.gearTier({ relics: currentRelics, armor: currentArmor }, sp.kind, sp.slot);
-    if (pickedTier > cur) return { kind: sp.kind, slot: sp.slot, tier: pickedTier };
-    return { kind: 'gold', amount: consolationGold(sp.kind, sp.slot, pickedTier), slot: sp.slot, gearKind: sp.kind, tier: pickedTier };
+    return resolveGearReward({ relics: currentRelics, armor: currentArmor }, sp.kind, sp.slot, pickedTier,
+      { minTier, maxTier: preferred });
   }
 
   global.RARITY_TUNING          = RARITY_TUNING;
@@ -692,6 +636,7 @@
   global.resolveChestReward     = resolveChestReward;
   global.rollRewardQuality     = rollRewardQuality;
   global.reconcileRelicOffer    = reconcileRelicOffer;
+  global.resolveGearReward      = resolveGearReward;
   global.rollGearUpgrade        = rollGearUpgrade;
   // The luck ladders, so the wizard's rungs and tests read the SAME numbers.
   global.upgradeLuck            = upgradeLuck;

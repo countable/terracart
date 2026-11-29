@@ -21,20 +21,25 @@ class ScenePets {
     this.buildInventoryDOM();
   }
 
+  _petDropSpot(pet, failMsg) {
+    const at = playerWorldM(this);
+    const point = characterFreePoint(this, pet, at.x, at.y);
+    if (!point) { this.flashAtPlayer(failMsg); return null; }
+    const abs = worldMetersToAbsCell(this, point.x, point.y);
+    return { point, pc: absCellToTile(this, abs.cellIX, abs.cellIY) };
+  }
+
   presentPetMenu(id) {
     const pet = Pets.get(this.save, id);
     if (!pet) return;
     for (const row of Pets.list(this.save)) Pets.tick(this.save,row);
-    const { wrap, box, mount, mkBtn } = this.makeModalShell('pet-modal', { kind: 'farm', kindLabel: 'Pet' });
-    const title = document.createElement('p');
-    title.textContent = itemName(pet.kind);
-    box.appendChild(title);
-    const status = document.createElement('p');
+    const { wrap, box, mount, mkBtn } = this.makeModalShell('pet-modal', { kind: 'farm', kindLabel: 'Pet', closeLabel: 'Close' });
+    const para = text => { const p = document.createElement('p'); p.textContent = text; box.appendChild(p); };
+    para(itemName(pet.kind));
     const resting = Pets.isDown(pet);
     const mode = resting ? `Resting · ${shortDuration(pet.recoverUntil - Date.now())}`
       : pet.carried ? 'Carried' : pet.stayHome ? 'Staying home' : 'Following';
-    status.textContent = `${mode} · Energy ${Math.ceil(pet.hp)}/${Combat.maxHp(pet)} · Favourite fed ✓`;
-    box.appendChild(status);
+    para(`${mode} · Energy ${Math.ceil(pet.hp)}/${Combat.maxHp(pet)} · Favourite fed ✓`);
     const add = (label, fn, disabled = false) => {
       const b = mkBtn(label, false, disabled);
       b.style.margin = '3px';
@@ -46,12 +51,9 @@ class ScenePets {
     add('Feed', () => this.presentPetFoodMenu(id), !foods.length);
     if (pet.carried) {
       add('Bring along', () => {
-        const at = playerWorldM(this);
-        const point = characterFreePoint(this, pet, at.x, at.y);
-        if (!point) { this.flashAtPlayer('No room to set your pet down.'); return; }
-        const abs = worldMetersToAbsCell(this, point.x, point.y);
-        const pc = absCellToTile(this, abs.cellIX, abs.cellIY);
-        Pets.deploy(this.save, id, { ...point, tx: pc.tx, ty: pc.ty, depth: this.depth || 0, stayHome: false });
+        const drop = this._petDropSpot(pet, 'No room to set your pet down.');
+        if (!drop) return;
+        Pets.deploy(this.save, id, { ...drop.point, tx: drop.pc.tx, ty: drop.pc.ty, depth: this.depth || 0, stayHome: false });
         this._petChanged();
       }, resting);
     } else {
@@ -65,29 +67,23 @@ class ScenePets {
     if (Pets.species(pet.kind) === 'horse') add(isRiding(this.save) ? 'Dismount' : 'Ride', () => {
       this.save.riding = !isRiding(this.save); this._petChanged();
     }, resting);
-    const gear = document.createElement('p');
-    gear.textContent = ['collar', 'charm'].map(slot => `${slot}: ${ITEM_BY_ID[pet.accessories?.[slot]]?.name || 'none'}`).join(' · ');
-    box.appendChild(gear);
+    para(['collar', 'charm'].map(slot => `${slot}: ${ITEM_BY_ID[pet.accessories?.[slot]]?.name || 'none'}`).join(' · '));
     add('Accessories', () => this.presentPetAccessories(id));
     add('Release into the wild', () => this.showConfirmModal({ kind: 'farm', title: 'Release this pet?',
       body: 'It will stop being your pet. Its accessories return to your bag.', acceptLabel: 'Release',
       onAccept: () => {
-        const at = playerWorldM(this);
-        const point = characterFreePoint(this,pet,at.x,at.y);
-        if (!point) { this.flashAtPlayer('No safe space to release it.'); return; }
-        const abs = worldMetersToAbsCell(this,point.x,point.y);
-        const pc = absCellToTile(this,abs.cellIX,abs.cellIY);
-        const entry = WorldGen.tileCache.get(WorldGen.tileKey(pc.tx,pc.ty));
+        const drop = this._petDropSpot(pet, 'No safe space to release it.');
+        if (!drop) return;
+        const entry = WorldGen.tileCache.get(WorldGen.tileKey(drop.pc.tx, drop.pc.ty));
         if (!entry?.creatures) { this.flashAtPlayer('Wait for the map to load.'); return; }
         if (!Pets.release(this.save, id)) { this.flashAtPlayer('Make room for its accessories.'); return; }
         const wild = this.save.wildAnimals.find(r => r.id === id);
-        Object.assign(wild,point,{tx:pc.tx,ty:pc.ty,depth:this.depth || 0});
-        entry.creatures.push(CreatureSpawns.createOwned('pet-release', wild.id, wild.kind,wild.x,wild.y,wild.id,{...wild,_hp:wild.hp}));
+        Object.assign(wild, drop.point, { tx: drop.pc.tx, ty: drop.pc.ty, depth: this.depth || 0 });
+        entry.creatures.push(CreatureSpawns.createOwned('pet-release', wild.id, wild.kind, wild.x, wild.y, wild.id, { ...wild, _hp: wild.hp }));
         if (Pets.species(pet.kind) === 'horse') this.save.riding = false;
         this._petChanged();
       }, onCancel: () => this.presentPetMenu(id),
     }), resting);
-    add('Close', () => {});
     mount();
   }
 
@@ -95,7 +91,11 @@ class ScenePets {
     const pet = Pets.get(this.save, id);
     if (!pet) return;
     Pets.tick(this.save, pet);
-    const { wrap, box, mount, mkBtn } = this.makeModalShell('pet-info-modal', { kind: 'note', kindLabel: 'Pet info', art: false, story: true });
+    const { box, mount } = this.makeModalShell('pet-info-modal', {
+      kind: 'note', kindLabel: 'Pet info', art: false, story: true,
+      closeLabel: fromCatch ? 'Close' : 'Back', closeVariant: 'primary',
+      ...(fromCatch ? {} : { onClose: () => this.presentPetMenu(id) }),
+    });
     const name = itemName(pet.kind);
     const title = document.createElement('h2');
     title.textContent = name;
@@ -147,12 +147,6 @@ class ScenePets {
       stats.appendChild(term); stats.appendChild(detail);
     }
     box.appendChild(stats);
-    const back = mkBtn(fromCatch ? 'Close' : 'Back');
-    back.addEventListener('click', e => {
-      e.stopPropagation(); wrap.remove();
-      if (!fromCatch) this.presentPetMenu(id);
-    });
-    box.appendChild(back);
     mount();
   }
 

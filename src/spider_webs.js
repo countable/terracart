@@ -93,19 +93,12 @@
     const actor = player ? scene.save : unit;
     if (!actor) return false;
     if (root.Conditions.flying(actor, now)) { state.contacts.delete(actor); return false; }
-    const position = player
-      ? { x: scene.startWorldM.x + scene.playerM.x,
-        y: scene.startWorldM.y + scene.playerM.y + (scene.feetOffsetM || 0) }
-      : unit;
+    const position = player ? playerFeetWorldM(scene) : unit;
     const old = state.contacts.get(actor);
     let keyBefore = old?.key || null, touched = false;
-    const distance = old ? Math.hypot(position.x - old.x, position.y - old.y) : 0;
     // Teleports establish a new contact at their destination, not a silk trail.
-    const sweep = old && distance <= scene.cellM * 4;
-    const steps = sweep ? Math.max(1, Math.ceil(distance / (scene.cellM * .25))) : 1;
-    for (let step = 1; step <= steps; step++) {
-      const x = sweep ? old.x + (position.x - old.x) * step / steps : position.x;
-      const y = sweep ? old.y + (position.y - old.y) * step / steps : position.y;
+    const sweep = old && Math.hypot(position.x - old.x, position.y - old.y) <= scene.cellM * 4;
+    sweepSegmentSteps(sweep ? old.x : position.x, sweep ? old.y : position.y, position.x, position.y, scene.cellM * .25, (x, y) => {
       const cell = worldMetersToAbsCell(scene, x, y);
       const key = cellKey(scene.depth || 0, cell.cellIX, cell.cellIY);
       const webKey = state.cells.has(key) ? key : null;
@@ -121,7 +114,7 @@
         }
       }
       keyBefore = webKey;
-    }
+    });
     state.contacts.set(actor, { x: position.x, y: position.y, key: keyBefore });
     return touched;
   }

@@ -416,7 +416,11 @@ test('copy: a consumable dialog reads as a sensation, not a stat line', () => {
   // The powders and the Torch were written this way; the potions lagged, and
   // two of them had a relic TIER in the middle of the prose ("tier-9 amulet
   // walking for one minute"). Item descriptions explain the effect in plain words.
-  const bodies = SCENE_SRC.match(/_finishConsumable\(\s*[\s\S]{0,400}?\);/g) || [];
+  const instantBlock = (SCENE_SRC.match(/var INSTANT_CONSUMABLES = \{[\s\S]*?\n\};/) || [''])[0];
+  const bodies = [
+    ...(SCENE_SRC.match(/_finishConsumable\(\s*[\s\S]{0,400}?\);/g) || []),
+    ...(instantBlock.match(/body:\s*[^,\n}]+/g) || []),
+  ];
   assert.gt(bodies.length, 6, 'the consumable dialogs are still findable');
   for (const b of bodies) {
     assert.falsy(/tier-\d+ amulet/i.test(b), 'no dialog quotes a relic tier: ' + b.slice(0, 90));

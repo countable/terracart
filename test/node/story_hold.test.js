@@ -118,8 +118,9 @@
     const scene = { _storyHeld: () => true, save: { memoryStory: { pending: [{ id: 'memory:1', memory: 1, label: 'x' }] } },
       showMessageModal: () => { throw new Error('held'); } };
     assert.falsy(MemoryStory.drain(scene), 'a held memory waits');
-    assert.truthy(/storyHeld\(scene\)/.test(ALL_SRC['pet_stories.js']), 'pet stories wait');
-    assert.truthy(/!held\(scene\)/.test(ALL_SRC['story_encounters.js']), 'Maud\'s greeting waits');
+    assert.falsy(MemoryStory.canRunBeat(scene), 'canRunBeat enforces the story hold');
+    assert.truthy(/canRunBeat\(scene/.test(ALL_SRC['pet_stories.js']), 'pet stories wait');
+    assert.truthy(/canRun\(scene\)/.test(ALL_SRC['story_encounters.js']) && /canRunBeat\(scene/.test(ALL_SRC['story_encounters.js']), 'Maud\'s greeting waits');
     assert.truthy(/this\._tickStoryHold\(\);\s*this\._drainBadgeStories\(\);/.test(app), 'the gate tick runs the hold first');
     assert.truthy(/this\._buildStoryBadge\(\);/.test(ALL_SRC['scene_create.js']), 'the badge is built in create()');
   });

@@ -25,7 +25,7 @@
       CONSUMABLE_SPEC, cellKeyFromAbsCell: (x, y) => `${x}_${y}`,
       WorldGen: { floorProfile: depth => WorldGen.floorProfile(depth), setDepth() {} },
     };
-    for (const name of ['useSapphirePortal', 'sapphireReturnPortal', 'returnThroughSapphire']) s[name] = method(name, deps);
+    for (const name of ['_moveDepthAtFeet', 'useSapphirePortal', 'sapphireReturnPortal', 'returnThroughSapphire']) s[name] = method(name, deps);
     s.changeDepth = over.changeDepth || method('changeDepth', deps);
     return s;
   }

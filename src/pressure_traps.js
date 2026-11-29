@@ -43,13 +43,8 @@
     if (plate.pressed || scene.save.pressedPlates?.[plate.id] || root.Conditions.flying(scene.save)) return false;
     const cell = scene.cellAt(plate.x, plate.y), W = root.WorldGen;
     const entry = W.tileCache.get(W.tileKey(cell.tx, cell.ty));
-    const opts = entry?._spawnOpts;
     const cls = typeof root.creatureSpawnClass === 'function' ? root.creatureSpawnClass('ghost') : 'fastEnemy';
-    if (!cell.loaded || !opts || !W.isSpawnCell(entry.grid, entry.cellsPerEdge, entry.cellsPerEdge,
-        cell.ix, cell.iy, { ...opts, occupied: null, spawnWhy: entry.spawnWhy || opts.spawnWhy,
-          gameplayTiers: entry.gameplayTiers || opts.gameplayTiers,
-          roadMask: entry.roadMask || opts.roadMask, roadClass: entry.roadClass || opts.roadClass }, cls)
-        || W.privateVetoAt(cell.tx, cell.ty, cell.ix, cell.iy)) return false;
+    if (!cell.loaded || !isHazardCellFree(scene, entry, cell, { cls, ignoreOccupied: true })) return false;
     // A temporarily full ghost budget leaves the plate available on a later step.
     if (!root.raiseGhostAt(scene, plate.x, plate.y, scene.time?.now ?? 0, plate.id)) return false;
     (scene.save.pressedPlates ||= {})[plate.id] = true;
@@ -58,46 +53,29 @@
     persistSave(scene.save);
     return true;
   }
-  function feet(scene) {
-    return { x: scene.startWorldM.x + scene.playerM.x,
-      y: scene.startWorldM.y + scene.playerM.y + (scene.feetOffsetM || 0) };
-  }
+  function feet(scene) { return playerFeetWorldM(scene); }
   function ground(scene, x, y) {
     if (!root.WorldGen.floorProfile(scene.depth).pressureTraps) return false;
     const p = scene.cellAt(x, y), W = root.WorldGen;
     if (!p.loaded || p.type !== W.T.CAVE_FLOOR) return false;
     const e = W.tileCache.get(W.tileKey(p.tx, p.ty));
     if (!e?._spawnOpts) return false;
-    const opts = { ...e._spawnOpts, spawnWhy: e.spawnWhy || e._spawnOpts.spawnWhy,
-        gameplayTiers: e.gameplayTiers || e._spawnOpts.gameplayTiers,
-      roadMask: e.roadMask || e._spawnOpts.roadMask, roadClass: e.roadClass || e._spawnOpts.roadClass };
     const index = p.iy * e.cellsPerEdge + p.ix;
     const city = e.caveAreas?.areas?.find(a => a.city && a.reserved.has(index));
     // The city reserves its entire footprint against ambient dressing. Empty
     // passages can still house mechanisms; landmark halos and real props cannot.
-    if (city?.passages?.has(index) && !city.protected?.has(index)) opts.occupied = null;
     if (city?.protected?.has(index)) return false;
-    const centre = absCellCenterMeters(scene, p.cellIX, p.cellIY), half = scene.cellM / 2;
-    let occupied = false;
-    for (const prop of ['objects', 'wildplants']) {
-      W.forEachItemInBox(e, prop, centre.x - half, centre.y - half, centre.x + half, centre.y + half, o => {
-        if (occupied || Math.abs(o.x - centre.x) > half || Math.abs(o.y - centre.y) > half) return;
-        const at = scene.cellAt(o.x, o.y);
-        if (at.cellIX === p.cellIX && at.cellIY === p.cellIY) occupied = true;
-      });
-    }
-    if (occupied) return false;
-    return W.isSpawnCell(e.grid, e.cellsPerEdge, e.cellsPerEdge, p.ix, p.iy, opts, 'hazard')
-      && !W.privateVetoAt(p.tx, p.ty, p.ix, p.iy);
+    return isHazardCellFree(scene, e, p, {
+      ignoreOccupied: !!(city?.passages?.has(index) && !city.protected?.has(index)),
+      checkProps: ['objects', 'wildplants'],
+    });
   }
   function clearSegment(scene, from, to) {
-    const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (scene.cellM * .25)));
     let point = { x: from.x, y: from.y };
-    for (let i = 1; i <= n; i++) {
-      const x = from.x + (to.x - from.x) * i / n, y = from.y + (to.y - from.y) * i / n;
-      if (!ground(scene, x, y)) break;
+    sweepSegmentSteps(from.x, from.y, to.x, to.y, scene.cellM * .25, (x, y) => {
+      if (!ground(scene, x, y)) return false;
       point = { x, y };
-    }
+    });
     return point;
   }
   function create(scene, plateCell, launcherCell, kind, id) {
@@ -115,14 +93,10 @@
     if (!root.WorldGen.floorProfile(scene.depth).pressureTraps) return;
     const s = lists(scene), p = feet(scene), cell = scene.cellAt(p.x, p.y);
     if (!cell.loaded || !ground(scene, p.x, p.y)) return;
-    const retained = new Set();
-    s.traps = s.traps.filter(h => {
-      const keep = Math.hypot(h.x - p.x, h.y - p.y) <= CONFIG.retainRadiusCells * scene.cellM
-        && scene.cellAt(h.x, h.y).loaded;
-      if (keep) retained.add(h.id);
-      else if (h.state === 'parked') s.visits.delete(h.visitKey);
-      return keep;
+    s.traps = retainHazardsNear(scene, s.traps, p.x, p.y, CONFIG.retainRadiusCells * scene.cellM, h => {
+      if (h.state === 'parked') s.visits.delete(h.visitKey);
     });
+    const retained = new Set(s.traps.map(h => h.id));
     s.plates = s.plates.filter(h => retained.has(h.trapId));
     const key = `${cell.tx}:${cell.ty}:${cell.ix}:${cell.iy}`;
     if (s.visits.has(key) || s.traps.length >= CONFIG.maxPresent) return;
@@ -199,10 +173,7 @@
     if (trap.state === 'parked' || !touching(scene, trap) || root.Combat.playerDowned(scene.save.energy)) return;
     if (!root.Conditions.damageImmune(scene.save)) {
       const damage = bankWhole(scene, '_pressureDamageFraction', CONFIG.contactDps * dt);
-      if (damage > 0) {
-        const lost = scene._losePlayerEnergy(damage, { closeShop: true });
-        if (lost > 0) scene._popEnergy(-lost);
-      }
+      if (damage > 0) applyEnvironmentalDamage(scene, damage, { direct: true });
     } else scene._pressureDamageFraction = 0;
     // A stopped trap can hurt on contact, but cannot propel the player.
     if (trap.state !== 'moving') return;

@@ -1,21 +1,13 @@
 // Home's elevator is a saved player overlay; it never changes cave generation.
 class SceneElevators {
   _elevatorHomePosition() {
-    const save = this.save;
-    if (!save.starterShopId) return HomeArea.startPosition(this);
-    if (save.starterTrailer && save.starterTrailer.id === save.starterShopId) return save.starterTrailer;
-    if (this._homePosMemo && this._homePosMemo.id === save.starterShopId) return this._homePosMemo.pos;
-    for (const entry of WorldGen.tileCacheFor(0).values()) {
-      const home = (entry.objects || []).find(o => o.id === save.starterShopId);
-      if (home) return home;
-    }
-    return null;
+    return this.homeWorldPos({ anyDepth: true, fallbackStart: true, anyKind: true });
   }
 
   openElevator(stair) {
     const depth = this.depth || 0;
     const { wrap, box, mount, mkBtn } = this.makeModalShell('elevator-modal', {
-      kind: 'note', kindLabel: 'Elevator', art: 'progression_elevator', onClose: () => {},
+      kind: 'note', kindLabel: 'Elevator', art: 'progression_elevator', onClose: () => {}, closeLabel: 'Leave',
     });
     // Underground the lift runs only where it serves this floor (the L1
     // repair or this floor's own parts); a broken lift is no exit Home.
@@ -33,10 +25,7 @@ class SceneElevators {
       // shortfall line says what is still missing.
       const cost = Elevators.REPAIR_COST;
       const repair = mkBtn(`Repair — ${cost.wood} wood + ${cost.rubble} stone`,
-        { variant: 'primary', disabled: !Elevators.canRepair(this.save) });
-      repair.style.display = 'block';
-      repair.style.width = '100%';
-      repair.style.marginBottom = '8px';
+        { variant: 'primary', disabled: !Elevators.canRepair(this.save), css: 'display:block;width:100%;margin-bottom:8px;' });
       repair.addEventListener('click', event => {
         event.stopPropagation();
         if ((this.depth || 0) !== depth || !Elevators.repair(this.save)) return;
@@ -55,10 +44,7 @@ class SceneElevators {
       }
     }
     for (const floor of destinations) {
-      const button = mkBtn(floor === 0 ? surfaceLabel : `Floor ${floor}`, true);
-      button.style.display = 'block';
-      button.style.width = '100%';
-      button.style.marginBottom = '8px';
+      const button = mkBtn(floor === 0 ? surfaceLabel : `Floor ${floor}`, { variant: 'primary', css: 'display:block;width:100%;margin-bottom:8px;' });
       button.addEventListener('click', event => {
         event.stopPropagation();
         if ((this.depth || 0) !== depth) { wrap.remove(); return; }
@@ -74,9 +60,6 @@ class SceneElevators {
       });
       box.appendChild(button);
     }
-    const leave = mkBtn('Leave', { variant: 'ghost' });
-    leave.addEventListener('click', event => { event.stopPropagation(); wrap.remove(); });
-    box.appendChild(leave);
     mount();
   }
 

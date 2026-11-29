@@ -27,13 +27,23 @@
 //   interactTap(scene, sx, sy)  — top-level dispatcher; MapScene.handleWorldTap forwards to this
 
 // Successful kit work shares the same retain roll for traps and obstacles.
-function finishTrapKit(ctx, action) {
+function finishTrapKit(ctx, action, persist = false) {
   const { scene, save, sx, sy } = ctx;
   const kept = Math.random() < TRAP_KIT_KEEP_CHANCE;
   if (!kept) consumeSelected(save);
+  if (persist) persistSave(save);
   ctx.dirty = true;
   scene.buildInventoryDOM();
   scene.flash(`${action}; kit ${kept ? 'kept' : 'used'}`, sx, sy);
+}
+
+// Spend one offered item (golden berry, poisonberry, sugar potion) and refresh UI.
+function spendOfferedItem(ctx, flashMsg) {
+  consumeSelected(ctx.save);
+  ctx.scene.buildInventoryDOM();
+  persistSave(ctx.save);
+  if (flashMsg) ctx.scene.flash(flashMsg, ctx.sx, ctx.sy);
+  return true;
 }
 
 // Decrement the selected inventory stack by `n` (default 1). If it hits zero,
@@ -163,20 +173,20 @@ function findItemInTapCell(scene, layer, wm, accept) {
   return best;
 }
 
-// Resolve visible architecture to its owning object, even when the roof is
-// drawn over another ground cell. Never redirect to a nearby unrelated house.
-function buildingTapTarget(scene, sx, sy) {
-  const key = typeof Render !== 'undefined' ? Render.buildingHit?.(scene, sx, sy) : null;
-  if (!key) return null;
+function findVisibleBuilding(scene, id, includeTemple = false) {
   let target = null;
   WorldGen.forEachItem('objects', o => {
-    if (o.id !== key || (!isBuilding(o.kind) && o.kind !== 'temple')) return;
+    if (o.id !== id || (!isBuilding(o.kind) && !(includeTemple && o.kind === 'temple'))) return;
     if (typeof HiddenObjects !== 'undefined' && HiddenObjects.isHidden(scene.save, o)) return;
     if (typeof Visibility !== 'undefined' && Visibility.hidden(scene, o.x, o.y, true)) return;
     target = o;
     return true;
   });
   return target;
+}
+function buildingTapTarget(scene, sx, sy) {
+  const key = typeof Render !== 'undefined' ? Render.buildingHit?.(scene, sx, sy) : null;
+  return key ? findVisibleBuilding(scene, key, true) : null;
 }
 
 // Nearest item in a WorldGen layer to (px, py) within reach that passes
@@ -234,32 +244,8 @@ function tooFar(ctx, x, y) {
   return true;
 }
 
-// Named terrain-type codes. Mirrors WorldGen.T (the uint8 cell.type enum from
-// worldgen.js) so the inline `cell.type === N` comparisons in the handlers
-// below read by name instead of by magic integer. Values are identical to the
-// shared enum; we snapshot the members interact.js actually compares against.
-// (WorldGen is a runtime global — same source these handlers already read
-// WorldGen.tileCache / .Z / .forEachItem from.)
-const TERRAIN = {
-  WATER: WorldGen.T.WATER,                   // 3
-  ROAD: WorldGen.T.ROAD,                     // 7
-  PATH: WorldGen.T.PATH,                     // 8
-  BUILDING: WorldGen.T.BUILDING,             // 9
-  ROCK: WorldGen.T.ROCK,                     // 10
-  BUILDING_MED: WorldGen.T.BUILDING_MED,     // 11
-  BUILDING_LARGE: WorldGen.T.BUILDING_LARGE, // 12
-  ROAD_LG: WorldGen.T.ROAD_LG,               // 13
-  ROAD_MD: WorldGen.T.ROAD_MD,               // 14
-  COMMERCIAL: WorldGen.T.COMMERCIAL,         // 16
-  INDUSTRIAL: WorldGen.T.INDUSTRIAL,         // 17
-  PIER: WorldGen.T.PIER,                     // 23
-  CAVE_FLOOR: WorldGen.T.CAVE_FLOOR,         // 24
-  CAVE_WALL: WorldGen.T.CAVE_WALL,           // 25
-  CAVE_LAVA: WorldGen.T.CAVE_LAVA,           // 26
-  EXCLUSION_ROCK: WorldGen.T.EXCLUSION_ROCK, // 32
-  ROCKY_GROUND: WorldGen.T.ROCKY_GROUND,       // 33
-  TAR_YARD: WorldGen.T.TAR_YARD,             // 31
-};
+// Named terrain-type codes from worldgen.js.
+const TERRAIN = WorldGen.T;
 
 // Flavor label per NON-TILLABLE terrain code (the 'flavor' handler below).
 // Every code in app.js' NON_TILLABLE set needs an entry here: a missing one
@@ -363,15 +349,10 @@ function tillBlockerLine(o) {
 
 // What world object (a wild plant, or a tree / rock / chest / building …)
 // stands on the cell centred at (cwmx, cwmy), as the player's line — or null
-// when the ground is clear. Spent objects leave their cell unless their
-// profile keeps broken art. The one "is something lying here?" scan, shared
-// by the till and the campfire.
-function groundObjectBlocker(scene, save, cwmx, cwmy, cellHalfM) {
-  const spent = spentSets(scene, save);
+// when the ground is clear.
+function groundObjectBlocker(scene, save, cwmx, cwmy, cellHalfM, spent = spentSets(scene, save)) {
   const inCell = o => Math.abs(o.x - cwmx) < cellHalfM && Math.abs(o.y - cwmy) < cellHalfM;
   for (const e of WorldGen.tileCache.values()) {
-    // What STANDS, as drawn (Render.wildplantView): a picked berry bush stays
-    // a bare bush and holds its cell like any other.
     const wp = (e.wildplants || []).map(wp => inCell(wp) && Render.wildplantView(wp, spent)).find(Boolean);
     if (wp) return wp._pickedRemnant ? 'A bush stands here.' : `Pick ${cropName(wp.crop)} first.`;
     const oo = (e.objects || []).find(o =>
@@ -379,6 +360,40 @@ function groundObjectBlocker(scene, save, cwmx, cwmy, cellHalfM) {
     if (oo) return tillBlockerLine(oo);
   }
   return null;
+}
+
+// Unified occupancy and blocker check for placements and tilling.
+// Returns { free, blocker, at, entry, spent } according to opts.
+function cellPlacementState(scene, cellKey, cwmx, cwmy, opts = {}) {
+  const save = opts.save || scene.save;
+  const at = opts.at || cellOccupants(scene, save, cwmx, cwmy);
+  const surface = PlacedFloor.isSurface(scene.depth);
+  const entry = opts.entry ?? (opts.cell ? WorldGen.tileCache.get(WorldGen.tileKey(opts.cell.tx, opts.cell.ty)) : null);
+  const spent = opts.spent || spentSets(scene, save);
+  const piece = opts.piece || { x: cwmx, y: cwmy };
+  let blocker = at.furnitureIdx >= 0 ? 'Furniture stands here.' : null;
+  if (at.fireIdx >= 0 || at.scarecrowIdx >= 0 || at.magicTrapIdx >= 0) blocker = 'Something stands here.';
+  if (opts.checkPlacedRock && (!opts.surfaceOnlyRock || surface) && scene.placedRockSet?.has(cellKey)) {
+    blocker = 'Your own stone fence.';
+  }
+  if (!blocker && at.plantedIdx >= 0) blocker = `${cropName(save.planted[at.plantedIdx].crop)} grows here.`;
+  if (!blocker && opts.checkGroundBlocker) blocker = groundObjectBlocker(scene, save, cwmx, cwmy, opts.half ?? at.half, spent);
+  let free = !blocker;
+  if (free && opts.checkTilled && (!opts.surfaceOnlyTilled || surface) && scene.tilledSet?.has(cellKey)) free = false;
+  if (free && opts.checkCanLay && !(entry && typeof Traps !== 'undefined' && Traps.canLay(entry, opts.cell.ix, opts.cell.iy))) free = false;
+  if (free && opts.checkTrap && typeof Traps !== 'undefined' && Traps.trapAt(entry, opts.cell.ix, opts.cell.iy)) free = false;
+  if (free && opts.checkHomeFirepit && surface && save.homeFirepit && SpawnOwnership.overlaps(scene, piece, save.homeFirepit)) free = false;
+  if (free && opts.checkBurnedGround && spent.burnedGround?.(piece)) free = false;
+  if (free && opts.overlapLayers) {
+    const host = opts.ignoreHomeHost && scene.homeInside?.(cwmx, cwmy) ? save.starterShopId : null;
+    const occupied = o => !(host && o.id === host && isBuilding(o.kind))
+      && !isSpent(o, spent) && SpawnOwnership.overlaps(scene, piece, o);
+    if (opts.overlapLayers.some(list => WorldGen.forEachItem(list, occupied))) free = false;
+    if (free && opts.checkTreasure && entry?.treasure && occupied(entry.treasure)) free = false;
+    if (free && opts.checkSavedLists && [save.fruittrees, save.barricades].some(list =>
+      PlacedFloor.forDepth(list, scene.depth).some(occupied))) free = false;
+  }
+  return { free, blocker, at, entry, spent };
 }
 
 // Turning a cell's soil ends the regrowth of every cleared wild plant on it
@@ -545,37 +560,37 @@ function grantTreasureRoll(scene, save, sx, sy, mark, contextKey = 'treasure:def
   }
 }
 
-// Shared "drop a held item onto an empty tillable cell" path for the
-// place-scarecrow / place-rock handlers — they were ~95% identical (same
-// tilled/occupied guards, same 0.1m overlap epsilon against save.planted,
-// same consume → persist → flash). Differences are passed in:
-//   itemId     — the selected inventory id that arms this placement
-//   ground     — optional cell predicate (default isTillableCell): which
-//                terrain takes this placement
-//   energyKey  — optional ENERGY_COST key spent on success (rock costs energy,
-//                scarecrow is free); spend failure consumes the tap (returns
-//                true) without placing, exactly like the inline version did
-//   extraGuard — optional predicate (ctx) ⇒ bool; an additional "already
-//                occupied" check beyond the planted-overlap one (scarecrow
-//                also rejects an existing scarecrow on the cell)
-//   place      — performs the actual placement + persistence side effects
-//   flashMsg   — the success flash text
-// Returns the handler result (false = not this handler, true = consumed).
-function placeOnEmptyCell(ctx, { itemId, energyKey, ground = isTillableCell, extraGuard, place, flashMsg }) {
+// Shared "place a held item onto an empty cell" driver for furniture,
+// scarecrow, campfire, magic trap, barricade, wand-sow, and stone placements.
+// Returns false when the item is not selected (or guard fails without failMsg),
+// true when consumed.
+function placeOnEmptyCell(ctx, {
+  itemId, energyKey, ground = isTillableCell, extraGuard, failMsg, spend, place, flashMsg,
+}) {
   const { scene, save, sx, sy, cell, cellKey } = ctx;
   const sel = getSelectedSlot(save);
   const selItem = sel ? ITEM_BY_ID[sel.id] : null;
-  if (!(selItem && selItem.id === itemId && (sel.count ?? 0) > 0 &&
-        ground(cell) && occupantsOf(ctx).furnitureIdx < 0 && !(PlacedFloor.isSurface(scene.depth) && scene.tilledSet.has(cellKey)) &&
-        (!extraGuard || extraGuard(ctx)) && !occupantsOf(ctx).plantedHere)) {
+  if (!(selItem && selItem.id === itemId && (sel.count ?? 0) > 0)) return false;
+  const ok = ground(cell, ctx)
+    && occupantsOf(ctx).furnitureIdx < 0
+    && !(PlacedFloor.isSurface(scene.depth) && scene.tilledSet?.has(cellKey))
+    && !occupantsOf(ctx).plantedHere
+    && (!extraGuard || extraGuard(ctx));
+  if (!ok) {
+    if (failMsg) {
+      const msg = typeof failMsg === 'function' ? failMsg(ctx) : failMsg;
+      scene.flash(msg, sx, sy);
+      return true;
+    }
     return false;
   }
   if (energyKey && !scene.spendEnergy(ENERGY_COST?.[energyKey] ?? 0, sx, sy)) return true;
   place(ctx);
-  consumeSelected(save);
+  if (spend) spend(ctx, sel); else consumeSelected(save);
   ctx.dirty = true;
   scene.buildInventoryDOM();
-  scene.flash(flashMsg, sx, sy);
+  const msg = typeof flashMsg === 'function' ? flashMsg(ctx, sel) : flashMsg;
+  scene.flash(msg, sx, sy);
   return true;
 }
 
@@ -645,24 +660,14 @@ function furnitureGround(ctx) {
     entry.cellsPerEdge, cell.ix, cell.iy, WorldGen.spawnOptsOf(entry), 'minor');
 }
 
-function furnitureCellFree(ctx) {
-  const { scene, save, cell, cellKey, cwmx: x, cwmy: y } = ctx;
-  const at = occupantsOf(ctx), piece = { x, y }, spent = spentSets(scene, save);
-  if (at.furnitureIdx >= 0 || at.fireIdx >= 0 || at.scarecrowIdx >= 0
-      || at.magicTrapIdx >= 0 || at.plantedIdx >= 0) return false;
-  if (PlacedFloor.isSurface(scene.depth) && scene.placedRockSet?.has(cellKey)) return false;
-  if (PlacedFloor.isSurface(scene.depth) && save.homeFirepit
-      && SpawnOwnership.overlaps(scene, piece, save.homeFirepit)) return false;
-  const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-  if (typeof Traps !== 'undefined' && Traps.trapAt(entry, cell.ix, cell.iy)) return false;
-  const host = scene.homeInside?.(x, y) ? save.starterShopId : null;
-  const occupied = o => !(host && o.id === host && isBuilding(o.kind))
-    && !isSpent(o, spent) && SpawnOwnership.overlaps(scene, piece, o);
-  if (['objects', 'wildplants', 'extraTreasures', 'parkingTreasures'].some(list =>
-    WorldGen.forEachItem(list, occupied))) return false;
-  if (entry?.treasure && occupied(entry.treasure)) return false;
-  return ![save.fruittrees, save.barricades].some(list =>
-    PlacedFloor.forDepth(list, scene.depth).some(occupied));
+function furnitureCellFree(ctx, piece) {
+  return cellPlacementState(ctx.scene, ctx.cellKey, ctx.cwmx, ctx.cwmy, {
+    save: ctx.save, cell: ctx.cell, at: occupantsOf(ctx), piece,
+    checkPlacedRock: true, surfaceOnlyRock: true, checkHomeFirepit: true, checkTrap: true,
+    checkBurnedGround: !!piece,
+    overlapLayers: ['objects', 'wildplants', 'extraTreasures', 'parkingTreasures'],
+    ignoreHomeHost: true, checkTreasure: true, checkSavedLists: true,
+  }).free;
 }
 
 
@@ -721,7 +726,7 @@ const TAP_HANDLERS = [
     if (ctx.building) return false;
     const previous = ctx.grassOnly;
     ctx.grassOnly = true;
-    try { return TAP_HANDLERS.find(h => h.name === 'wildplant').try(ctx); }
+    try { return tryWildplant(ctx); }
     finally {
       if (previous === undefined) delete ctx.grassOnly;
       else ctx.grassOnly = previous;
@@ -783,13 +788,7 @@ const TAP_HANDLERS = [
       return true;
     };
     for (const entry of WorldGen.tileCache.values()) {
-      const r1 = tryClaim(entry.treasure);
-      if (r1 === true || r1 === 'far') return r1;
-      if (entry.parkingTreasures) for (const tr of entry.parkingTreasures) {
-        const r = tryClaim(tr);
-        if (r === true || r === 'far') return r;
-      }
-      if (entry.extraTreasures) for (const tr of entry.extraTreasures) {
+      for (const tr of [entry.treasure, ...(entry.parkingTreasures || []), ...(entry.extraTreasures || [])]) {
         const r = tryClaim(tr);
         if (r === true || r === 'far') return r;
       }
@@ -797,42 +796,29 @@ const TAP_HANDLERS = [
     return false;
   }},
 
-  // 0b) A coin. INSTANT BEATS WORKABLE (owner, Sep 2026): a tap that can
-  // be paid on the spot wins over one that would start a work wheel on the
-  // same cell — a coin lying on a rock, a tuft or beside an animal is picked
-  // up, not mined, pulled or caught. So the coin sits above the creature and
-  // wild-plant handlers, next to the X mark (also instant).
+  // 0b) A coin — instant pickup wins over workable targets on the same cell.
   { name: 'coindrop', try: (ctx) => {
     if (ctx.building) return false;
     const { scene, save, wm, sx, sy } = ctx;
     let bestEntry = null, bestIdx = -1, bestD2 = Infinity;
-    // Scan the 3×3 tile neighbourhood around the player (same set the
-    // renderer walks) — coins only live in loaded tiles.
-    const pc = scene.playerToWorldCell();
-    for (let dty = -1; dty <= 1; dty++) {
-      for (let dtx = -1; dtx <= 1; dtx++) {
-        const entry = WorldGen.tileCache.get(WorldGen.tileKey(pc.tx + dtx, pc.ty + dty));
-        if (!entry || !entry.coinDrops) continue;
-        const now = Date.now();
-        for (let i = 0; i < entry.coinDrops.length; i++) {
-          const c = entry.coinDrops[i];
-          if (c.expiresAt && c.expiresAt <= now) continue;
-          if (typeof Visibility !== 'undefined' && Visibility.hidden(scene, c.x, c.y)) continue;
-          if (!sameAbsCell(scene, wm.x, wm.y, c.x, c.y)) continue;
-          // Distance only picks a winner among coins sharing the tapped cell.
-          const d2 = distM2(c.x, c.y, wm.x, wm.y);
-          if (d2 < bestD2) { bestD2 = d2; bestEntry = entry; bestIdx = i; }
-        }
+    const pc = scene.playerToWorldCell(), now = Date.now();
+    eachTile3x3(pc.tx, pc.ty, (tx, ty) => {
+      const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
+      if (!entry?.coinDrops) return;
+      for (let i = 0; i < entry.coinDrops.length; i++) {
+        const c = entry.coinDrops[i];
+        if (c.expiresAt && c.expiresAt <= now) continue;
+        if (typeof Visibility !== 'undefined' && Visibility.hidden(scene, c.x, c.y)) continue;
+        if (!sameAbsCell(scene, wm.x, wm.y, c.x, c.y)) continue;
+        const d2 = distM2(c.x, c.y, wm.x, wm.y);
+        if (d2 < bestD2) { bestD2 = d2; bestEntry = entry; bestIdx = i; }
       }
-    }
+    });
     if (!bestEntry) return false;
-    // Player-reach gate — the cell test above is tap PRECISION (did you hit
-    // the coin?); without this a coin in a neighbour tile but outside the lit
-    // reach indicator could be grabbed (QC §7).
     const coin = bestEntry.coinDrops[bestIdx];
     if (tooFar(ctx, coin.x, coin.y)) return 'far';
     collectGroundCoin(scene, bestEntry, coin, null, sx, sy, save);
-    ctx.dirty = true;   // money changed — persist
+    ctx.dirty = true;
     return true;
   }},
 
@@ -938,34 +924,17 @@ const TAP_HANDLERS = [
     const likes = !!held && Pets.likes(target, held);
     const producerMeal = held && ITEM_BY_ID[held]?.crop
       && ITEM_BY_ID[held]?.kind === 'produce' && !!SpriteLayout.creatureProduce(target.kind);
-    // A GOLDEN BERRY, offered (CONSUMABLE_SPEC `charmsFoe`): an enemy takes
-    // the `charm` status for charmFeedMs — a minute less its tier squared in
-    // seconds (Combat.applyCharm: it fights beside you, and does not flee
-    // the net); a wild animal takes the calm of the same length. A kind too
-    // high to charm, or a pet, keeps the berry.
+    // A GOLDEN BERRY, offered (CONSUMABLE_SPEC `charmsFoe`): charms an enemy or calms a wild animal.
     if (!isTame && CONSUMABLE_SPEC[held]?.charmsFoe) {
       const ms = charmFeedMs(target.kind);
       const took = ms > 0 && (Combat.isEnemy(target) ? Combat.applyCharm(target, Date.now(), ms) : Combat.calm(target, ms));
-      if (took) {
-        consumeSelected(save);
-        scene.buildInventoryDOM();
-        persistSave(save);
-        scene.flash(`Charmed — ${Math.round(ms / 1000)} s`, sx, sy);
-        return true;
-      }
+      if (took) return spendOfferedItem(ctx, `Charmed — ${Math.round(ms / 1000)} s`);
     }
-    // A POISONBERRY, offered: an enemy or a pet eats it and takes the poison
-    // the player would (CONSUMABLE_SPEC `feedsFoe` — Combat.poison, the
-    // Poison Flask's minute; a pet's bites come off its HP as an ally's).
-    // Ahead of the pet menu and a farm animal's produce meal, which would
-    // otherwise take it. Spent whether or not it was already poisoned.
+    // A POISONBERRY, offered: poisons an enemy or pet ahead of the pet menu / produce meal.
     if ((isTame || Combat.isEnemy(target)) && CONSUMABLE_SPEC[held]?.feedsFoe
       && CONSUMABLE_SPEC[held].condition === 'poison') {
       Combat.poison(target, performance.now(), 'player');
-      consumeSelected(save);
-      scene.buildInventoryDOM();
-      persistSave(save);
-      return true;
+      return spendOfferedItem(ctx);
     }
     if (isTame && (likes || !producerMeal)) {
       if (likes) {
@@ -973,23 +942,16 @@ const TAP_HANDLERS = [
         confirmFeed(scene, food, target.kind, () => {
           const now = getSelectedSlot(save);
           if (now?.id !== food || !(now.count > 0) || !Pets.feed(save, target, food)) return;
-          consumeSelected(save);
-          scene.buildInventoryDOM();
-          persistSave(save);
+          spendOfferedItem(ctx);
           if (ITEM_BY_ID[food]?.petFood) scene.presentPetPleased(target.id, food);
           else scene.flashLoot('Favourite food: full energy', UI_GREEN, 1, food);
         });
       } else scene.presentPetMenu(target.id);
       return true;
     }
-    // THE SUGAR POTION, offered: a wild animal takes it and stays put (the
-    // `calm` status — Combat.calm refuses a foe, and the potion is kept).
+    // THE SUGAR POTION, offered: calms a wild animal (refuses a foe, potion kept).
     if (!isTame && held === 'sugar_potion' && Combat.calm(target, CONSUMABLE_SPEC.sugar_potion.durationMs)) {
-      consumeSelected(save);
-      scene.buildInventoryDOM();
-      persistSave(save);
-      scene.flash('Calm — it will not run', sx, sy);
-      return true;
+      return spendOfferedItem(ctx, 'Calm — it will not run');
     }
     // THE CATCH (owner, Oct 2026): GIVING a wild animal or an enemy its
     // favourite starts the attempt — nothing is prepared beforehand. The
@@ -1007,11 +969,7 @@ const TAP_HANDLERS = [
       const catchCost = effectiveCatchCost(save.relics);
       if (catchCost && !scene.spendEnergy(catchCost, sx, sy)) return true;
       const victim = target;
-      consumeSelected(save);
-      scene.buildInventoryDOM();
-      persistSave(save);
-      // The chicken has its own first-attempt story; other catches use the
-      // net story. After the spend, so an unaffordable attempt tells neither.
+      spendOfferedItem(ctx);
       scene._catchStory?.(victim);
       scene.startCatchProgress(victim, Pets.catchMs(save, victim), () => {
         if (Pets.canCatch(save, victim) && !(save.caught || []).includes(victim.id)) scene.catchCreature(victim, sx, sy);
@@ -1282,12 +1240,7 @@ const TAP_HANDLERS = [
       const selected = getSelectedSlot(save);
       if (rule?.disarmWithKit && selected?.id === 'trap_disarm_kit' && selected.count > 0) {
         save.picked = [...save.picked, wp.id];
-        const kept = Math.random() < TRAP_KIT_KEEP_CHANCE;
-        if (!kept) consumeSelected(save);
-        persistSave(save);
-        ctx.dirty = true;
-        scene.buildInventoryDOM();
-        scene.flash(`Dismantled. Kit ${kept ? 'kept' : 'used'}.`, sx, sy);
+        finishTrapKit(ctx, 'Dismantled', true);
         return true;
       }
       // Picking or starting to chop a grove's own mushroom wakes that grove's
@@ -1488,13 +1441,7 @@ const TAP_HANDLERS = [
     if (owner && entry?.buildingShapes?.some(s => s.key === owner && s.kind === 'temple')) return true;
     // Prefer the footprint's actual owner over a closer neighbouring door.
     if (owner) {
-      let building = null;
-      WorldGen.forEachItem('objects', o => {
-        if (o.id !== owner || !isBuilding(o.kind)) return;
-        if (typeof Visibility !== 'undefined' && Visibility.hidden(scene, o.x, o.y, true)) return;
-        building = o;
-        return true;
-      });
+      const building = findVisibleBuilding(scene, owner);
       if (building) return npcHouseFurnitureTap(ctx, building) || runInteractable(ctx, building);
     }
     const best = findClosestItem('objects', cwmx, cwmy, 30,
@@ -1585,11 +1532,12 @@ const TAP_HANDLERS = [
   }},
 
   { name: 'place-furniture', try: (ctx) => {
-    const { scene, save, sx, sy } = ctx, held = getSelectedSlot(save);
+    const { scene, save } = ctx, held = getSelectedSlot(save);
     const spec = held?.count > 0 && furnitureSpec(held.id);
     if (!spec) return false;
-    const placed = placeOnEmptyCell(ctx, {
+    return placeOnEmptyCell(ctx, {
       itemId: held.id, ground: () => furnitureGround(ctx), extraGuard: furnitureCellFree,
+      failMsg: "Can't place furniture here.",
       place: ({ cell, cwmx: x, cwmy: y }) => {
         const id = WorldGen.cellId(`placed_furniture_d${scene.depth || 0}`, cell.tx, cell.ty, cell.ix, cell.iy);
         const record = PlacedFloor.stampDepth({ id, itemId: held.id, x, y,
@@ -1603,31 +1551,21 @@ const TAP_HANDLERS = [
       },
       flashMsg: `${itemName(held.id)} placed.`,
     });
-    if (!placed) scene.flash("Can't place furniture here.", sx, sy);
-    return true;
   }},
 
   // 2-place-scarecrow) With scarecrow selected, drop one on an empty tillable cell.
   { name: 'place-scarecrow', try: (ctx) => placeOnEmptyCell(ctx, {
     itemId: 'scarecrow',
-    // Scarecrow placement is free (no energyKey). Extra guard: refuse if a
-    // scarecrow already sits on this cell (rock has no such per-cell list to
-    // check — placedRockSet membership is implied by the tilled/planted gates).
     extraGuard: (ctx) => !occupantsOf(ctx).scarecrowHere,
     place: ({ scene, save, cwmx, cwmy }) => {
-      // Tag the level so it renders / wards only here (see src/placed_floor.js).
       save.scarecrows.push(PlacedFloor.stampDepth({ x: cwmx, y: cwmy }, scene.depth));
     },
     flashMsg: '🪦 The scarecrow watches.',
   })},
 
-  // 2-extinguish-fire) Tap a placed campfire (any tap, any selection) to put it
-  // out. The coal already burned, so there's no refund — this just clears the
-  // cell. Runs before light-fire so tapping a fire never stacks a second one.
+  // 2-extinguish-fire) Tap a placed campfire (any tap, any selection) to put it out.
   { name: 'extinguish-fire', try: (ctx) => {
     const { scene, save, sx, sy } = ctx, at = occupantsOf(ctx);
-    // Only a fire lit on this level (cellOccupants) — fires are placeable
-    // underground (they ward slimes), so the GPS-mirror depth gate matters.
     if (at.fireIdx < 0) return false;
     const fire = save.fires[at.fireIdx];
     if (!Campfires.active(fire)) {
@@ -1650,30 +1588,18 @@ const TAP_HANDLERS = [
     return true;
   }},
 
-  // 2-light-fire) With flint selected, strike a campfire on any clear ground
-  // (isFireGroundCell — paved lots and cave floor too, not just soil) with
-  // nothing standing on it. The fire repels slimes within 4 m — the same way a
-  // scarecrow repels crows/deer — and slowly restores energy to anyone resting
-  // near it (see app.js). Flint is consumed; after 24 hours a smoking pit remains.
+  // 2-light-fire) With flint selected, strike a campfire on any clear ground.
   { name: 'light-fire', try: (ctx) => placeOnEmptyCell(ctx, {
     itemId: 'flint_shard',
     ground: isFireGroundCell,
-    extraGuard: (ctx) => {
-      const { scene, save, cellKey, cwmx, cwmy } = ctx, at = occupantsOf(ctx);
-      if (at.fireHere || at.scarecrowIdx >= 0 || at.magicTrapIdx >= 0) return false;
-      if (PlacedFloor.isSurface(scene.depth) && scene.placedRockSet?.has(cellKey)) return false;
-      return !groundObjectBlocker(scene, save, cwmx, cwmy, at.half);
-    },
+    extraGuard: (ctx) => cellPlacementState(ctx.scene, ctx.cellKey, ctx.cwmx, ctx.cwmy, {
+      save: ctx.save, at: occupantsOf(ctx), checkPlacedRock: true, surfaceOnlyRock: true, checkGroundBlocker: true,
+    }).free,
     place: ({ scene, save, cwmx, cwmy }) => {
-      // Share the saved ring's anchor, including a legacy save that has not
-      // yet had its firepit centred by ensureStarterTrailerObject.
       const pit = save.homeFirepit;
       const spot = pit && PlacedFloor.isSurface(scene.depth) && sameAbsCell(scene, pit.x, pit.y, cwmx, cwmy)
         ? pit : { x: cwmx, y: cwmy };
-      // Tag the level so it renders / wards only here (see src/placed_floor.js).
       save.fires.push(Campfires.light(PlacedFloor.stampDepth({ x: spot.x, y: spot.y }, scene.depth)));
-      // The FIRST fire a save ever lights tells its story. A busy screen
-      // returns false unmarked (the story ledger), so the next fire asks again.
       scene._storySplashOnce?.('fire', {
         art: 'fire_first',
         title: 'First fire',
@@ -1683,72 +1609,49 @@ const TAP_HANDLERS = [
     flashMsg: '🔥 The fire crackles.',
   })},
 
-  // 2-place-magic-trap) With a Magic Trap selected, set it on an empty cell in
-  // reach (reach is cell-resolve's gate). PLACED-bucket state: save.magicTraps
-  // = [{ id, x, y, depth }], the id from the cell (Traps.magicTrapId — tile +
-  // local cell + level), never a clock. Not placeOnEmptyCell: that asks for
-  // TILLABLE ground, and cave floor is not — the trap's home is the dark. The
-  // cell test is the one a snare goes down by (Traps.canLay: walkable, off
-  // the drawn road, not under a seated object, no trap there already) — one
-  // question, "can a trap sit here", whoever is setting it — plus the placed
-  // things only the save knows about: a crop, a tilled bed, a fire, a
-  // scarecrow, another magic trap. app.js _tickMagicTraps springs it.
-  { name: 'place-magic-trap', try: (ctx) => {
-    const { scene, save, sx, sy, cell, cellKey, cwmx, cwmy } = ctx;
-    if (typeof Traps === 'undefined') return false;
-    const sel = getSelectedSlot(save);
-    if (!(sel && sel.id === 'magic_trap' && (sel.count ?? 0) > 0)) return false;
-    const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-    const at = occupantsOf(ctx);
-    const free = !!entry && Traps.canLay(entry, cell.ix, cell.iy)
-      && !(PlacedFloor.isSurface(scene.depth) && scene.tilledSet?.has(cellKey))
-      && at.plantedIdx < 0 && at.fireIdx < 0 && at.scarecrowIdx < 0 && at.magicTrapIdx < 0 && at.furnitureIdx < 0;
-    if (!free) { scene.flash("can't set a trap here", sx, sy); return true; }
-    save.magicTraps.push(PlacedFloor.stampDepth({
-      id: Traps.magicTrapId(scene.depth, cell.tx, cell.ty, cell.ix, cell.iy),
-      x: cwmx, y: cwmy,
-    }, scene.depth));
-    consumeSelected(save);
-    ctx.dirty = true;
-    scene.buildInventoryDOM();
-    scene.flash('✨ The trap is set.', sx, sy);
-    return true;
-  }},
+  // 2-place-magic-trap) With a Magic Trap selected, set it on an empty cell in reach.
+  { name: 'place-magic-trap', try: (ctx) => typeof Traps !== 'undefined' && placeOnEmptyCell(ctx, {
+    itemId: 'magic_trap',
+    ground: () => true,
+    extraGuard: (ctx) => cellPlacementState(ctx.scene, ctx.cellKey, ctx.cwmx, ctx.cwmy, {
+      save: ctx.save, cell: ctx.cell, at: occupantsOf(ctx), checkCanLay: true,
+    }).free,
+    failMsg: "can't set a trap here",
+    place: ({ scene, save, cell, cwmx, cwmy }) => {
+      save.magicTraps.push(PlacedFloor.stampDepth({
+        id: Traps.magicTrapId(scene.depth, cell.tx, cell.ty, cell.ix, cell.iy),
+        x: cwmx, y: cwmy,
+      }, scene.depth));
+    },
+    flashMsg: '✨ The trap is set.',
+  })},
 
-  // A crafted barricade is the same obstacle as a road barricade. It may
-  // occupy safe ground on its own level, with no other placement on the cell.
+  // A crafted barricade occupies safe ground on its own level with no other placement.
   { name: 'place-barricade', try: (ctx) => {
-    const { scene, save, sx, sy, cell, cellKey, cwmx, cwmy } = ctx;
-    const sel = getSelectedSlot(save);
-    if (!(sel?.id === 'barricade' && sel.count > 0)) return false;
-    const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-    const at = occupantsOf(ctx), spent = spentSets(scene, save);
-    const id = WorldGen.cellId(`placed_barricade_d${scene.depth || 0}`, cell.tx, cell.ty, cell.ix, cell.iy);
-    const piece = WorldGen.makeWildplant('barricade', cwmx, cwmy, id,
-      { playerOwned: true, placed: true, depth: scene.depth || 0 });
-    const blocked = ['objects', 'wildplants'].some(list =>
-      WorldGen.forEachItem(list, o => !isSpent(o, spent) && SpawnOwnership.overlaps(scene, piece, o)));
-    const free = !!entry && typeof Traps !== 'undefined' && Traps.canLay(entry, cell.ix, cell.iy)
-      && !spent.burnedGround?.(piece) && !blocked
-      && !(PlacedFloor.isSurface(scene.depth) && (scene.tilledSet?.has(cellKey) || scene.placedRockSet?.has(cellKey)))
-      && at.plantedIdx < 0 && at.fireIdx < 0 && at.scarecrowIdx < 0 && at.magicTrapIdx < 0 && at.furnitureIdx < 0;
-    if (!free) { scene.flash("Can't place a barricade here.", sx, sy); return true; }
-    commitPlacedWildplant(save, entry, piece);
-    consumeSelected(save);
-    ctx.dirty = true;
-    scene.buildInventoryDOM();
-    scene.flash('Barricade placed.', sx, sy);
-    return true;
+    let state, piece;
+    return placeOnEmptyCell(ctx, {
+      itemId: 'barricade',
+      ground: () => true,
+      extraGuard: ({ scene, save, cell, cellKey, cwmx, cwmy }) => {
+        const id = WorldGen.cellId(`placed_barricade_d${scene.depth || 0}`, cell.tx, cell.ty, cell.ix, cell.iy);
+        piece = WorldGen.makeWildplant('barricade', cwmx, cwmy, id,
+          { playerOwned: true, placed: true, depth: scene.depth || 0 });
+        state = cellPlacementState(scene, cellKey, cwmx, cwmy, {
+          save, cell, at: occupantsOf(ctx), piece, checkCanLay: true,
+          checkPlacedRock: true, surfaceOnlyRock: true, checkBurnedGround: true,
+          overlapLayers: ['objects', 'wildplants'],
+        });
+        return state.free;
+      },
+      failMsg: "Can't place a barricade here.",
+      place: ({ save }) => commitPlacedWildplant(save, state.entry, piece),
+      flashMsg: 'Barricade placed.',
+    });
   }},
 
-  // 2-wand-sow) With a sowing wand selected (items.js WAND_SPEC `sows`), tap
-  // ground a hoe would take (isTillableCell, the 'minor' spawn policy,
-  // outdoors on the surface) and a free cell grows the row's crop for one
-  // charge. Occupied ground, or a resting wand (its wait shown), is refused
-  // with a flash; the wand itself is never spent. Taps on props, creatures and crops were
-  // claimed by their own handlers above.
+  // 2-wand-sow) With a sowing wand selected (WAND_SPEC `sows`), grow its crop for one charge.
   { name: 'wand-sow', try: (ctx) => {
-    const { scene, save, sx, sy, cell, cellKey, cwmx, cwmy } = ctx;
+    const { scene, save, sx, sy, cell, cwmx, cwmy } = ctx;
     const sel = getSelectedSlot(save);
     const spec = sel && typeof WAND_SPEC !== 'undefined' ? WAND_SPEC[sel.id] : null;
     if (!(spec?.sows && sel.count > 0)) return false;
@@ -1759,21 +1662,18 @@ const TAP_HANDLERS = [
       return true;
     }
     const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
-    if (!wandSowable(ctx, entry)) { scene.flash(`${name} won't grow here.`, sx, sy); return true; }
     const id = WorldGen.cellId(`sown_${spec.sows}`, cell.tx, cell.ty, cell.ix, cell.iy);
     const piece = WorldGen.makeWildplant(spec.sows, cwmx, cwmy, id,
       { playerOwned: true, placed: true, depth: 0 });
-    if (!furnitureCellFree(ctx) || scene.tilledSet?.has(cellKey)
-        || spentSets(scene, save).burnedGround?.(piece)) {
-      scene.flash(`${name} won't grow here.`, sx, sy);
-      return true;
-    }
-    spendWandCharge(save, sel.id);
-    commitPlacedWildplant(save, entry, piece);
-    ctx.dirty = true;
-    scene.buildInventoryDOM();
-    scene.flash(`${name} grows · ${wandChargesLeft(save, sel.id)} left`, sx, sy);
-    return true;
+    return placeOnEmptyCell(ctx, {
+      itemId: sel.id,
+      ground: () => wandSowable(ctx, entry),
+      extraGuard: (ctx) => furnitureCellFree(ctx, piece),
+      failMsg: `${name} won't grow here.`,
+      spend: () => spendWandCharge(save, sel.id),
+      place: () => commitPlacedWildplant(save, entry, piece),
+      flashMsg: () => `${name} grows · ${wandChargesLeft(save, sel.id)} left`,
+    });
   }},
 
   // 2-place-rock) With rockfruit selected, drop a stone on an empty tillable cell.
@@ -2113,30 +2013,22 @@ const TAP_HANDLERS = [
       return true;
     }
     if (!ctx.plantEnergyPaid && !scene.spendEnergy(ENERGY_COST?.plant ?? 0, sx, sy)) return true;
+    const finishPlant = (msg) => {
+      Inventory.remove(save, sel.id, 1);
+      ctx.dirty = true;
+      scene.buildInventoryDOM();
+      scene.flash(msg, sx, sy);
+      scene.questEvent?.('plant');
+      return true;
+    };
     if (item.plants === 'creeping_vine') {
       if (!CreepingVines.plant(scene, cwmx, cwmy)) return true;
       scene.tilledSet.delete(cellKey);
       Crops.clearBedQuality(save, cellKey);
-      Inventory.remove(save, sel.id, 1);
-      ctx.dirty = true;
-      scene.buildInventoryDOM();
-      scene.flash('Toxic vine planted.', sx, sy);
-      scene.questEvent?.('plant');
-      return true;
+      return finishPlant('Toxic vine planted.');
     }
-
     if (item.plants) {
-      // Plant a sapling → a growing tree (persisted in save.fruittrees,
-      // re-injected per tile in spawnInTile). TWO kinds share this path and
-      // this list:
-      //   `plants:'tree'` (the ACORN) → a `tree` object: timber, chopped for
-      //       wood like any other, its growth stage read off planted_t by
-      //       util.js treeGrowthStage so the frame, the axe gate and the wood
-      //       yield all climb together over the same PLANTED_TREE_GROW_MS.
-      //   otherwise (apple / peach) → a `fruittree`: picked, not chopped. It
-      //       advances through the species sheet's life-cycle frames and bears
-      //       fruit at maturity (render.js fruittree spec + the fruittree
-      //       harvest handler).
+      // Plant a sapling (`plants:'tree'` → timber tree, else `fruittree`).
       const asTree = item.plants === 'tree';
       const id = `${asTree ? 'ptr' : 'pft'}_${Math.round(cwmx)}_${Math.round(cwmy)}`;
       const planted_t = Date.now();
@@ -2144,54 +2036,26 @@ const TAP_HANDLERS = [
         save.fruittrees.push({ x: cwmx, y: cwmy, species: item.grows, planted_t, id,
                                ...(asTree ? { kind: 'tree' } : {}) });
       }
-      // It's a tree now, not soil - drop the tilled marker and its bed quality.
       scene.tilledSet.delete(cellKey);
       Crops.clearBedQuality(save, cellKey);
-      // Inject the growing fruittree straight into the covering tile's LIVE
-      // cache entry (mirrors spawnInTile's fruittree block) so it appears at
-      // once. Deleting the cache entry would drop
-      // the tile's ground `grid`, so the synchronous ground render fell back to
-      // grass for every cell (the "whole landscape goes green" crash) until the
-      // async loadTile re-fetched the tile. See render.js GRASS_FALLBACK_COLOR.
       const tEdge = scene.tileEdgeM;
-      const tx = Math.floor(cwmx / tEdge), ty = Math.floor(cwmy / tEdge);
-      const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
+      const entry = WorldGen.tileCache.get(WorldGen.tileKey(Math.floor(cwmx / tEdge), Math.floor(cwmy / tEdge)));
       if (entry) {
         entry.objects = entry.objects || [];
         if (!entry.objects.some(o => o.id === id)) {
           entry.objects.push(asTree
             ? WorldGen.makeObject('tree', cwmx, cwmy, id, { planted: true, planted_t })
-            : WorldGen.makeObject('fruittree', cwmx, cwmy, id,
-                { species: item.grows, planted: true, planted_t }));
+            : WorldGen.makeObject('fruittree', cwmx, cwmy, id, { species: item.grows, planted: true, planted_t }));
         }
       }
-      Inventory.remove(save, sel.id, 1);
-      ctx.dirty = true;
-      scene.buildInventoryDOM();
-      // NAMES, not ids — 'planted apple sapling' read as a stray database row
-      // beside every other loot toast (QC_RULES §4). The tree branch says what
-      // it will become, since a bare 'a tree' is the one plant whose payoff is
-      // days away and needs to read as deliberate.
-      scene.flash(asTree ? `\ud83c\udf31 Timber tree planted — ${shortDuration(PLANTED_TREE_GROW_MS)}.`
-                         : `\ud83c\udf31 ${cropName(item.grows)} sapling planted.`, sx, sy);
-      scene.questEvent?.('plant');
-      return true;
+      return finishPlant(asTree ? `\ud83c\udf31 Timber tree planted — ${shortDuration(PLANTED_TREE_GROW_MS)}.`
+        : `\ud83c\udf31 ${cropName(item.grows)} sapling planted.`);
     }
-    // The crop takes the bed's quality with it — the hoe tier that tilled this
-    // cell (Crops.takeBedQuality clears the cell's entry as it hands it over).
     save.planted.push({ x: cwmx, y: cwmy, crop: item.grows, stage: 0, watered_t: 0,
       depth: scene.depth ?? 0, qualBoost: Crops.takeBedQuality(save, cellKey),
       ...(planter ? { planter: planter.id } : {}) });
     Crops.invalidateSpatialIndex(save);
-    Inventory.remove(save, sel.id, 1);
-    ctx.dirty = true;
-    scene.buildInventoryDOM();
-    // 'planted rainberry' → 'Planted Rainberry — water it.' The nudge is the
-    // point: a seed does nothing at all until its first watering, and this is
-    // the moment the player is looking at the cell.
-    scene.flash(`\ud83c\udf31 ${cropName(item.grows)} — water it.`, sx, sy);
-    scene.questEvent?.('plant');
-    return true;
+    return finishPlant(`\ud83c\udf31 ${cropName(item.grows)} — water it.`);
   }},
 
   // A selected seed prepares ground: a map tap on bare soil in reach, or the
@@ -2209,34 +2073,22 @@ const TAP_HANDLERS = [
       return true;
     }
 
-    let blocker = at.furnitureIdx >= 0 ? 'Furniture stands here.' : null;
-    if (at.fireIdx >= 0 || at.scarecrowIdx >= 0 || at.magicTrapIdx >= 0) blocker = 'Something stands here.';
-    if (scene.placedRockSet.has(cellKey)) blocker = 'Your own stone fence.';
-    if (!blocker && at.plantedIdx >= 0) blocker = `${cropName(save.planted[at.plantedIdx].crop)} grows here.`;
-    if (!blocker) blocker = groundObjectBlocker(scene, save, cwmx, cwmy, at.half);
+    const { blocker } = cellPlacementState(scene, cellKey, cwmx, cwmy, {
+      save, at, checkPlacedRock: true, checkGroundBlocker: true,
+    });
     if (blocker) { scene.flash(blocker, sx, sy); return true; }
-    // Tilling runs a WORK WHEEL (startToolJob: the hoe's cost pre-spent and
-    // refunded on a cancel, the first furrow's story as the wheel starts).
-    // Duration follows the shared tool ladder via the hoe slot (bare hands
-    // 9s; a Hoe relic speeds it by tier). GRASSLAND-biome cells till in HALF
-    // the time (spec §cells).
     let tillMs = toolDurationMs(save.relics, 'hoe');
-    // Global 2× tilling speed-up — applied on top of the tool-tier ladder and
-    // the grassland half-time below, so every till is twice as fast everywhere.
     tillMs = Math.round(tillMs / 2);
     if (GRASSLAND_TILL.has(cell.type)) tillMs = Math.round(tillMs / 2);
-    // Hoe relic discounts (and sometimes zeroes out) the till cost.
     const tillCost = effectiveTillCost(save.relics) + (ENERGY_COST?.plant ?? 0);
     return startToolJob(ctx, { x: cwmx, y: cwmy, tool: 'hoe', durationMs: tillMs, cost: tillCost, action: 'till',
       after: (startingTier) => scene._barehandWorkStory?.('hoe', startingTier), onDone: () => {
-      // Work can outlive the selected stack or a tile repaint. Recheck the
-      // captured seed and target before changing soil or consuming anything.
-      const liveCell = scene.cellAt(cwmx, cwmy), live = cellOccupants(scene, save, cwmx, cwmy);
-      const free = (scene.depth ?? 0) === depth && liveCell.loaded && isTillableCell(liveCell)
-        && !scene.tilledSet.has(cellKey) && !scene.placedRockSet.has(cellKey)
-        && live.furnitureIdx < 0 && live.fireIdx < 0 && live.scarecrowIdx < 0
-        && live.magicTrapIdx < 0 && live.plantedIdx < 0
-        && !groundObjectBlocker(scene, save, cwmx, cwmy, live.half);
+      // Work can outlive the selected stack or a tile repaint. Recheck before changing soil.
+      const liveCell = scene.cellAt(cwmx, cwmy);
+      const state = cellPlacementState(scene, cellKey, cwmx, cwmy, {
+        save, checkTilled: true, checkPlacedRock: true, checkGroundBlocker: true,
+      });
+      const free = (scene.depth ?? 0) === depth && liveCell.loaded && isTillableCell(liveCell) && state.free;
       if (!free || Inventory.count(save, seedId) < 1 || toxic && !CreepingVines.plantSeat(scene, cwmx, cwmy)) {
         Energy.set(save, (save.energy ?? 0) + tillCost, Energy.maxEnergy(save));
         scene.updateEnergyDOM?.();
@@ -2246,15 +2098,10 @@ const TAP_HANDLERS = [
       }
       scene.tilledSet.add(cellKey);
       stopRegrowthUnder(save, cwmx, cwmy, at.half);
-      // The bed remembers the hoe that made it - that's the produce QUALITY a
-      // crop planted here will carry (Crops.bedQuality). A better hoe is
-      // therefore a better harvest, not just a cheaper one.
       Crops.setBedQuality(save, cellKey, save.relics?.hoe?.tier || 0);
       scene.questEvent?.('till');
-      TAP_HANDLERS.find(h => h.name === 'plant').try({ ...ctx, at: live,
-        plantSeedId: seedId, plantEnergyPaid: true });
+      tryPlant({ ...ctx, at: state.at, plantSeedId: seedId, plantEnergyPaid: true });
       persistSave(save);
-      // Now and then the hoe turns something up (items.js rollTillFind).
       const find = rollTillFind(Math.random, save.relics?.hoe?.tier || 0);
       if (find?.kind === 'treasure') {
         grantFoundTreasure(scene, save, sx, sy, '⛏', find.tier, '✨ BURIED TREASURE ✨');
@@ -2295,6 +2142,13 @@ function _tapDiag(scene, sx, sy, reason) {
   if (typeof scene.flash === 'function') scene.flash(`⚠ ${reason}`, sx, sy);
 }
 
+// Direct handler references avoid runtime TAP_HANDLERS.find(...) self-lookups.
+const TAP_HANDLER_BY_NAME = Object.fromEntries(TAP_HANDLERS.map(h => [h.name, h]));
+const tryWildplant = ctx => TAP_HANDLER_BY_NAME.wildplant.try(ctx);
+const tryCellResolve = ctx => TAP_HANDLER_BY_NAME['cell-resolve'].try(ctx);
+const tryPlant = ctx => TAP_HANDLER_BY_NAME.plant.try(ctx);
+const tryTill = ctx => TAP_HANDLER_BY_NAME.till.try(ctx);
+
 // The seed action works at the player's feet, never at the peek camera.
 function plantSelectedSeed(scene) {
   if (scene._busyWheel?.() || scene._zeroEnergyLocked?.()) return false;
@@ -2302,13 +2156,12 @@ function plantSelectedSeed(scene) {
   if (!selected || ITEM_BY_ID[selected.id]?.kind !== 'seed' || !(selected.count > 0)) return false;
   const wm = playerWorldM(scene), at = scene.worldMetersToScreen(wm.x, wm.y);
   const ctx = { scene, save: scene.save, wm, sx: at.x, sy: at.y, dirty: false, seedAction: true };
-  if (TAP_HANDLERS.find(h => h.name === 'cell-resolve').try(ctx)) return false;
+  if (tryCellResolve(ctx)) return false;
   if (!isTillableCell(ctx.cell) && !planterAt(ctx)) {
     scene.flash('Stand on clear soil to plant.', ctx.sx, ctx.sy);
     return false;
   }
-  const planted = TAP_HANDLERS.find(h => h.name === 'plant').try(ctx)
-    || TAP_HANDLERS.find(h => h.name === 'till').try(ctx);
+  const planted = tryPlant(ctx) || tryTill(ctx);
   if (ctx.dirty) persistSave(scene.save);
   return !!planted;
 }

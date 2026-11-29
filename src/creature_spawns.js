@@ -30,9 +30,8 @@
       const addPoint = (x, y) => {
         const tileX = Math.floor(x / edge), tileY = Math.floor(y / edge);
         if (tx != null && (tileX !== tx || tileY !== ty)) return;
-        const ix = Math.floor((x - tileX * edge) * N / edge);
-        const iy = Math.floor((y - tileY * edge) * N / edge);
-        if (ix >= 0 && iy >= 0 && ix < N && iy < N) occupied.add(iy * N + ix);
+        const idx = root.SpawnPipeline.tileCellIndex(x, y, tileX, tileY, edge, N);
+        if (idx >= 0) occupied.add(idx);
       };
       for (const object of entry?.objects || entry?.genObjects || [])
         if (root.PushBlocks?.isBlock(object)) addPoint(object.x, object.y);
@@ -53,23 +52,15 @@
   // Runtime events resolve their world point back to the generated tile so
   // summons, raised ghosts and hooked slimes read the same gate as generation.
   function gateAt(scene, x, y, kind, overrides) {
-    const edge = scene && (scene.tileEdgeM || scene.cellsPerTile * scene.cellM);
-    if (!(edge > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return false;
-    const tx = Math.floor(x / edge), ty = Math.floor(y / edge);
-    const entry = root.WorldGen.tileCache.get(root.WorldGen.tileKey(tx, ty));
-    return gateAtEntry(scene, entry, x, y, kind, overrides);
+    const at = root.SpawnPipeline.cellAtWorld(scene, x, y, { fallbackEdge: true });
+    return !!at && gateAtEntry(scene, at.entry, x, y, kind, overrides);
   }
   // Tile replay may run before its entry is published in the cache.
   function gateAtEntry(scene, entry, x, y, kind, overrides) {
-    const edge = entry?.tileEdgeM || scene?.tileEdgeM || scene?.cellsPerTile * scene?.cellM;
-    if (!entry || !(edge > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return false;
-    const tx = Math.floor(x / edge), ty = Math.floor(y / edge);
-    const measuredN = scene.cellM > 0 ? Math.round(edge / scene.cellM) : 0;
-    const N = entry.cellsPerEdge || scene.cellsPerTile || measuredN || 1;
+    const at = entry && root.SpawnPipeline.cellAtWorld(scene, x, y, { entry, fallbackEdge: true });
+    if (!at) return false;
+    const { tx, ty, N, ix: cx, iy: cy, i } = at;
     const grid = entry.grid || entry.baseGrid;
-    const cellM = edge / N;
-    const cx = Math.floor((x - tx * edge) / cellM);
-    const cy = Math.floor((y - ty * edge) / cellM);
     let opts = {
       ...(entry._spawnOpts || {}),
       ...(entry.roadMask ? { roadMask: entry.roadMask } : {}),
@@ -80,8 +71,7 @@
       ...(overrides || {}),
     };
     if (kind !== 'npc') {
-      const row = root.EnemyRoster?.get(kind);
-      const waterOnly = !!(row?.movement?.waterOnly || row?.rareBehaviour?.waterSpawn || row?.rareBehaviour?.amphibious);
+      const waterOnly = root.SpawnPipeline.isWaterOnly(kind);
       opts = passableOpts(scene, entry, { ...opts, waterOnly }, overrides?.creatureCells, tx, ty, true);
     }
     if (grid) return root.WorldGen.isSpawnCell(grid, N, N, cx, cy, opts, creatureSpawnClass(kind));
@@ -91,7 +81,6 @@
     // bits the partial entry already owns onto a one-cell grid.
     const cell = scene.cellAt ? scene.cellAt(x, y) : { loaded: true, type: root.WorldGen.T.GRASS };
     if (!cell?.loaded) return false;
-    const i = cy * N + cx;
     const one = (values, Type) => values && Type.of(values[i] || 0);
     const occupied = opts.occupied === null ? null
       : opts.occupied && opts.occupied.has(i) ? new Set([0]) : new Set();

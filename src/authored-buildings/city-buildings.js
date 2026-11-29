@@ -85,14 +85,14 @@
    ctx.fillStyle='#292627';ctx.fillRect(200,300,4,4);
   }
  }
- function sections(ring){const xs=[...new Set(ring.map(p=>p.x))].sort((a,b)=>a-b),ys=[...new Set(ring.map(p=>p.y))].sort((a,b)=>a-b),out=[];const inside=(x,y)=>{let v=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)v=!v;}return v;};for(let j=1;j<ys.length;j++){let start=null;for(let i=1;i<=xs.length;i++){const yes=i<xs.length&&inside((xs[i-1]+xs[i])/2,(ys[j-1]+ys[j])/2);if(yes&&start===null)start=xs[i-1];if(!yes&&start!==null){const prev=out.find(s=>s.x0===start&&s.x1===xs[i-1]&&s.y1===ys[j-1]);if(prev)prev.y1=ys[j];else out.push({x0:start,x1:xs[i-1],y0:ys[j-1],y1:ys[j]});start=null;}}}return out;}
  function build(template,spec,key,polygon){
   const W=spec.right-spec.left,H=(spec.base-spec.eave)/C,D=spec.depth*2;
-  const ring=(polygon||[[0,0],[W,0],[W,D],[0,D]]).map(p=>Array.isArray(p)?{x:p[0],y:p[1]}:{...p});validateFootprint(ring);if(ring[0].x===ring.at(-1).x&&ring[0].y===ring.at(-1).y)ring.pop();const signed=ring.reduce((s,p,i)=>{const q=ring[(i+1)%ring.length];return s+p.x*q.y-q.x*p.y;},0)/2;if(signed<0)ring.reverse();
-  const spans=sections(ring),faces=[],P=(x,y,z)=>({x,y,z}),UV=(x,y)=>[x,y+16];
+  const {ring,area}=AuthoredMesh.normalizeRing(polygon,[[0,0],[W,0],[W,D],[0,D]],{validate:true});
+  const spans=AuthoredMesh.sections(ring),faces=[],P=(x,y,z)=>({x,y,z}),UV=(x,y)=>[x,y+16];
   let trimStore=key==='city_storefront'&&!polygon;
   const cornerCuts=[p=>p.x+p.y*.5+(H-p.z)*C-6,p=>W-p.x+p.y*.5+(H-p.z)*C-6,p=>W-p.x+(D-p.y)*.5+(H-p.z)*C-2,p=>p.x+(D-p.y)*.5+(H-p.z)*C-2];
-  const poly=(ps,uv,kind='wall')=>{if(trimStore){let vs=ps.map((p,i)=>({...p,u:uv[i][0],v:uv[i][1]}));for(const distance of cornerCuts){const next=[];for(let i=0;i<vs.length;i++){const a=vs[i],b=vs[(i+1)%vs.length],da=distance(a),db=distance(b);if(da>=-1e-8)next.push(a);if((da<0&&db>0)||(da>0&&db<0)){const t=da/(da-db);next.push(Object.fromEntries(['x','y','z','u','v'].map(k=>[k,a[k]+t*(b[k]-a[k])])));}}vs=next;}ps=vs.map(({x,y,z})=>({x,y,z}));uv=vs.map(p=>[p.u,p.v]);}for(let i=1;i<ps.length-1;i++){const ix=[0,i,i+1],points=ix.map(j=>({...ps[j],tu:uv[j][0]/512,tv:uv[j][1]/1024}));faces.push({...template,points,projected:points.map(()=>({})),kind,feature:'body',sourceArt:true,layer:0,fallbackUV:[(spec.wall[0]+.5)/512,(spec.wall[1]+16.5)/1024],wallDirection:kind==='wall'?{x:points[1].x-points[0].x,y:points[1].y-points[0].y}:undefined});}};
+  const emit=AuthoredMesh.faceEmitter(faces,template,{fallbackUV:[(spec.wall[0]+.5)/512,(spec.wall[1]+16.5)/1024]});
+  const poly=(ps,uv,kind='wall')=>{if(trimStore){let vs=ps.map((p,i)=>({...p,u:uv[i][0],v:uv[i][1]}));for(const distance of cornerCuts)vs=clipPolygonHalfPlane(vs,distance,['x','y','z','u','v']);ps=vs.map(({x,y,z})=>({x,y,z}));uv=vs.map(p=>[p.u,p.v]);}emit(ps,uv,kind);};
   const constant=(ps,u=spec.wall[0]+.5,v=spec.wall[1]+.5,kind='wall')=>poly(ps,ps.map(()=>UV(u,v)),kind);
   const art=(ps,r,kind='wall')=>poly(ps,[UV(r[0]+r[2],r[1]+r[3]),UV(r[0],r[1]+r[3]),UV(r[0],r[1]),UV(r[0]+r[2],r[1])],kind);
   ring.forEach((a,i)=>{const b=ring[(i+1)%ring.length],L=Math.hypot(b.x-a.x,b.y-a.y),front=a.y===b.y&&a.x>b.x,at=(n,z,out=0)=>P(a.x+(b.x-a.x)*n/L+(b.y-a.y)*out/L,a.y+(b.y-a.y)*n/L-(b.x-a.x)*out/L,z),layout=sourceFacadeSlices(spec,L);
@@ -167,7 +167,7 @@
    box(x+2,y,w-4,d,H+8/C,H+24/C,[14,40,12,16],[14,40,12,2],false,[14,40,2,16]);
    box(x,y,w,d,H+24/C,H+36/C,[12,28,16,12],[12,26,16,2],false,[12,28,2,12]);
   }
-  faces.footprintInfo={polygon:ring,area:Math.abs(signed),physical:true,sections:spans.length,mode:spec.label};return faces;
+  faces.footprintInfo={polygon:ring,area,physical:true,sections:spans.length,mode:spec.label};return faces;
  }
  root.CityBuildings={specs,prepare,build};
 })(typeof window==='undefined'?globalThis:window);
