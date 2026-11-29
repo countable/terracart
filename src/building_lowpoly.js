@@ -497,7 +497,6 @@
   }
 
   // No-op stub until scene_create.js drops the call in Batch 3.
-  function prepareRogueWreck() {}
 
   function wreckInteriorSheet(scene) {
     if (scene.textures.exists('wreck_plinth')) return scene.textures.get('wreck_plinth');
@@ -1187,5 +1186,5 @@
     for (const obj of state.pool) { obj.visible = false; obj._lowpolyFaces = []; }
   }
   const covers = (scene, o) => active(scene) && (scene.depth ?? 0) === 0 && scene._lowpoly?.enabled && !!scene._lowpoly?.keys.has(o.id);
-  global.BuildingLowPoly = { prepareRogueWreck, placeShell, authoredOutline, LOOK, DOOR, streetDoor, edgeDoor, ringEdgeNearest, doorFaces, atlasFaces, ROLES, recipeFor, specialGeometry, interiorGeometry, geometry, triangulate, active, begin, add, update, offset, worldPieces, smokeMouths, clear, covers };
+  global.BuildingLowPoly = { placeShell, authoredOutline, LOOK, DOOR, streetDoor, edgeDoor, ringEdgeNearest, doorFaces, atlasFaces, ROLES, recipeFor, specialGeometry, interiorGeometry, geometry, triangulate, active, begin, add, update, offset, worldPieces, smokeMouths, clear, covers };
 })(window);

@@ -237,7 +237,7 @@ class SceneFire {
     const { x, y } = playerWorldM(this);
     const heading = Combat.shotHeading('bow', x, y, this.facing);
     const shot = Combat.spawnExplosiveFlask(x, y, heading, this.cellM,
-      Fog.REVEAL_CELLS * this.cellM, CONSUMABLE_SPEC.explosive_flask);
+      PotionEffects.REACH_CELLS * this.cellM, CONSUMABLE_SPEC.explosive_flask);
     if (!shot) return false;
     this.loosePlayerShot(shot);
     this._consumeSelected();

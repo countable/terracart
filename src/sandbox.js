@@ -1342,7 +1342,7 @@
     driveSteps(StreetVariants.paintTerrainSteps({ index, grid: entry.grid, N: c.cellsPerEdge,
       roadMask: spawnOpts.roadMask, spawnWhy: spawnOpts.spawnWhy, zone: entry.zone,
       streetGround: entry.streetGround, occupied: spawnOpts.occupied }));
-    driveSteps(StreetVariants.stampBanditStretchesSteps(index, entry.roadClass, c.cellsPerEdge, c.tx, c.ty));
+    index.roadClass = entry.roadClass;
     const dressing = StreetVariants.dress({ index, tx: c.tx, ty: c.ty, N: c.cellsPerEdge,
       tileEdgeM: c.tileEdgeM, grid: entry.grid, spawnOpts });
     // Zone layouts own their whole footprint, including empty pattern cells.

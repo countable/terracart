@@ -10,12 +10,12 @@
   test('discovery: stealthy uses current vision disc, never camera or explored history', () => {
     const s = scene();
     s.cameraM = { x: 200, y: 200 };
-    assert.truthy(HiddenObjects.reveal(s, object(Fog.REVEAL_CELLS, 0, { hidden: false, stealthy: true })));
-    assert.falsy(HiddenObjects.reveal(s, object(Fog.REVEAL_CELLS, 1, { hidden: false, stealthy: true })));
-    assert.falsy(HiddenObjects.reveal(s, object(Fog.REVEAL_CELLS + 1, 0, { hidden: false, stealthy: true })));
+    assert.truthy(HiddenObjects.reveal(s, object(PotionEffects.REACH_CELLS, 0, { hidden: false, stealthy: true })));
+    assert.falsy(HiddenObjects.reveal(s, object(PotionEffects.REACH_CELLS, 1, { hidden: false, stealthy: true })));
+    assert.falsy(HiddenObjects.reveal(s, object(PotionEffects.REACH_CELLS + 1, 0, { hidden: false, stealthy: true })));
   });
   test('discovery: perception reveals hidden things at vision and stays discovered after removing ring', () => {
-    const s = scene(), o = object(Fog.REVEAL_CELLS);
+    const s = scene(), o = object(PotionEffects.REACH_CELLS);
     assert.falsy(HiddenObjects.reveal(s, o));
     Inventory.add(s.save, 'perception_ring', 1);
     assert.truthy(HiddenObjects.reveal(s, o));

@@ -113,15 +113,15 @@ const FILES = [
   // Scenic paths, beaches and viewpoints. Pure, after street_variants.js like the page.
   'scenic.js',
   // Influence zones. Pure (reads WorldGen at CALL time), before worldgen.js like the page.
-  'zones.js', 'zone_variant_data.js', 'terrain.js', 'zone_variants.js', 'shrines.js', 'status_icons.js', 'buffs.js', 'zone_coverage.js', 'quarry_layout.js', 'zone_dressing.js', 'reef_layout.js',
-  'enemy_protocol.js', 'weather_codes.js', 'multiplayer.js', 'weather.js', 'placed_floor.js', 'campfires.js', 'coords.js', 'fog.js', 'biome_profiles.js', 'habitat_spawns.js', 'environment_populations.js', 'rare_encounters.js', 'home.js', 'home_variant.js',
+  'zones.js', 'zone_variant_data.js', 'zone_variants.js', 'shrines.js', 'status_icons.js', 'buffs.js', 'zone_coverage.js', 'quarry_layout.js', 'zone_dressing.js', 'reef_layout.js',
+  'weather_codes.js', 'multiplayer.js', 'weather.js', 'placed_floor.js', 'campfires.js', 'coords.js', 'biome_profiles.js', 'habitat_spawns.js', 'environment_populations.js', 'rare_encounters.js', 'home.js', 'home_variant.js',
   // Traps — pure (reads WorldGen at CALL time); index.html puts it first, so do we.
   'traps.js', 'whirlwinds.js', 'hazard_falls.js', 'environment_hazards.js', 'waystones.js', 'pressure_traps.js', 'explosive_barrels.js', 'hives.js', 'spider_webs.js',
   'gas.js', 'mushroom_gas.js', 'creeping_vines.js',
   // Derelict lairs — pure, reads WorldGen at CALL time like traps.js.
   'lairs.js',
-  'dungeon_progression.js', 'elevators.js', 'arena.js', 'schoolyard_game.js', 'schoolyard_fields.js', 'cave_hazards.js', 'cave_areas.js', 'underground.js', 'underground_stories.js', 'geometry.js', 'gameplay_tiers.js', 'worldgen.js', 'save.js',
-  'compass_modules.js', 'art_atlas.js', 'selected_world_atlas.js', 'selected_item_art.js', 'items.js', 'inventory.js', 'energy.js', 'conditions.js', 'player_time.js', 'potion_effects.js', 'crops.js', 'rest.js', 'delivery.js', 'save_state.js', 'gear.js', 'comet_ring.js', 'rewards.js', 'shops_math.js', 'shops.js', 'egg_hatch.js', 'chest_themes.js', 'loot_contexts.js', 'rarity.js', 'loot.js',
+  'dungeon_progression.js', 'elevators.js', 'arena.js', 'cave_hazards.js', 'cave_areas.js', 'underground.js', 'underground_stories.js', 'gameplay_tiers.js', 'worldgen.js', 'save.js',
+  'compass_modules.js', 'art_atlas.js', 'selected_world_atlas.js', 'selected_item_art.js', 'items.js', 'inventory.js', 'energy.js', 'conditions.js', 'player_time.js', 'potion_effects.js', 'crops.js', 'rest.js', 'delivery.js', 'save_state.js', 'gear.js', 'rewards.js', 'shops_math.js', 'shops.js', 'egg_hatch.js', 'chest_themes.js', 'loot_contexts.js', 'rarity.js', 'loot.js',
   // The macro stalls' rules (inn, chapel, apothecary, …). Pure; reads the modules around it at CALL time.
   'macros.js',
   'hidden_objects.js', 'push_blocks.js', 'temple_puzzles.js', 'temple_layout.js', 'temple_scene.js', 'temples.js', 'interactables.js', 'boss_encounters.js', 'houses.js',
@@ -145,11 +145,11 @@ const FILES = [
   // Reviewed source meshes expose pure role mapping before browser preparation.
   'authored-buildings/roof-materials.js', 'authored-buildings/facade-materials.js',
   'authored-buildings/flat-buildings.js',
-  'authored-buildings/wizard-tower.js', 'authored-buildings/steam-home.js',
+  'authored-buildings/wizard-tower.js',
   'authored-buildings/steam-blacksmith.js', 'authored-buildings/steam-wizard.js',
   'authored-buildings/city-buildings.js',
   'authored_roof_palette.js', 'authored_buildings.js',
-  'castle_styles.js', 'temple_art.js', 'wall_materials.js', 'wall_surface_renderer.js', 'prop_lowpoly.js', 'wall_perspective.js', 'building_styles.js', 'building_lowpoly.js', 'fdr_castle_layout.js', 'fdr_castle_geometry.js', 'fdr_castle_canvas.js', 'building_overlay.js',
+  'castle_styles.js', 'temple_art.js', 'wall_materials.js', 'wall_surface_renderer.js', 'prop_lowpoly.js', 'wall_perspective.js', 'building_lowpoly.js', 'fdr_castle_layout.js', 'fdr_castle_geometry.js', 'building_overlay.js',
   // The sandbox's pure tile builder: the same authored scenes, roads and dressing install() uses.
   'sandbox_destinations.js',
   'sandbox_scenarios.js',
@@ -159,7 +159,7 @@ const FILES = [
   // render.js reads no globals at load time (see the CANVAS_W comment in
   // drawObjects), so it loads safely and exposes its pure helpers.
   // The lightmap: only draw() touches Phaser, and no test calls it.
-  'lighting_gpu.js', 'lighting.js', 'safety.js', 'obstacle_step.js', 'visibility.js',
+  'lighting.js', 'safety.js', 'obstacle_step.js', 'visibility.js',
   'render.js',
   'gas_render.js',
   // The modal shell: its methods are DOM work nobody runs here, but its top
@@ -176,7 +176,6 @@ const FILES = [
 // (loaded as separate scripts) can reach them by bare name. Functions + IIFE
 // `window.X` exports already live on the global.
 const BRIDGE = `;Object.assign(globalThis, {
-  Geometry,
   SceneFurniture, Furniture,
   Arena,
   GasRender,
@@ -461,7 +460,7 @@ const starterWrapper = (name) => {
                    '_cellAtScreen(sx, sy) {', 'playerScreen() {',
                    '_sweepStreets() {', '_streetSweepPoint() {', '_resetStreetSight() {',
                    '_rescanStreets(p, reachM, now, sight) {', '_streetLinesOf(entry) {',
-                   '_setStreetPreview(meta, iv) {', '_streetSpreadPts(meta, s0, s1, k) {',
+                   '_streetSpreadPts(meta, s0, s1, k) {',
                    '_ripenStreets(now, sight) {', '_restoreStreetRuns(runs, now, payAll) {',
                    '_oneRoadPay(perLine, now) {',
                    '_roadSectionAt(wx, wy) {', '_tapRoadSection(hit, sx, sy) {',
@@ -472,7 +471,6 @@ const starterWrapper = (name) => {
                    '_enqueueCeremony(kind, open, { key, hold, defer = false } = {}) {', '_drainCeremonies() {', '_dialogOpen() {',
                    '_visitStreetLamps(now) {', '_markLampsRestored(meta, newly, now) {',
                    '_armTrailIntro(now, st) {', '_openTrailIntroIfDue() {',
-                   '_drawStreetLive(now) {',
                    '_blastAt(wmx, wmy, opts) {',
                    '_houseMutter() {']
     .map(sceneMethodSource).join(',\n');
@@ -506,11 +504,8 @@ const starterWrapper = (name) => {
     `globalThis.BLAST_STONE_R_CELLS = ${constOf('BLAST_STONE_R_CELLS')};\n` +
     `globalThis.STREET_SHINE_MS = ${constOf('STREET_SHINE_MS')};\n` +
     `globalThis.GATHER_SPREAD_POINTS = ${constOf('GATHER_SPREAD_POINTS')};\n` +
-    `globalThis.STREET_PREVIEW_ALPHA = ${constOf('STREET_PREVIEW_ALPHA')};\n` +
-    `globalThis.STREET_PREVIEW_COLOR = ${constOf('STREET_PREVIEW_COLOR')};\n` +
     `globalThis.STREET_COUNTER_MIN_MS = ${constOf('STREET_COUNTER_MIN_MS')};\n` +
     `globalThis.RESTORE_FX_DELAY_MS = ${constOf('RESTORE_FX_DELAY_MS')};\n` +
-    `globalThis.STREET_SHINE_ALPHA = ${constOf('STREET_SHINE_ALPHA')};\n` +
     `globalThis.STREET_FLASH_GAP_MS = ${constOf('STREET_FLASH_GAP_MS')};\n` +
     // The first-repair dialog's copy, so the test reads the shipping sentence.
     `globalThis.TRAIL_INTRO_TITLE = ${constOf('TRAIL_INTRO_TITLE')};\n` +
@@ -538,12 +533,12 @@ const starterWrapper = (name) => {
   for (const k of ['_worldToastAt', '_cellToastAt', '_energyPopAt', '_isPlayerCell',
                    '_cellAtScreen', 'playerScreen',
                    '_sweepStreets', '_resetStreetSight', '_rescanStreets',
-                   '_streetLinesOf', '_setStreetPreview', '_ripenStreets', '_restoreStreetRuns', '_oneRoadPay',
+                   '_streetLinesOf', '_ripenStreets', '_restoreStreetRuns', '_oneRoadPay',
                    '_roadSectionAt', '_tapRoadSection', '_roadMetresMul', '_offGps',
                    '_scenicIntervals', '_scenicWalkStory',
                    '_afterRestoreBeat', '_bankStreetMetres', '_showTrailIntro', '_enqueueCeremony', '_drainCeremonies', '_dialogOpen',
                    '_armTrailIntro', '_openTrailIntroIfDue',
-                   '_drawStreetLive', '_blastAt', '_houseMutter']) {
+                   '_blastAt', '_houseMutter']) {
     if (typeof ctx.__trailCounter[k] !== 'function') {
       console.error(`__trailCounter.${k} did not come back as a function — update run.js`);
       process.exit(2);
@@ -732,7 +727,7 @@ Object.assign(ctx, {
     }
     return body;
   };
-  ctx.SHOP_INTERACT_SRC   = grab('  shopInteract(sx, sy, house) {\n', /< 0\.10/);
+  ctx.SHOP_INTERACT_SRC   = grab('  shopInteract(sx, sy, house) {\n', /presentThemedShop|presentFortSlots/);
   ctx.BUILD_SHOP_OFFER_SRC = grab('  buildShopOffer(id, baseValue, opts = {}) {\n', /buyPrice\(/);
 }
 
@@ -1170,7 +1165,6 @@ ctx.TRAP_TEX = (() => {
 ctx.ASSETS_SRC = readSrc('assets.js');
 // lighting.test.js pins the compositing model (ADD cookies, MULTIPLY map) as text.
 ctx.LIGHTING_SRC = readSrc('lighting.js');
-ctx.FOG_SRC = readSrc('fog.js');
 // reach_corners.test.js pins the lit boundary's corner radius as coords.js' one number.
 ctx.COORDS_SRC = readSrc('coords.js');
 // multiplayer.js seats peers like the local player; feet_anchor.test.js pins both as text.

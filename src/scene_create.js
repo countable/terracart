@@ -176,14 +176,8 @@ class SceneCreate {
     this.cellsPerTile = WorldGen.cellsPerEdgeForLat(START_LAT);
     this.cellsForRow = WorldGen.cellsPerEdgeForTile;
     this.tileEdgeM = WorldGen.tileEdgeMeters(START_LAT);
-    _phase('fog + depth + home');
-    // Fog of war — load the explored-cell masks. Keyed by tile and sized by
-    // that tile's row grid, so it has to come after the grid is known and
-    // before the first draw. (src/fog.js owns the storage; the masks
-    // deliberately do NOT live on the WorldGen tile-cache entries, which get
-    // evicted and re-rasterised.)
+    _phase('depth + home');
     if (typeof FloorSandbox !== 'undefined' && FloorSandbox.active()) FloorSandbox.configure(this);
-    Fog.init(this.save, this.cellsPerTile, this._fogGeom());
     // THE FEET ARE ON THE FIX. playerM is the GPS position, and the player
     // sprite is seated so its visible feet land exactly on it (see
     // playerFeetNudgeY below) — so the ground under your real position is the
@@ -257,12 +251,9 @@ class SceneCreate {
     makeBiomeTextures(this, CELL_PX);
     _phase('terrain transitions + props');
     if (typeof TerrainTransitions !== 'undefined') TerrainTransitions.prepare(this);
-    if(typeof RogueObjects!=='undefined'&&RogueObjects.enabled&&typeof BuildingLowPoly!=='undefined')BuildingLowPoly.prepareRogueWreck(this);
     makeBerryBushTexture(this);
     // Standalone house-role turrets still use this sprite; castles use geometry.
     makeTowerTexture(this);
-    // Pot of gold — procedural art (the ATM's look before it became a bank booth).
-    makePotOfGoldTexture(this);
     // Traps: the barely-there scuff of a hidden one and the sprung iron jaw of
     // a discovered one. Temporary procedural stand-ins — see textures.js.
     makeTrapTextures(this);
@@ -458,8 +449,6 @@ class SceneCreate {
     this.buildingGeomContainer = this.add.container(0, 0);
     // Building walls are background too, below pads, traps and characters.
     this.buildingWallContainer = this.add.container(0, 0);
-    // Tiled building trim and claim washes share the same background slot.
-    this.rampartBackGfx = this.add.graphics();
     // Pads (rounded concrete slabs under POI chests) draw under objects.
     this.padContainer = this.add.container(0, 0);
     // TRAPS — flat marks lying ON the ground (src/traps.js), so they belong
@@ -612,28 +601,8 @@ class SceneCreate {
     // player has not found yet. (Everything drawn ABOVE this is deliberately
     // not world: the vignette, the work wheel and flash text all set an
     // explicit depth, which floats them clear of the insertion-ordered layers.)
-    //
-    // A retained container because the fog only changes when the
-    // player crosses a cell: render.js repaints the wash on that crossing and
-    // scrolls this by the sub-cell fraction in between. See the fog pass there.
-    this.fogContainer = this.add.container(0, 0);
-    // The wash itself is a CANVAS TEXTURE, not Graphics fills. Fog drawn as
-    // rects is fog made of cells: whatever you do to the frontier — shells,
-    // corner bites — a 32px alpha step still reads as a UI element laid on the
-    // world. render.js computes a continuous alpha field at sub-cell resolution
-    // and smooth-upscales it into this texture, which Phaser then blits 1:1, so
-    // the game's pixelArt (NEAREST) filtering can't put the steps back.
-    // FOG_TEX_CELLS_PAD (render.js) is one cell of halo either side of the
-    // view, so the container's sub-cell scroll never exposes an unfogged edge.
-    // Taken from there, not retyped, so the texture can't be sized for a halo
-    // the painter doesn't lay out.
-    this.fogTex = Render.viewportCanvas(this, 'fogwash', FOG_TEX_CELLS_PAD * CELL_PX / 2).tex;
-    this.fogImage = this.add.image(0, 0, 'fogwash').setOrigin(0, 0).setVisible(false);
-    this.fogContainer.add(this.fogImage);
-
     // Populate these pools on demand. Street anchors and pier cells are sparse;
     // preallocating a Text canvas and two images for every cell delays startup.
-    this.terrainCache = new Render.TerrainCache(this);
     this.noisePool = [];
     this.cobblePool = [];
     this.letterPool = [];
@@ -888,7 +857,6 @@ class SceneCreate {
     this.reachGfx.setMask(mask);
     this.auraContainer.setMask(mask);
     this.raisedPropContainer.setMask(mask);
-    this.rampartBackGfx.setMask(mask);
     this.worldContainer.setMask(mask);   // crops + objects + creatures
     this.playerGhostContainer.setMask(mask);
     this.gasGfx.setMask(mask);
@@ -899,7 +867,6 @@ class SceneCreate {
     this.ghostGlowContainer.setMask(mask);
     this.labelContainer.setMask(mask);
     this.tierGfx.setMask(mask);
-    this.fogContainer.setMask(mask);
 
     // Work-progress wheel — drawn above all world objects, not masked.
     this._workProgressGfx = this.add.graphics().setDepth(95);

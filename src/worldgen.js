@@ -2633,21 +2633,6 @@
   // Test seam: forget the connection (the fake store of the last test).
   function _resetTileStoreForTest() { idb = null; }
 
-  // Read-modify-write within one transaction so concurrent tabs cannot lose
-  // each other's geometry children in a shared z14 aggregate.
-  async function idbMergeGeometry(parentKey, childKey, fc) {
-    try {
-      return await idbTransact('readwrite', (store) => {
-        const read = store.get(parentKey); let value;
-        read.onsuccess = () => {
-          value = { ...(read.result || {}), [childKey]: fc };
-          store.put(value, parentKey);
-        };
-        return () => value;
-      });
-    } catch (_) { return null; }
-  }
-
   // --- External map data caching -------------------------------------------
   // The OpenFreeMap MVT bytes for a tile are cached in IndexedDB and served
   // from there FOREVER. Age never invalidates anything: once the bytes are
@@ -6028,7 +6013,7 @@
     if (typeof StreetVariants !== 'undefined') {
       streetIndex = yield* StreetVariants.buildIndexSteps(layers, tx, ty, mvtToM);
       streetArea = yield* StreetVariants.areaSteps(streetIndex, w);
-      yield* StreetVariants.stampBanditStretchesSteps(streetIndex, roadClass, w, tx, ty);
+      if (streetIndex) streetIndex.roadClass = roadClass;
       yield* spawnStreetRocksSteps(streetIndex);
     }
     const hasStreetArea = !!streetArea && streetArea.some(Boolean);
@@ -7393,7 +7378,6 @@
   }
   function* injectTileBinSteps(entry, bin, x, y) {
     if (!bin) return;
-    entry._geometryRevision = bin._geometryRevision || '';
     let _yi = 0;
     // One yield per 256 rows of any loop below (the label names the stream).
     const tick = (label) => ((_yi++) & 255) === 255 ? label : null;
@@ -7445,17 +7429,6 @@
       if (isSensitivePoi({ class: r.poiClass, name: r.name })) continue;
       if (r.poiClass === POI_GATE_CLASS) { if (r.lix != null && r.liy != null) gateCells.push({ ix: r.lix, iy: r.liy }); continue; }
       binChests.push(r);
-    }
-    // Successful observations (including empty ones) replace only ambient tree
-    // fill in their covered cells. Authored variants and player trees retain ownership.
-    if (bin._geometryCoverage?.length) {
-      entry.objects = entry.objects.filter(o => {
-        if (o.kind !== 'tree' || o.placed || o.planted || o.playerOwned ||
-            !(o._yardTree || /^(tree_|ptree_)/.test(o.id || ''))) return true;
-        const c = _sxCell(o.x, o.y);
-        if (_sxReserved(c.ix, c.iy)) return true;
-        return !bin._geometryCoverage.some(b => c.ix + 0.5 >= b[0] && c.ix + 0.5 < b[2] && c.iy + 0.5 >= b[1] && c.iy + 0.5 < b[3]);
-      });
     }
     const sx = {
       chests: _sxRows(binChests), trees: _sxRows(bin.trees),
@@ -8441,54 +8414,8 @@
     return null;   // not cached yet; caller must call warmOverpass() to schedule the fetch
   }
 
-  let _geometryClient = null;
-  function geometryClient() {
-    if (typeof Geometry === 'undefined' || !Geometry.enabled() || typeof Multiplayer === 'undefined') return null;
-    return _geometryClient || (_geometryClient = Geometry.createClient({
-      origin: () => Multiplayer.httpUrl(), get: idbGet, put: idbPut, merge: idbMergeGeometry,
-    }));
-  }
   async function getTileBin(x, y, lat) {
-    const base = await getBaseTileBin(x, y, lat);
-    const client = geometryClient();
-    if (!client) return base;
-    let observations, geometryRevision;
-    try {
-      const aggregate = await client.readParent(x, y);
-      observations = Object.values(aggregate);
-      geometryRevision = Geometry.revision(aggregate);
-    } catch (_) { return base; }
-    if (!observations.length) return base;
-    const merged = { ...(base || emptyBin()) };
-    const features = observations.flatMap(fc => fc.features.filter(f => f.geometry?.type === 'Point' && f.properties?.source === 'gemini' && f.properties.kind === 'tree'));
-    const trees = buildBinsFromGeoJSON({ features }, lat).get(`${x}_${y}`)?.trees || [];
-    const N = cellsPerEdgeForTile(y);
-    merged._geometryRevision = geometryRevision;
-    merged._geometryCoverage = observations.map(fc => {
-      const [w, south, east, north] = fc.coverage.bbox;
-      const nw = lonLatToWorldPx(w, north, Z), se = lonLatToWorldPx(east, south, Z);
-      return [(nw.x / TILE_PX - x) * N, (nw.y / TILE_PX - y) * N,
-        (se.x / TILE_PX - x) * N, (se.y / TILE_PX - y) * N];
-    });
-    const covered = t => merged._geometryCoverage.some(b => t.lix + 0.5 >= b[0] && t.lix + 0.5 < b[2] && t.liy + 0.5 >= b[1] && t.liy + 0.5 < b[3]);
-    merged.trees = [...trees, ...(base?.trees || []).filter(t => !covered(t))];
-    merged.fruittrees = (base?.fruittrees || []).filter(t => !covered(t));
-    return merged;
-  }
-  async function warmGeometry(lon, lat, frameLat) {
-    const client = geometryClient();
-    if (!client) return false;
-    await client.warm(lon, lat);
-    const tile = Geometry.tileAt(lon, lat), x = Math.floor(tile.x / 16), y = Math.floor(tile.y / 16);
-    const revision = Geometry.revision(await client.readParent(x, y));
-    if (!revision) return false;
-    let entry = cacheFor(0).get(tileKey(x, y));
-    if (entry?.status === 'loading' && entry.promise) {
-      try { await entry.promise; } catch (_) { return false; }
-      entry = cacheFor(0).get(tileKey(x, y));
-    }
-    if (!entry || entry._geometryRevision === revision) return false;
-    return rebuildTileWithBin(x, y, frameLat);
+    return getBaseTileBin(x, y, lat);
   }
 
   // Live Overpass private-ground veto was retired; keep no-op stub for callers.
@@ -10181,6 +10108,6 @@
     // all of them.
     makeWildplant, makeCreature, makeObject,
     spawnForestHives, HIVE_SPEC, clearZoneAmbientSteps,
-    clearStreetAmbientSteps, variantOwnerAt, zoneAnchorAt, smallVariantMask, smallVariantMaskSteps, MIN_VARIANT_CELLS, getTileBin, warmGeometry,
+    clearStreetAmbientSteps, variantOwnerAt, zoneAnchorAt, smallVariantMask, smallVariantMaskSteps, MIN_VARIANT_CELLS, getTileBin,
   };
 })(window);

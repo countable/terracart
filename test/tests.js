@@ -2,6 +2,27 @@
 // runner.js. Tests share state — wipe the slice each test cares about at the
 // top so they're independent of run order.
 
+const TestTools = {
+  resetTestState() {
+    const s = window.__scene;
+    if (!s) return;
+    const sv = s.save;
+    sv.picked = []; sv.caught = []; sv.opened = []; sv.chopped = []; sv.planted = [];
+    s.tilledSet.clear(); s.placedRockSet.clear(); s.brokenRockSet.clear();
+    sv.foundTreasures = []; sv.sprungTraps = []; sv.scarecrows = [];
+    sv.lastProduce = {}; sv.inv = []; sv.selSlot = -1; sv.eatReadyAt = 0;
+    Energy.set(sv, sv.maxEnergy ?? 100);
+    sv.relics = sv.relics || {};
+    for (const e of WorldGen.tileCache.values()) {
+      for (const o of (e.objects || [])) if (o.kind === 'tree') o.chopped = false;
+      for (const c of (e.creatures || [])) if (c._lastProduceT) c._lastProduceT = 0;
+    }
+    if (typeof Sandbox !== 'undefined' && Sandbox.detect()) Sandbox.install(s);
+    s.cancelWorkProgress?.();
+    s.buildInventoryDOM?.();
+  },
+};
+
 // ───────────────────────────────────────────────────────────────────────
 // 1. Sanity / setup
 // ───────────────────────────────────────────────────────────────────────

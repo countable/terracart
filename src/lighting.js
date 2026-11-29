@@ -1739,9 +1739,9 @@
   // The ring drawn in by `d` px (BuildingStyles.inset, which insets a
   // positive-area ring), or null when it cannot be.
   function insetRing(points, d) {
-    if (typeof BuildingStyles === 'undefined' || !BuildingStyles.inset) return null;
+    if (typeof PolygonGeometry === 'undefined' || !PolygonGeometry.offsetRing) return null;
     const ring = ringArea(points) >= 0 ? points : points.slice().reverse();
-    return BuildingStyles.inset(ring, d);
+    return PolygonGeometry.offsetRing(ring, d);
   }
   // The cuts that take the house out of the mask, outermost first: each is a
   // silhouette and the share of what the mask still holds that it erases, so

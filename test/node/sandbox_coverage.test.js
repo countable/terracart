@@ -56,8 +56,6 @@ test('sandbox coverage: the synthetic tile uses real map pipelines', () => {
     'the old trade road marks its bus stop as a wagon');
   assert.truthy(Array.from(e.roadClass).some((v) => v & WorldGen.ROAD_CLASS_MAJOR_BAND),
     'major-road bands are stamped');
-  assert.truthy(Array.from(e.roadClass).some((v) => v & WorldGen.ROAD_CLASS_BANDIT_VERGE),
-    'old-trade-road verges are stamped');
 
   assert.eq([...new Set(e.zone.anchors.map((a) => a.kind))].sort().join(','), 'grove,quarry,stones,tar',
     'all influence-zone kinds are present');

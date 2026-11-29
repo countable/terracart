@@ -262,40 +262,6 @@ test('tile rows: a uniform view is the plain slot grid, with no band key', () =>
     'a view across the seam carries a band key (the cached overlays rebuild on it)');
 });
 
-test('tile rows: fog masks are sized by each tile\'s own row, and survive a flush', () => {
-  const s = rowsScene();
-  const geom = {
-    rowCells: (ty) => rowCells(s, ty),
-    absToTile: (ax, ay) => absCellToTile(s, ax, ay),
-    offset: (ax, ay, dx, dy) => absCellOffset(s, ax, ay, dx, dy),
-  };
-  const save = {};
-  Fog.init(save, s.cellsPerTile, geom);
-  const a = tileCellToAbs(s, HOME_TX, UP, 60, NUP - 1);
-  assert.truthy(Fog.revealDisc(a.cellIX, a.cellIY, 2), 'a disc across the seam reveals');
-  const mUp = Fog.maskFor(HOME_TX, UP), mDn = Fog.maskFor(HOME_TX, DN);
-  assert.eq(mUp.length, Math.ceil(NUP * NUP / 8), 'the upper mask is its row\'s size');
-  assert.eq(mDn.length, Math.ceil(NDN * NDN / 8), 'the lower mask is its row\'s size');
-  assert.truthy(Fog.seen(HOME_TX, UP, 60, NUP - 1), 'the centre is seen');
-  assert.truthy(Fog.seen(HOME_TX, DN, absCellToTile(s, absCellOffset(s, a.cellIX, a.cellIY, 0, 2).cellIX,
-    a.cellIY + 2).ix, 1), 'two rows down, across the seam, is seen');
-  Fog.flush(save);
-  const off = [UP, DN].filter((t) => rowCells(s, t) !== s.cellsPerTile);
-  for (const t of off) {
-    assert.eq(save.fog.n && save.fog.n[`${HOME_TX}/${t}`], rowCells(s, t), 'a row off the reference grid records its width');
-  }
-  // Reload: the masks come back, at their own widths.
-  Fog.init(save, s.cellsPerTile, geom);
-  assert.truthy(Fog.seen(HOME_TX, UP, 60, NUP - 1), 'upper survives the round trip');
-  assert.eq(Fog.maskFor(HOME_TX, DN).length, Math.ceil(NDN * NDN / 8), 'lower too');
-  // A mask written at a width its row no longer has is dropped, not mis-indexed.
-  const k = `${HOME_TX}/${UP}`;
-  const bad = { fog: { w: save.fog.w, tiles: { [k]: save.fog.tiles[k] }, n: { [k]: NUP + 1 } } };
-  Fog.init(bad, s.cellsPerTile, geom);
-  assert.eq(Fog.maskFor(HOME_TX, UP), null, 'wrong width → dropped');
-  Fog.init({}, s.cellsPerTile, geom);
-});
-
 // ── A player's own stairs never move the cave population (task: synthetic
 // stairs). spawnCaveCreatures anchors on — and refuses seats around — the
 // level's GENERATED objects only; a `_synthetic` up-stair (Home's, the

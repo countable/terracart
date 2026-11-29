@@ -33,7 +33,7 @@
   function inVision(scene, object) {
     if ((object.depth || 0) !== (scene.depth || 0)) return false;
     const delta = cellDelta(scene, object);
-    return delta.dx * delta.dx + delta.dy * delta.dy <= root.Fog.REVEAL_CELLS ** 2;
+    return delta.dx * delta.dx + delta.dy * delta.dy <= (root.PotionEffects?.REACH_CELLS || 3) ** 2;
   }
   // Authored ambushes can require an exact body-distance trigger. Ordinary
   // discoveries keep their neighbouring-cell / Perception rules.
@@ -107,7 +107,7 @@
     // Saved discoveries are few; generated objects use the existing chunk index.
     for (const o of saved(scene)) if (reveal(scene, o)) return;
     const x = scene.startWorldM.x + scene.playerM.x, y = scene.startWorldM.y + scene.playerM.y;
-    const pad = scene.cellM * (root.Fog.REVEAL_CELLS + 1);
+    const pad = scene.cellM * ((root.PotionEffects?.REACH_CELLS || 3) + 1);
     const found = setOf(scene.save.foundTreasures);
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const entry = root.WorldGen.tileCache.get(root.WorldGen.tileKey(pc.tx + dx, pc.ty + dy));

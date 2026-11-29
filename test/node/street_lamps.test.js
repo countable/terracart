@@ -156,10 +156,10 @@ test('street lamps: the light collector reads the same list and skips the dark o
 
 test('street lamps: which lamps are lit is settled before the pass that draws them', () => {
   const body = app.slice(app.indexOf('  drawRoadGeometry() {'), app.indexOf('  drawBuildingGeometry() {'));
-  const iLive = body.indexOf('this._drawStreetLive();');
+  const iDraw = body.indexOf('RoadOverlay.draw(this);');
   const iUpdate = body.indexOf('this._updateStreetLamps();');
-  assert.truthy(iLive > 0 && iUpdate > iLive,
-    'RoadOverlay.draw, then the live preview, then which lamps are lit');
+  assert.truthy(iDraw > 0 && iUpdate > iDraw,
+    'RoadOverlay.draw, then which lamps are lit');
   // …and the frame runs drawRoadGeometry BEFORE drawObjects, which is where
   // both readers of that list are: the sprite pass that draws each lamp and
   // Lighting.collectLamps that lights it. A list refreshed after them would

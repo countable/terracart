@@ -444,17 +444,6 @@ test('shop offer: a paid re-roll is still the one thing that CAN change it', () 
 // (app.js needs Phaser, so it can't be loaded here) so these assert on the
 // shipping source.
 
-test('shop source: the relic-swap coin is seeded, not Math.random', () => {
-  const src = SHOP_INTERACT_SRC;
-  // The 10% coin that decides whether a fort sells a relic instead of stock.
-  const line = src.split('\n').find(l => l.includes('< 0.10'));
-  assert.truthy(line, 'found the relic-swap coin');
-  assert.truthy(/shopRng\(/.test(src.slice(0, src.indexOf(line) + line.length)),
-    'the swap roll comes off shopRng');
-  assert.falsy(/Math\.random\(\)\s*<\s*0\.10/.test(src),
-    'a bare Math.random() must not decide what the shop sells');
-});
-
 test('shop source: the markup roll is seeded off the shop bucket', () => {
   const src = BUILD_SHOP_OFFER_SRC;
   assert.truthy(/shopRng\(/.test(src), 'buildShopOffer reaches for the seeded rng');
@@ -463,17 +452,6 @@ test('shop source: the markup roll is seeded off the shop bucket', () => {
   const call = src.match(/buyPrice\(([^)]*)\)/);
   assert.truthy(call, 'found the buyPrice call');
   assert.eq((call[1].split(',')[2] || '').trim(), 'priceRng', 'buyPrice is passed an explicit rng');
-});
-
-test('shop source: no NEW unseeded randomness creeps into the offer path', () => {
-  // Forward-looking guard rather than a regression catcher — unlike the two
-  // pins above, this one also held before the fix. Exactly one Math.random is
-  // expected in this stretch: the documented fallback for a null house on the
-  // swap coin. Anything else rolled between picking the item and presenting it
-  // would re-roll on reopen, so seed it or update this pin deliberately.
-  const stock = SHOP_INTERACT_SRC.slice(SHOP_INTERACT_SRC.indexOf('// SEEDED, not Math.random'));
-  const hits = stock.match(/Math\.random\(\)/g) || [];
-  assert.eq(hits.length, 1, `unseeded rolls in the offer path: ${hits.length}`);
 });
 
 // ─── Trader ask (ShopsMath.traderAsk) ───────────────────────────────────────

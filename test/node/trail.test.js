@@ -1126,91 +1126,6 @@ test('streets: a restore\'s blast and counter play a beat after it, the ladder m
   assert.eq(s.toasts.length, 1, 'it draws a beat later');
 });
 
-test('streets: the live pass previews the dwell and shines on the rebuild', () => {
-  // Two things the baked canvases can't carry, because they change every
-  // frame: the clean carriageway creeping in while the dwell runs, and the
-  // white run down a stretch the instant it comes back.
-  const real = RoadOverlay.drawLive;
-  let seen = [];
-  RoadOverlay.drawLive = (scene, runs) => { seen = runs.map((r) => ({ ...r })); };
-  // The live pass runs from drawRoadGeometry, AFTER RoadOverlay.draw has moved
-  // the container it strokes into — so a frame is the sweep and then the draw.
-  const frame = (s) => { s._sweepStreets(); s._drawStreetLive(); };
-  try {
-    withStreet((clock) => {
-      const s = sweepScene();
-      clock.at(0); frame(s);
-      assert.eq(seen.length, 0, 'nothing to preview in the frame sight opened');
-
-      clock.at(PATH_STONE_DWELL_MS / 2); frame(s);
-      // STREET_PREVIEW_ALPHA is the preview's SWITCH as well as its ceiling —
-      // it ships at 0, so mid-dwell draws nothing at all and the shine below
-      // is the first the player sees of a stretch coming back. Both sides are
-      // pinned so putting 0.55 back needs no edit here.
-      if (STREET_PREVIEW_ALPHA > 0) {
-        assert.eq(seen.length, 1, 'one preview run');
-        assert.inRange(seen[0].alpha, STREET_PREVIEW_ALPHA / 2 - 0.01, STREET_PREVIEW_ALPHA / 2 + 0.01,
-          'at half the dwell, half the preview alpha');
-        assert.eq(seen[0].colour, STREET_PREVIEW_COLOR, 'in the pale street ink, not the road\'s own near-black');
-        assert.eq(seen[0].tags.class, 'minor', 'carrying the class the width is read from');
-        assert.gte(seen[0].pts.length, 2, 'as a polyline');
-        // WORLD metres, on the way: this tile's origin is (0,0), so the
-        // preview sits on the row the street runs along.
-        for (const q of seen[0].pts) {
-          assert.inRange(q.y, MID_M - 0.01, MID_M + 0.01, 'every point is on the way');
-        }
-      } else {
-        assert.eq(seen.length, 0, 'the preview is switched off — the dwell runs unannounced');
-      }
-
-      clock.at(PATH_STONE_DWELL_MS); frame(s);
-      const shine = seen.filter((r) => r.colour === 0xffffff);
-      // STREET_SHINE_ALPHA is the shine's SWITCH as well as its ceiling, the
-      // twin of the preview's above — it ships at 0, so a rebuilt stretch
-      // comes back unshone and the blast's flash is the whole of the moment.
-      // Both sides are pinned so putting 0.4 back needs no edit here.
-      if (STREET_SHINE_ALPHA > 0) {
-        assert.eq(shine.length, 1, 'the rebuilt stretch shines white');
-        // STREET_SHINE_ALPHA, not white: the gleam is a nod over the new
-        // surface, and at the width a trunk road is stroked at a full-white run
-        // whited the carriageway out every few paces of an ordinary walk.
-        assert.inRange(shine[0].alpha, STREET_SHINE_ALPHA - 0.01, STREET_SHINE_ALPHA + 0.01,
-          'brightest at the instant it lands, at the shine\'s own ceiling');
-        assert.lt(STREET_SHINE_ALPHA, 1, 'which is well under full white');
-      } else {
-        assert.eq(shine.length, 0, 'the shine is switched off — the stretch comes back unshone');
-      }
-      assert.eq(seen.filter((r) => r.colour !== 0xffffff).length, 0,
-        'and the preview stops drawing over the clean band the same frame');
-
-      clock.at(PATH_STONE_DWELL_MS + STREET_SHINE_MS / 2); frame(s);
-      if (STREET_SHINE_ALPHA > 0) {
-        // Eased out (the square of the remaining life), so the gleam spends most
-        // of its clock on the way to gone rather than half-lit behind the player.
-        assert.inRange(seen[0].alpha, STREET_SHINE_ALPHA * 0.25 - 0.01,
-                       STREET_SHINE_ALPHA * 0.25 + 0.01, 'the shine fades over its own clock');
-      } else {
-        assert.eq(seen.length, 0, 'nothing left on the layer mid-clock either');
-      }
-      clock.at(PATH_STONE_DWELL_MS + STREET_SHINE_MS); frame(s);
-      assert.eq(seen.length, 0, 'and is gone when it burns out');
-    });
-    // Walking into a cave forgets the sight (_resetStreetSight), so a dwell in
-    // progress leaves nothing frozen on the ground. With the preview switched
-    // on this is what clears it; with it off there was never anything there.
-    withStreet((clock) => {
-      const s = sweepScene();
-      clock.at(0); frame(s);
-      clock.at(PATH_STONE_DWELL_MS / 2); frame(s);
-      assert.eq(seen.length, STREET_PREVIEW_ALPHA > 0 ? 1 : 0, 'mid-dwell, above ground');
-      s.depth = 2; frame(s);
-      assert.eq(seen.length, 0, 'and the cave leaves nothing on the layer');
-    });
-  } finally {
-    RoadOverlay.drawLive = real;
-  }
-});
-
 test('streets: the sweep is memoised on the quarter-cell player point, and the ripen runs every frame', () => {
   // The SCAN is the expensive half — a grid traversal per line of every way in
   // the 3×3 tiles — and standing still can't bring fresh street into the
@@ -1236,12 +1151,8 @@ test('streets: the sweep is memoised on the quarter-cell player point, and the r
     'and only a change rescans');
   assert.truthy(/this\._ripenStreets\(now, sight\);/.test(body),
     'while the ripen runs every frame');
-  // The live pass is NOT in the sweep: it strokes into the container
-  // RoadOverlay.draw positions, and the sweep runs earlier in update() — so it
-  // hangs off drawRoadGeometry, after the draw.
-  assert.truthy(/drawRoadGeometry\(\) \{[\s\S]{0,600}?if \(typeof RoadOverlay === 'undefined'\) return;\n\s+RoadOverlay\.draw\(this\);[\s\S]{0,400}?this\._drawStreetLive\(\);/.test(SCENE_SRC),
-    'and the live pass runs after the overlay draw, every frame');
-  assert.falsy(/_drawStreetLive/.test(body), 'never from the sweep itself');
+  assert.truthy(/drawRoadGeometry\(\) \{[\s\S]{0,600}?if \(typeof RoadOverlay === 'undefined'\) return;\n\s+RoadOverlay\.draw\(this\);/.test(SCENE_SRC),
+    'RoadOverlay.draw runs in drawRoadGeometry');
 });
 
 // ── THE FIRST REPAIR ──────────────────────────────────────────────────────

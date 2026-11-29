@@ -62,7 +62,6 @@ module.exports = { stressFiles: new Set([
   'test/node/street_variants.test.js',
   'test/node/temple_enemy_sites.test.js',
   'test/node/temple_generation.test.js',
-  'test/node/terrain_layouts.test.js',
   'test/node/tile_build_blocks.test.js',
   'test/node/tile_prefetch.test.js',
   'test/node/traps.test.js',

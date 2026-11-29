@@ -329,7 +329,6 @@ class SceneStreets {
   }
 
   // No-op stub retained until app.js / test/node/run.js remove the hook.
-  _setStreetPreview(meta, iv) {}
 
   // `k` points spread EVENLY by arclength across [s0, s1] of one line, in
   // WORLD metres — the gather burst's targets (see _ripenStreets /
@@ -1092,7 +1091,6 @@ class SceneStreets {
   }
 
   // No-op stub retained until app.js / test/node/run.js remove the hook.
-  _drawStreetLive(now) {}
 
   // A toast's x/y at WORLD METRES (wmx, wmy), lifted `liftPx` so the text
   // (which hangs from `y`) sits above the thing rather than across it. THE one

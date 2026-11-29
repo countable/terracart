@@ -17,6 +17,6 @@ test('flat roof rims: acute Kelowna returns keep short decorative joins', () => 
     }
   }
   const square = [{x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}];
-  assert.eq(JSON.stringify(BuildingStyles.inset(square, 4, 2)), JSON.stringify(BuildingStyles.inset(square, 4)),
+  assert.eq(JSON.stringify(PolygonGeometry.offsetRing(square, 4, 2)), JSON.stringify(PolygonGeometry.offsetRing(square, 4)),
     'ordinary right-angle joins retain their exact geometry');
 });

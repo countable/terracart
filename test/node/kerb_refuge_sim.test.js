@@ -283,9 +283,9 @@ test('kerb: the rules live on the lanes that exist (source pins)', () => {
   // refuses the kerb), a lair point an 'attractor'.
   assert.truthy(/spawnWhy: entry\.spawnWhy,/.test(spawn), 'the shared spawn options carry the gate');
   const habitat = ALL_SRC['habitat_spawns.js'];
-  assert.truthy(/const classOf = kind => root\.creatureSpawnClass\(kind\);/.test(habitat), 'the population class comes from each creature kind');
-  assert.truthy(/if \(!WG\.isSpawnCell\(grid, N, N, cx, cy, seatOpts, cls\)\) continue;/.test(habitat), 'each legal seat uses the creature class and its kerb exclusions');
-  assert.truthy(/occupied: extraOccupied \|\| \(fauna \? null : occupied\)/.test(habitat), 'fauna overlap retains the shared ground and kerb options');
+  assert.truthy(/const cls = root\.creatureSpawnClass\(row\.kind\);/.test(habitat), 'the population class comes from each creature kind');
+  assert.truthy(/if \(!WG\.isSpawnCell\(grid, N, N, cx, cy, gate, cls\)\) continue;/.test(habitat), 'each legal seat uses the creature class and its kerb exclusions');
+  assert.truthy(/root\.CreatureSpawns\.passableOpts\(scene, entry, spawnOpts, reserved, tx, ty\)/.test(habitat), 'fauna and density seats retain the shared ground and kerb options');
   assert.truthy(/&& isFastMover\(c, scene\.cellM\)\) return true;/.test(CREATURE_AI_SRC), 'only a FAST mover is kept out of the buffer');
   assert.truthy(/relocateToSpawnCell\(genGrid, N, N, ix, iy, lairOpts, LAIR_POINT_SLACK_CELLS, 'attractor'\)/.test(spawn), 'and every lair candidate');
   assert.falsy(HabitatSpawns.landProfile(WorldGen.T.ROAD_MAJOR), 'ordinary Major roads supply no population');

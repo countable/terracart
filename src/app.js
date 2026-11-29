@@ -130,58 +130,7 @@ const BLAST_STONE_R_CELLS = 1.5;
 // 2.4× the old 900 ms. It outlives the shine it was named for: with the run
 // switched off (below) this is what the length of the moment now means.
 const STREET_SHINE_MS = 2200;
-// How bright that shine starts. Well under full white: opaque white at trunk
-// road widths whited out the carriageway every time a sweep landed.
-//
-// SWITCHED OFF (Sep 2026), the twin of the dwell preview's own switch above:
-// a white run over the new carriageway is the same glow arriving one beat
-// LATER than the preview's, and between them the whole repair was announced
-// in light rather than in stone. What is left is the material — the flash's
-// nod, the chips, the sparks and the gather — so the moment reads as the
-// street being put back rather than lit up.
-// ZERO IS THE SWITCH, exactly as STREET_PREVIEW_ALPHA is: the ripen pass
-// stops recording runs and the live pass stops walking them, so putting 0.4
-// back is the whole of turning it on again. Nothing about the restoration
-// itself is touched — the stretch comes back on the same beat, unshone.
-const STREET_SHINE_ALPHA = 0;
-// THE GATHER's sink: how many points to spread `_ripenStreets`'s stonegather
-// burst across the LONGEST newly-restored piece (_streetSpreadPts), so the
-// setts visibly pull together along the whole stretch rather than converging
-// on one dot of it. Six reads as "the length", not "a row of six pebbles" —
-// particles.js deals stonegather's own count round-robin across them, so
-// raising this thins how many land on each point rather than adding more
-// particles overall.
 const GATHER_SPREAD_POINTS = 6;
-// Restored streets use native Rogue lamp sprites. Site geometry and light
-// anchors live in RoadOverlay; restoration and visit brightness stay in Streets.
-// How faint the DWELL PREVIEW gets at its fullest — the ghost of the clean
-// carriageway creeping in under the player while the dwell runs. It was well
-// under half (0.55), because the preview is a promise, not the thing: at the
-// instant it completes the restored canvas takes over at RESTORED_ALPHA (0.92)
-// and the step up is what reads as "done".
-//
-// SWITCHED OFF (Sep 2026) to see the restoration without it: the glow ramping
-// in ahead of the repair announced every stretch a second and a half before
-// anything happened to it, so the blast — the moment the street actually
-// comes back — landed on ground the eye had already been told about. (The
-// shine that followed the blast is switched off too now, for the same reason
-// one beat later; see STREET_SHINE_ALPHA above.)
-// ZERO IS THE SWITCH: the whole preview hangs off this one number (the live
-// pass skips the block, and its own gate would drop the runs anyway), so
-// putting 0.55 back is the whole of turning it on again. The dwell itself is
-// untouched — a stretch still ripens after PATH_STONE_DWELL_MS in sight; it
-// just does it unannounced.
-const STREET_PREVIEW_ALPHA = 0;
-// The preview's COLOUR — the pale street ink (UI_STREET_INK), never the
-// finished road's own near-black. A growing wash of RESTORED_ROAD_COLOR over
-// the dilapidated band reads as a stain creeping in, not as work being primed:
-// the same ink the counter and the chips are drawn in is what says "this is
-// the restoration material arriving", so it's lit rather than darkened (the
-// street lamp is deliberately NOT this ink — see UI_LAMP_GLOW in util.js).
-// The shine that followed it (below, switched off now) was stroked in flat
-// white for the same reason — nothing about the live pass should read as a
-// shadow.
-const STREET_PREVIEW_COLOR = parseInt(UI_STREET_INK.slice(1), 16);
 // The counter pops at most this often. A wide reach walked along a street
 // restores metres on nearly every frame, and a "137/200 m" re-drawn sixty
 // times a second is a flicker rather than a readout. The ladder still banks
@@ -2084,46 +2033,6 @@ class MapScene extends Phaser.Scene {
     return tileCellToAbs(this, pc.tx, pc.ty, Math.floor(pc.cx), Math.floor(pc.cy));
   }
 
-  // Fog's view of the per-row grid (fog.js stays WorldGen-free).
-  _fogGeom() {
-    return {
-      rowCells: (ty) => rowCells(this, ty),
-      absToTile: (ax, ay) => absCellToTile(this, ax, ay),
-      offset: (ax, ay, dx, dy) => absCellOffset(this, ax, ay, dx, dy),
-    };
-  }
-
-  // Fog of war — mark the ground under and around the player as explored.
-  //
-  // Called every frame before drawCells, and free on all but a handful of them:
-  // Fog.reveal bails immediately unless the player has changed CELL, which is
-  // once per 7 m walked. Only when something is genuinely newly revealed does
-  // it touch the save (persistSave already coalesces writes at 500 ms) or move
-  // Fog.revision, which is the renderer's dirty gate.
-  //
-  // Underground has no fog (see the fog pass in render.js), so don't record a
-  // cave walk as surface exploration — the cave's cell indices are the SURFACE
-  // ones, and revealing them would hand the player the map above them.
-  _revealFog() {
-    if (this.depth !== 0) return;
-    const { cellIX: ix, cellIY: iy } = this.playerAbsCell();
-    if (!Fog.reveal(ix, iy)) return;
-    // Persist on a 10 s throttle, not per revealed cell. Continuous walking
-    // reveals a new cell every second or two, and each persistSave lands a
-    // full-save JSON.stringify + synchronous localStorage.setItem on the main
-    // thread 500 ms later — a per-cell hitch that grew with save size (the
-    // fog blobs themselves make the save bigger every tile explored). Fog's
-    // in-memory masks are the truth between flushes; the visibilitychange
-    // hidden-branch does an unconditional flush so backgrounding/closing the
-    // tab never loses more than the walk since the last one, and any OTHER
-    // persistSave caller in that window at worst stores fog that's 10 s stale.
-    const nowT = performance.now();
-    if (this._fogPersistT && nowT - this._fogPersistT < 10000) return;
-    this._fogPersistT = nowT;
-    Fog.flush(this.save);
-    persistSave(this.save);
-  }
-
   // ── Traps ─────────────────────────────────────────────────────────────────
   // Two costs, one cell. Walking onto a HIDDEN trap springs it: it is revealed
   // for good (save.sprungTraps — the only thing about a trap that is ever
@@ -3985,7 +3894,6 @@ class MapScene extends Phaser.Scene {
       // eight idle waits cost about 3.2 s despite every tile already being ready.
       // Missing, rebuilt and unspawned entries fail the predicate and still heal
       // through this path; boot, retries and Overpass re-entry bypass it entirely.
-      this._warmGeometryAround();
       const tileCell = this.playerToWorldCell();
       if (!this._walkTileBlockSettled(tileCell)) {
         window.__boot?.mark('walked 20m — checking tiles');
@@ -4076,7 +3984,6 @@ class MapScene extends Phaser.Scene {
     Companions.tickAll(this);
     tickGroundCoins(this);
     this._tickArena(dt);
-    this._tickSchoolyard(dt);
     this._tickSky(dt);
     // Did we just walk onto a trap, or are we still standing on one? Runs
     // beside the fog reveal because it asks the same question — which cell are
@@ -4114,7 +4021,6 @@ class MapScene extends Phaser.Scene {
     this._tickGroundFire();
     // …and did an enemy just walk onto one of the player's Magic Traps?
     this._tickMagicTraps();
-    this._revealFog();
     this.drawCells();
     this.drawRoadGeometry();
     this.drawBuildingGeometry();
@@ -4124,7 +4030,6 @@ class MapScene extends Phaser.Scene {
     this.drawObjects();
     GasRender.draw(this);
     this._drawArena();
-    this._drawSchoolyard();
     this._drawSky();
     this._drawWorkProgress();
     this.updateHUD();
@@ -5362,9 +5267,6 @@ class MapScene extends Phaser.Scene {
   _damageEnemy(c, amount, source = 'player', options = {}) {
     if (c._rareIllusion && amount > 0) { c._illusionUntil = 0; c.dead = true; c._hp = 0; return true; }
     if (!(amount > 0)) return false;
-    // Replicated world damage belongs to one nearby publisher. Gate before
-    // HP, wake-up, provocation and death side effects on the other copies.
-    if (typeof Multiplayer !== 'undefined' && !Multiplayer.shouldApplyDamage(this, c, source)) return false;
     const dealt = Combat.damageDealt(c, amount, Combat.isEnvironmentSource(source) ? { bypassArmor: true } : options);
     const left = Combat.hp(c);
     // Publish own-side hits and the elected client's world damage;
@@ -6187,18 +6089,6 @@ class MapScene extends Phaser.Scene {
     this._overlayFrameSeq = (this._overlayFrameSeq || 0) + 1;
     if (typeof RoadOverlay === 'undefined') return;
     RoadOverlay.draw(this);
-    // …and then the live pass on top of it: the dwell preview and the shine,
-    // re-stroked every frame — both switched off today, so this clears the
-    // Graphics and draws nothing (see _drawStreetLive). AFTER draw(), because
-    // draw() is what positions the container the live Graphics sits in.
-    this._drawStreetLive();
-    // …and WHICH lamps a restored street carries, on the surface it just drew.
-    // Here rather than in the sweep because this runs on every frame the road
-    // is drawn on — including the ones the sweep's gates refuse — and because
-    // the list it refreshes has two readers a moment later in drawObjects: the
-    // sprite pass that DRAWS each lamp (render.js RENDER_SPEC._streetlamp — a
-    // lamp stands on the ground, so it sorts by screen row with every other
-    // standing thing) and Lighting.collectLamps, which lights the lit ones.
     this._updateStreetLamps();
   }
   drawBuildingGeometry() { if (typeof BuildingOverlay !== 'undefined') BuildingOverlay.draw(this); }
@@ -7678,7 +7568,6 @@ class MapScene extends Phaser.Scene {
       const dx = (ux * (1 - takeover) + Math.cos(loop.angle) * takeover) * speed * step;
       const dy = (uy * (1 - takeover) + Math.sin(loop.angle) * takeover) * speed * step;
       const x = this.playerM.x + dx, y = this.playerM.y + dy;
-      if (typeof WallSmash !== 'undefined' && WallSmash.hold(this, x, y)) continue;
       if (!this._cellBlocked(this.startWorldM.x + x, this.startWorldM.y + y + (this.feetOffsetM || 0))) {
         this.playerM.x = x; this.playerM.y = y;
       }
@@ -7772,10 +7661,6 @@ class MapScene extends Phaser.Scene {
       !this._cellBlocked(this.startWorldM.x + nx, this.startWorldM.y + ny + foot);
     const beforeX = body.x, beforeY = body.y;
     const nx = body.x + ux * move, ny = body.y + uy * move;
-    if (typeof WallSmash !== 'undefined' && WallSmash.hold(this, nx, ny)) {
-      this._playDirected(this.player, 'idle');
-      return;
-    }
     if ((ux !== 0) && open(nx, body.y)) body.x = nx;
     if ((uy !== 0) && open(body.x, ny)) body.y = ny;
     // Heading is the facing FALLBACK only — a real compass reading wins, same
@@ -12253,7 +12138,6 @@ installSceneMixin(MapScene, SceneConsumables);
 installSceneMixin(MapScene, ScenePets);
 installSceneMixin(MapScene, SceneElevators);
 installSceneMixin(MapScene, SceneArena);
-installSceneMixin(MapScene, SceneSchoolyard);
 installSceneMixin(MapScene, SceneSky);
 installSceneMixin(MapScene, SceneVenues);
 installSceneMixin(MapScene, SceneFurniture);

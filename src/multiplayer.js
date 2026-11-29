@@ -400,8 +400,6 @@ const Multiplayer = (function () {
   }
 
   // Temporary no-op stubs for callers in app.js / scene_creatures.js (Batch 3 cleanup).
-  function shouldApplyDamage() { return true; }
-  function enemyTarget() { return null; }
 
   // The loaded creatures (this level's tile cache) with any of `ids`.
   function findCreatures(ids) {
@@ -897,7 +895,7 @@ const Multiplayer = (function () {
     return true;
   }
 
-  return { start, stop, tick, httpUrl: () => serverUrl().replace(/^ws:/, 'http:').replace(/^wss:/, 'https:').replace(/\/$/, ''), shouldApplyDamage, enemyTarget, assisted, ASSIST_MS, consumeTap, setName, setColor, reportHit, reportKill, applyHit,
+  return { start, stop, tick, httpUrl: () => serverUrl().replace(/^ws:/, 'http:').replace(/^wss:/, 'https:').replace(/\/$/, ''), assisted, ASSIST_MS, consumeTap, setName, setColor, reportHit, reportKill, applyHit,
            onBattle, onBoss, flushBosses, BOSS_KEY_RE, battleShared,
            BATTLE_MS, BATTLE_REPLY_MS,
            HIT_FLUSH_MS, HIT_MAX_PER_S, SEEN_MS, SEEN_RETRY_MS, SEEN_MAX_IDS, DEAD_JITTER_MAX_MS, DEAD_HEARD_MS,

@@ -105,7 +105,7 @@
     PotionEffects.restore(s, rebuilt);
     assert.eq(rebuilt.reachPotionUntil, c.reachPotionUntil);
     assert.eq(PotionEffects.speedMul(rebuilt), 2);
-    assert.eq(PotionEffects.range(rebuilt, 1), Fog.REVEAL_CELLS);
+    assert.eq(PotionEffects.range(rebuilt, 1), PotionEffects.REACH_CELLS);
     const expired = creature();
     PotionEffects.restore(s, expired, c.reachPotionUntil);
     assert.falsy(expired.reachPotionUntil);

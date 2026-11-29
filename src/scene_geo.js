@@ -201,10 +201,6 @@ class SceneGeo {
         // Snapshot the moment we paused. Phaser stops calling update() while
         // hidden, so the per-frame heartbeat freezes — anchor lastSeenAt here
         // so the next visible-transition (or page reload) measures from now.
-        // Fog reveals are persisted on a throttle (see _revealFog); this is
-        // the trailing flush that catches the tail of the walk before the tab
-        // goes away.
-        if (typeof Fog !== 'undefined') Fog.flush(this.save);
         const hiddenAt = Date.now();
         this._hiddenAt = hiddenAt;
         SaveSession.flush(hiddenAt);
@@ -889,9 +885,6 @@ class SceneGeo {
     return WorldGen.loadTile(tx, ty, START_LAT, { bytesPromise,
       bootPriority: !!opts?.bootPriority });
   }
-
-  // Temporary no-op stub for src/app.js:3988 walk check (Batch 3 cleanup).
-  _warmGeometryAround() {}
 
   async ensureTilesAround() {
     const cell = this.playerToWorldCell();

@@ -21,7 +21,7 @@
   });
   test('pet concealment: cats and crabs use vision even when shiny', () => {
     for (const kind of ['cat', 'crab']) for (const shiny of [false, true]) {
-      const s = scene(), c = WorldGen.makeCreature(kind, 88 + (Fog.REVEAL_CELLS + 1) * 16, 88,
+      const s = scene(), c = WorldGen.makeCreature(kind, 88 + (PotionEffects.REACH_CELLS + 1) * 16, 88,
         `${kind}_${shiny}`, { shiny });
       assert.truthy(c.stealthy);
       assert.falsy(c.hidden);

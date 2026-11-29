@@ -1415,9 +1415,8 @@ class SceneCreatures {
       // is a feint here (rosterEnemyAttack → peerFeint) — on the peer's own
       // device the same foe hurts them. Its pursuit is theirs, so your kerb
       // does not turn it, and a garrison hunts the peer it noticed.
-      const peerTarget = enemy && !isTame && !haunts && typeof Multiplayer !== 'undefined'
-        ? Multiplayer.enemyTarget(this, c, px, py) : null;
-      const kerbTurn = kerbLeash && !peerTarget && !isTame && enemy;
+      const peerTarget = null;
+      const kerbTurn = kerbLeash && !isTame && enemy;
       // ROUTED: turned onto an away angle at the flee pace — by Home's ward, or
       // by wandering off. Two reasons, one pace; the angle chain says away from
       // WHAT (Home, or the player).
@@ -1704,7 +1703,7 @@ class SceneCreatures {
           const fd2 = (tgt.x - c.x) ** 2 + (tgt.y - c.y) ** 2;
           const fightRange = Combat.petReachCells(c);
           const FIGHT_R2 = (fightRange * this.cellM) ** 2;
-          if (fd2 <= FIGHT_R2 && (typeof Multiplayer === 'undefined' || Multiplayer.shouldApplyDamage(this, tgt, 'pet'))) {
+          if (fd2 <= FIGHT_R2) {
             // A summoned copy vanishes on contact; it has no bite or bounty.
             if (tgt._rareIllusion) {
               this._damageEnemy(tgt, 1, 'pet');

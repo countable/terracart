@@ -2490,12 +2490,6 @@
     return list;
   }
 
-  // Record the tile's resolved roadClass on the index for dressing passes.
-  // Kept as a generator stub until worldgen.js / sandbox.js drop the yield*.
-  function* stampBanditStretchesSteps(index, roadClass) {
-    if (index && roadClass) index.roadClass = roadClass;
-    return 0;
-  }
 
   // ── Bandit stops (the old trade road's wagons — a LOOK) ─────────────────
   // Stamp `banditStop` on the bus-stop chests within BUS_STOP_MAJOR_CELLS of
@@ -4000,7 +3994,7 @@
     CREATURE_REQUEST_RULES, STREET_GANGS, streetGangRule, STREET_HORDES, STREET_HORDE_SHARE, streetHordeRule, gangVisible, creatureRequestMembers, APPROVED_DECORATIONS, approvedDecorationRows, VERGE_ROAD_OVERLAP_MAX, vergeCellAt, TOADSTOOL_COVER_MAX, SNARE_STRAYS, SNARE_STRAY_GAP_CELLS, BARRICADE_STRAY_MAX,
     SUPPRESSED_STYLE, pavementFor, pavementVariantFor, VERGE_ROWS, PARISH_TILES, NAME_NUDGE, NUDGED_SHARE_MAX, ROCK_STREET_SHARE, MINOR_VARIANT_SHARE, PLAIN_HERB_P, PLAIN_BUSH_P, PLAIN_BUSHES, VERGE_MAX_CELLS,
     BANDIT_STRETCH_UNITS, BANDIT_STRETCH_SHARE,
-    stretchOf, isBanditStretch, stampBanditStretchesSteps,
+    stretchOf, isBanditStretch,
     BUS_STOP_MAJOR_CELLS, WAGON_STOP_SHARE, isWagonStop, END_SEAT_CELLS,
     FOE_SEAT_BACK_CELLS, HOARD_POI_CLASSES, HOARD_POI_FALLBACK, HOARDS_PER_TILE, HOARD_SEAT_CELLS,
     hoardPick, hoardPoisOf, crossesMajorBand, nearestSeat, variantOwner, placementOwner,

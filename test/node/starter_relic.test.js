@@ -574,39 +574,6 @@
   //
   // This drives the REAL fog lift against the REAL seater, so the two can't
   // drift: retune either radius, or move the seater further out, and it fails.
-  test('starter trail: no supply is laid under fog', () => {
-    Fog.init({}, N);
-    const entry = srEntry();
-    const scene = srTrailScene();
-    const { supplies, chest } = srTrail(entry, scene);
-    assert.eq(supplies.length, 3, 'the trail seated, so there is something to check');
-    for (const o of entry.objects) {
-      const c = srCell(o);
-      assert.eq(Fog.seen(0, 0, c.cx, c.cy), true,
-        `${o.id} stands on revealed ground, not under the fog wash`);
-      // ...and it reads as sitting ON ground rather than punched out of the
-      // dark: the cells immediately around it are revealed too.
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        assert.eq(Fog.seen(0, 0, c.cx + dx, c.cy + dy), true,
-          `the ground beside ${o.id} is revealed`);
-      }
-    }
-  });
-
-  test('starter trail: revealing it does not hand over the whole map', () => {
-    // The counterpart bound — walking is still what opens the world up.
-    Fog.init({}, N);
-    const entry = srEntry();
-    srTrail(entry, srTrailScene());
-    let revealed = 0;
-    for (let cy = 0; cy < N; cy++) {
-      for (let cx = 0; cx < N; cx++) if (Fog.seen(0, 0, cx, cy)) revealed++;
-    }
-    assert.lt(revealed / (N * N), 0.5,
-      'the starting reveal should be a neighbourhood, not the tile');
-    assert.gt(revealed, 0, 'and it should reveal something');
-  });
-
   test('starter trail: a rebuild lays the same trail again', () => {
     const a = srTrail(srEntry());
     const b = srTrail(srEntry());

@@ -30,8 +30,9 @@
   function visionReduction(c, now = Date.now()) {
     return active(c, 'shrinking_potion', now) ? CONSUMABLE_SPEC.shrinking_potion.visionCells : 0;
   }
+  const REACH_CELLS = 3;
   function range(c, base, now = Date.now()) {
-    return active(c, 'reach_potion', now) ? Math.max(base, Fog.REVEAL_CELLS) : base;
+    return active(c, 'reach_potion', now) ? Math.max(base, REACH_CELLS) : base;
   }
   function damageMul(c, now = Date.now()) {
     if (Conditions.damageImmune(c, now)) return 0;
@@ -210,6 +211,6 @@
     }
     return false;
   }
-  root.PotionEffects = { TIMERS, active, speedMul, scaleMul, maxHpBonus, maxHpMul, meleeBonus, meleeMul, visionReduction, range,
+  root.PotionEffects = { TIMERS, REACH_CELLS, active, speedMul, scaleMul, maxHpBonus, maxHpMul, meleeBonus, meleeMul, visionReduction, range,
     damageMul, extinguish, clearDebuffs, clearTime, restore, apply, tick, downed, prune };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

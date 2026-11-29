@@ -764,7 +764,6 @@ function makeRoadSignTextures(scene) {
 }
 
 // ASSETS.potofgold owns this texture; no-op kept while scene_create.js still calls it.
-function makePotOfGoldTexture() {}
 
 // === Traps ===============================================================
 // Each texture is one cell (TRAP_PX) square, so the renderer centres a trap

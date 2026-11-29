@@ -379,7 +379,7 @@ test('copy: a shop with nothing to offer says so in a sentence, and promises no 
   // waiting DOES change the answer (shop_always_open.test.js pins its line).
   assert.falsy(/flash\('no deal'/.test(SCENE_SRC), 'the bare fragment is gone');
   assert.falsy(/shopWaitLabel|Anvil's resting|busy — try again/.test(SCENE_SRC), 'no shop names an hourly wait');
-  for (const line of ['Nothing left to forge.', 'Nothing on the shelf.', 'Nothing to trade for.']) {
+  for (const line of ['Nothing left to forge.', 'Nothing to trade for.']) {
     assert.truthy(SCENE_SRC.includes(`this.flash('${line}'`), `the empty-shop line is "${line}"`);
   }
 });

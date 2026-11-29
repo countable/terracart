@@ -68,10 +68,6 @@
   test('residential thief: draws level with the zombie on residential ground, lighter in commercial', () => {
     const row = EnemyRoster.get('thief');
     assert.eq(row.surface.weightByBiome.RESIDENTIAL, 3);
-    assert.eq(HabitatSpawns.surfaceWeight(row, 'RESIDENTIAL'), 3);
-    assert.eq(HabitatSpawns.surfaceWeight(row, WorldGen.T.RESIDENTIAL), 3, 'by terrain code too');
-    assert.eq(HabitatSpawns.surfaceWeight(row, 'COMMERCIAL'), row.surface.weight, 'the plain weight elsewhere');
-    assert.eq(HabitatSpawns.surfaceWeight(EnemyRoster.get('zombie'), 'RESIDENTIAL'), 3, 'a row without the table keeps its weight');
     const tally = (biome, n = 4000) => {
       const counts = {};
       for (let i = 0; i < n; i++) {

@@ -54,7 +54,7 @@
       'the inventory detail dialog carries the sheet');
     assert.truthy(/gearStatLines\(kind, slot, tier\) \{\s*return Combat\.gearStatLines\(kind, slot, tier,\s*\{ playerClass: this\.save\?\.playerClass, reachCells: reachCells\(this\), cellM: this\.cellM \}\);/.test(SCENE_SRC),
       'the scene passes its calling, live reach and cell size');
-    assert.eq((SCENE_SRC.match(/this\.gearStatsHTML\(offer\.kind, offer\.slot, offer\.tier\)/g) || []).length, 2,
-      'the stall gear counter and the relic shop both print it');
+    assert.eq((SCENE_SRC.match(/this\.gearStatsHTML\(offer\.kind, offer\.slot, offer\.tier\)/g) || []).length, 1,
+      'the stall gear counter prints it');
   });
 })();

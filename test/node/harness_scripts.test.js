@@ -7,23 +7,21 @@
 // pins do, so the next extraction fails here instead of in production.
 
 test('harness scripts: the list mirrors index.html order', () => {
-  const pageScripts = [...INDEX_HTML_SRC.matchAll(/src="src\/([^"'?]+)/g)].map((m) => m[1]);
+  const tagScripts = [...INDEX_HTML_SRC.matchAll(/src="src\/([^"'?]+)/g)].map((m) => m[1]);
+  const sandboxBlock = (INDEX_HTML_SRC.match(/SANDBOX_SRCS\s*=\s*\[([\s\S]*?)\]/) || [])[1] || '';
+  const sandboxScripts = [...sandboxBlock.matchAll(/['"]src\/([^"'?]+)/g)].map((m) => m[1]);
   const harnessScripts = [...HARNESS_HTML_SRC.matchAll(/'\/src\/([^']+)'/g)].map((m) => m[1]);
-  assert.truthy(pageScripts.length > 60, 'index.html script list parsed');
+  assert.truthy(tagScripts.length > 60, 'index.html script list parsed');
   assert.truthy(harnessScripts.length > 60, 'harness script list parsed');
 
-  // app.js is the one legal difference: the page injects it after a GPS gate
-  // (index.html APP_SRC), while the harness loads it statically — last, which
-  // is also its position in the page's effective order.
-  const order = harnessScripts.filter((f) => f !== 'app.js');
+  // app.js and lazy-loaded SANDBOX_SRCS are injected by the boot gate in index.html,
+  // while the harness loads them statically.
+  const pageScripts = tagScripts;
+  const order = harnessScripts.filter((f) => f !== 'app.js' && !sandboxScripts.includes(f));
   if (harnessScripts.includes('app.js')) {
     assert.eq(harnessScripts[harnessScripts.length - 1], 'app.js', 'app.js loads last');
   }
-  // COMPLETENESS, not just order: every page module must be here. A missing
-  // module does not break the subsequence walk below — it just makes the
-  // harness throw "X is not defined" on first use, which is exactly how the
-  // shops and shrines extractions each blinded the suite.
-  for (const f of pageScripts) {
+  for (const f of [...pageScripts, ...sandboxScripts]) {
     assert.truthy(harnessScripts.includes(f), `${f} loads in the harness`);
   }
   // `order` must walk pageScripts forward without ever going back: a module

@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-10479697';
+    window.__shellVersion = 'shell-de25420b';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=c0e3972e" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=aea199d3" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -296,7 +296,7 @@
         }
         requestAnimationFrame(_frameTick);
       };
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(_frameTick);
+      if (typeof requestAnimationFrame === 'function' && (!window.location || /(?:[?&])(debug|sandbox|profile)=/.test(window.location.search))) requestAnimationFrame(_frameTick);
       document.addEventListener('DOMContentLoaded', () => B.mark('DOM ready'));
       window.addEventListener('load', () => B.mark('window load'));
     })();
@@ -1064,10 +1064,6 @@
     .modal-content button, .modal-content img, .modal-content tr,
     .modal-content details { break-inside: avoid; }
     .modal-anim { animation: modal-fade 140ms ease-out both; }
-    /* PIXEL RESOLVE's wait (modal_shell.js): the last mosaic cut breathes
-       while the painting is still on its way, so a slow load reads as one. */
-    .modal-art-waiting { animation: modal-art-breathe 1.1s ease-in-out infinite alternate; }
-    @keyframes modal-art-breathe { from { filter: brightness(.8); } to { filter: brightness(1.15); } }
     .modal-anim > .modal-box { animation: modal-pop 190ms cubic-bezier(.2, .9, .3, 1.15) both; }
     @keyframes modal-fade { from { opacity: 0; } to { opacity: 1; } }
     @keyframes modal-pop {
@@ -1076,7 +1072,6 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .modal-anim, .modal-anim > .modal-box { animation: none; }
-      .modal-art-waiting { animation: none; }
     }
     @keyframes bootbreathe { from { width: 6%; } to { width: 24%; } }
     #bootload .cap { margin-top: 10px; font-size: 12px; opacity: .8; }
@@ -1455,7 +1450,6 @@
       <!-- Only shown when the objective ladder has been dismissed but isn't
            finished — a dismissal used to be permanent with no way back. -->
       <button id="show-objectives" style="display:none;">Show objectives</button>
-      <button id="toggle-fog-of-war" aria-pressed="false">Fog of war: off</button>
       <button id="toggle-graphics-fx" aria-pressed="false">Graphics FX: off (reloads)</button>
       <!-- Multiplayer is opt-in, per game. Turning it on is the one place the
            game asks for a name; the rename button only shows while it's on. -->
@@ -2043,21 +2037,6 @@
       const m = document.getElementById('menu'); if (m) m.open = false;
       if (window.__scene && window.__scene.openDeliveryMenu) window.__scene.openDeliveryMenu();
     });
-    // Fog loads with the game modules below; apply this preference live.
-    document.addEventListener('DOMContentLoaded', () => {
-      const button = document.getElementById('toggle-fog-of-war');
-      const refresh = () => {
-        button.textContent = `Fog of war: ${Fog.enabled ? 'on' : 'off'}`;
-        button.setAttribute('aria-pressed', String(Fog.enabled));
-      };
-      refresh();
-      button.addEventListener('click', (e) => {
-        e.stopPropagation();
-        try { Fog.setEnabled(!Fog.enabled); }
-        catch { window.alert('Could not save the fog setting.'); return; }
-        refresh();
-      });
-    });
     // FX pools are a renderer boot choice, shared by saves on this device.
     (() => {
       const key = 'terracart.graphicsFX';
@@ -2569,7 +2548,7 @@
           `depth ${scene.depth || 0}, energy ${scene.save?.energy}/${scene.save?.maxEnergy}, lightMul ${f(typeof Conditions !== 'undefined' ? Conditions.lightMul(scene.save) : 1)}, reach ${reachM == null ? '?' : f(reachM / scene.cellM) + ' cells'}, fullView ${!!(typeof Energy !== 'undefined' && Energy.fullViewReachActive(scene.save))}`,
           `daylight ${f(scene._daylight?.value, 3)} (minute ${scene._daylight?.minute}), override ${window.__DAYLIGHT ?? '-'}`,
           prof ? `profile dimA ${f(prof.dimA, 3)} edge ${f(prof.edge, 3)} lit ${f(prof.lit, 3)} ambient ${hex(prof.ambient)} dimColour ${hex(prof.dimColour)} night ${f(prof.night, 3)}` : 'profile -',
-          `interior ${interior ? `${interior.kind} ${interior.key} ring ${interior.ring?.length}` : 'none'}, homeInside ${!!scene.homeInside?.()}, fog ${typeof Fog !== 'undefined' && Fog.enabled}, gpu ${typeof LightingGPU !== 'undefined' && LightingGPU.active(scene)}`,
+          `interior ${interior ? `${interior.kind} ${interior.key} ring ${interior.ring?.length}` : 'none'}, homeInside ${!!scene.homeInside?.()}`,
           `lightTex ${scene.lightTex ? `${scene.lightTex.width}x${scene.lightTex.height}` : 'none'}, image ${a.img}`,
           `lights now (${(scene._lights || []).length}): ${lights.join(' ') || '-'}`,
           '',
@@ -3286,32 +3265,31 @@
   <script>window.__boot?.mark('scripts start');</script>
   <script src="vendor/phaser.js?v=3fa1b12c"></script>
   <script src="src/phaser_canvas_texture.js?v=1d49fb75"></script>
-  <script src="src/mvt.js?v=d6d1990a"></script>
-  <script src="src/enemy_roster.js?v=ecd06d0d"></script>
+  <script src="src/mvt.js?v=095a5150"></script>
+  <script src="src/enemy_roster.js?v=aba88784"></script>
 
-  <script src="src/enemy_spawns.js?v=02998787"></script>
+  <script src="src/enemy_spawns.js?v=6eb9bad9"></script>
   <script src="src/spawn_pipeline.js?v=494353d8"></script>
   <script src="src/creature_spawns.js?v=aa4f20cb"></script>
-  <script src="src/enemy_habitats.js?v=b02b4b19"></script>
-  <script src="src/difficulty.js?v=525ff24b"></script>
+  <script src="src/enemy_habitats.js?v=aa51cb59"></script>
+  <script src="src/difficulty.js?v=9f853631"></script>
   <script src="src/util.js?v=52df3272"></script>
-  <script src="src/polygon_geometry.js?v=45c1ab56"></script>
+  <script src="src/polygon_geometry.js?v=4219d77c"></script>
   <script src="src/particles.js?v=139210f6"></script>
   <script src="src/trail.js?v=744d9048"></script>
   <script src="src/streets.js?v=db5bb682"></script>
-  <script src="src/street_variants.js?v=d9084d64"></script>
+  <script src="src/street_variants.js?v=bb0546b4"></script>
   <script src="src/street_signs.js?v=6f6d3978"></script>
   <script src="src/scenic.js?v=76288367"></script>
-  <script src="src/zones.js?v=3cd2e130"></script>
-  <script src="src/zone_variant_data.js?v=377cbdf4"></script>
-  <script src="src/terrain.js?v=c89a463c"></script>
-  <script src="src/zone_variants.js?v=30f0e0de"></script>
+  <script src="src/zones.js?v=c5c36e39"></script>
+  <script src="src/zone_variant_data.js?v=315567e4"></script>
+  <script src="src/zone_variants.js?v=0a854cbc"></script>
   <script src="src/shrines.js?v=1e9270dc"></script>
   <script src="src/status_icons.js?v=da50d68a"></script>
-  <script src="src/buffs.js?v=70c28136"></script>
+  <script src="src/buffs.js?v=f9ddcc6e"></script>
   <script src="src/zone_coverage.js?v=b0afa5bb"></script>
   <script src="src/quarry_layout.js?v=ba34bbda"></script>
-  <script src="src/zone_dressing.js?v=67c64262"></script>
+  <script src="src/zone_dressing.js?v=87f5d869"></script>
   <script src="src/reef_layout.js?v=384032ac"></script>
   <script src="src/sprite_layout.js?v=ecedecd6"></script>
   <script src="src/placed_floor.js?v=1230ad57"></script>
@@ -3319,14 +3297,13 @@
   <script src="src/home.js?v=9171d9a7"></script>
   <script src="src/home_variant.js?v=2f3ca9e5"></script>
   <script src="src/coords.js?v=85d2df4c"></script>
-  <script src="src/fog.js?v=f59fad6c"></script>
   <script src="src/biome_profiles.js?v=21a66947"></script>
   <script src="src/rare_encounters.js?v=176dca38"></script>
-  <script src="src/habitat_spawns.js?v=8f7b449e"></script>
+  <script src="src/habitat_spawns.js?v=0f687620"></script>
   <script src="src/environment_populations.js?v=602a6f59"></script>
-  <script src="src/traps.js?v=4c90ab4d"></script>
+  <script src="src/traps.js?v=9b86931d"></script>
   <script src="src/whirlwinds.js?v=a87ce5a8"></script>
-  <script src="src/hazard_falls.js?v=7fa42e8f"></script>
+  <script src="src/hazard_falls.js?v=e55ff68b"></script>
   <script src="src/environment_hazards.js?v=9d984472"></script>
   <script src="src/spider_webs.js?v=4677643f"></script>
   <script src="src/waystones.js?v=26bf68e3"></script>
@@ -3334,66 +3311,60 @@
   <script src="src/hives.js?v=a53279c9"></script>
   <script src="src/explosive_barrels.js?v=2f0d291e"></script>
   <script src="src/gas.js?v=c1623ebe"></script>
-  <script src="src/creeping_vines.js?v=37c885f9"></script>
+  <script src="src/creeping_vines.js?v=f7278ecc"></script>
   <script src="src/mushroom_gas.js?v=a576013c"></script>
-  <script src="src/lairs.js?v=eff2468d"></script>
+  <script src="src/lairs.js?v=a0fa389e"></script>
   <script src="src/dungeon_progression.js?v=0e60c9a5"></script>
-  <script src="src/elevators.js?v=a85c4925"></script>
+  <script src="src/elevators.js?v=49c8bb5c"></script>
   <script src="src/arena.js?v=e1e49ed1"></script>
-  <script src="src/schoolyard_game.js?v=241e1b43"></script>
-  <script src="src/schoolyard_fields.js?v=4835f6a2"></script>
-  <script src="src/scene_schoolyard.js?v=c9b6f61e"></script>
-  <script src="src/cave_hazards.js?v=bfe02567"></script>
+  <script src="src/cave_hazards.js?v=25d3208f"></script>
   <script src="src/cave_areas.js?v=d5a852ec"></script>
   <script src="src/underground.js?v=16469a87"></script>
   <script src="src/underground_stories.js?v=deb09860"></script>
-  <script src="src/geometry.js?v=8575e0b6"></script>
   <script src="src/gameplay_tiers.js?v=cbaf80a5"></script>
   <script src="src/generated_tile_cache.js?v=043e889f"></script>
-  <script src="src/worldgen.js?v=34854179"></script>
-  <script src="src/castle_styles.js?v=71a85747"></script>
+  <script src="src/worldgen.js?v=613e4ec3"></script>
+  <script src="src/castle_styles.js?v=dcd5a2ce"></script>
   <script src="src/ground_materials.js?v=dc83f28d"></script>
-  <script src="src/textures.js?v=d932b273"></script>
-  <script src="src/floor_wall_materials.js?v=92ba21fe"></script>
+  <script src="src/textures.js?v=8e45ebce"></script>
+  <script src="src/floor_wall_materials.js?v=c4719ec2"></script>
   <script src="src/save.js?v=de1480c9"></script>
-  <script src="src/dialog_item_art.js?v=b98d16c0"></script>
-  <script src="src/selected_item_art.js?v=eda888ea"></script>
-  <script src="src/items.js?v=935deda3"></script>
+  <script src="src/dialog_item_art.js?v=5a81f135"></script>
+  <script src="src/selected_item_art.js?v=d6dbe956"></script>
+  <script src="src/items.js?v=4a1b3cd1"></script>
   <script src="src/inventory.js?v=f8d057a5"></script>
   <script src="src/energy.js?v=5863d6c4"></script>
   <script src="src/conditions.js?v=d69c8d57"></script>
-  <script src="src/player_time.js?v=23530ef8"></script>
-  <script src="src/potion_effects.js?v=f044e56e"></script>
+  <script src="src/player_time.js?v=3987c38a"></script>
+  <script src="src/potion_effects.js?v=1e245701"></script>
   <script src="src/crops.js?v=286067fc"></script>
   <script src="src/rest.js?v=6c0c70e0"></script>
   <script src="src/delivery.js?v=365bfa8f"></script>
-  <script src="src/save_state.js?v=abb5e359"></script>
-  <script src="src/gear.js?v=a1995325"></script>
-  <script src="src/comet_ring.js?v=950e174d"></script>
+  <script src="src/save_state.js?v=a06f366b"></script>
+  <script src="src/gear.js?v=4dc7afcb"></script>
   <script src="src/rewards.js?v=3ff8a6ee"></script>
   <script src="src/shops_math.js?v=dd28d4b3"></script>
   <script src="src/shops.js?v=67259eb5"></script>
   <script src="src/egg_hatch.js?v=c8e90711"></script>
-  <script src="src/chest_themes.js?v=40f0cba4"></script>
-  <script src="src/loot_contexts.js?v=2b9057c3"></script>
-  <script src="src/rarity.js?v=b000d762"></script>
+  <script src="src/chest_themes.js?v=8f8f3918"></script>
+  <script src="src/loot_contexts.js?v=7fb81a7f"></script>
+  <script src="src/rarity.js?v=42ecf2f3"></script>
   <script src="src/loot.js?v=c60e52a9"></script>
   <script src="src/macros.js?v=1bc9670d"></script>
   <script src="src/quests.js?v=94e3c00b"></script>
-  <script src="src/hidden_objects.js?v=110fc11c"></script>
+  <script src="src/hidden_objects.js?v=2c08c503"></script>
   <script src="src/push_blocks.js?v=e0527454"></script>
-  <script src="src/temple_puzzles.js?v=21d1e905"></script>
+  <script src="src/temple_puzzles.js?v=96e9f6f0"></script>
   <script src="src/temple_layout.js?v=fea86f9d"></script>
   <script src="src/temple_scene.js?v=784df88d"></script>
   <script src="src/temples.js?v=566836d0"></script>
   <script src="src/interactables.js?v=7e23c51d"></script>
   <script src="src/boss_encounters.js?v=b50f6336"></script>
   <script src="src/houses.js?v=32182525"></script>
-  <script src="src/wall_smash.js?v=c7e8cf59"></script>
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
   <script src="src/visibility.js?v=1575cf86"></script>
   <script src="src/spawn_ownership.js?v=cb498972"></script>
-  <script src="src/starter.js?v=d6e7b939"></script>
+  <script src="src/starter.js?v=2dd4a5b2"></script>
   <script src="src/ground_fire.js?v=ed5509fb"></script>
   <script src="src/combat.js?v=a8a0803b"></script>
   <script src="src/pirates.js?v=362fddf3"></script>
@@ -3404,83 +3375,72 @@
 
   <script src="src/wizard.js?v=649e72fb"></script>
   <script src="src/dragon_story.js?v=fdbbf931"></script>
-  <script src="src/memory_story.js?v=687402eb"></script>
+  <script src="src/memory_story.js?v=5a58984f"></script>
   <script src="src/pet_story_art.js?v=2a963a9e"></script>
   <script src="src/pet_stories.js?v=5ccaeef4"></script>
   <script src="src/story_encounters.js?v=68d554a4"></script>
   <script src="src/lost_miner.js?v=786e16a9"></script>
   <script src="src/interact.js?v=34b00cb2"></script>
-  <script src="src/play_tips.js?v=af19745b"></script>
-  <script src="src/lighting_gpu.js?v=ad54fc09"></script>
-  <script src="src/lighting.js?v=1cd2714a"></script>
+  <script src="src/play_tips.js?v=9d704c1c"></script>
+  <script src="src/lighting.js?v=2bc80d4c"></script>
   <script src="src/safety.js?v=7972cffc"></script>
-  <script src="src/render.js?v=86eb2d86"></script>
+  <script src="src/render.js?v=8d847b91"></script>
   <script src="src/gas_render.js?v=968b9603"></script>
-  <script src="src/enemy_protocol.js?v=d431fb24"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
-  <script src="src/multiplayer.js?v=7f0c37f4"></script>
+  <script src="src/multiplayer.js?v=29bfb15b"></script>
   <script src="src/weather.js?v=63c8b3d5"></script>
-  <script src="src/road_surfaces.js?v=0e8913bf"></script>
+  <script src="src/road_surfaces.js?v=e3f11fd8"></script>
   <script src="src/street_lights.js?v=6ce8bec6"></script>
-  <script src="src/road_overlay.js?v=fa10d496"></script>
+  <script src="src/road_overlay.js?v=e1b43caf"></script>
   <script src="src/temple_art.js?v=8e47066c"></script>
-  <script src="src/wall_materials.js?v=a9593757"></script>
-  <script src="src/wall_surface_renderer.js?v=13ea907e"></script>
-  <script src="src/prop_lowpoly.js?v=0334a1dc"></script>
+  <script src="src/wall_materials.js?v=b215e417"></script>
+  <script src="src/wall_surface_renderer.js?v=2d543a74"></script>
+  <script src="src/prop_lowpoly.js?v=ca9d61bf"></script>
   <script src="src/wall_perspective.js?v=388d06d7"></script>
-  <script src="src/building_styles.js?v=8d9c9333"></script>
   <script src="src/authored-buildings/roof-materials.js?v=5cb7dd3c"></script>
   <script src="src/authored-buildings/facade-materials.js?v=dcdac46a"></script>
   <script src="src/authored-buildings/flat-buildings.js?v=a910954c"></script>
   <script src="src/authored-buildings/wizard-tower.js?v=1f937faf"></script>
-  <script src="src/authored-buildings/steam-home.js?v=7ffaace6"></script>
   <script src="src/authored-buildings/steam-blacksmith.js?v=4c3070b4"></script>
   <script src="src/authored-buildings/steam-wizard.js?v=6dd87779"></script>
   <script src="src/authored-buildings/city-buildings.js?v=cde9efc7"></script>
-  <script src="src/authored_roof_palette.js?v=e740dc03"></script>
-  <script src="src/authored_buildings.js?v=c1a702e1"></script>
+  <script src="src/authored_roof_palette.js?v=df60e2e3"></script>
+  <script src="src/authored_buildings.js?v=998ade71"></script>
   <script src="src/authored_building_renderer.js?v=8da48b5e"></script>
-  <script src="src/building_lowpoly.js?v=30340978"></script>
-  <script src="src/fdr_castle_layout.js?v=d8271e83"></script>
-  <script src="src/fdr_castle_geometry.js?v=621c606b"></script>
-  <script src="src/fdr_castle_canvas.js?v=ef5e1f74"></script>
-  <script src="src/building_overlay.js?v=e31c707e"></script>
+  <script src="src/building_lowpoly.js?v=f3f4645a"></script>
+  <script src="src/fdr_castle_layout.js?v=cbae6a29"></script>
+  <script src="src/fdr_castle_geometry.js?v=f0210a33"></script>
+  <script src="src/building_overlay.js?v=d62d19a1"></script>
   <script src="src/art_atlas.js?v=bcd97f7b"></script>
   <script src="src/selected_world_atlas.js?v=82836550"></script>
-  <script src="src/assets.js?v=10dc883b"></script>
+  <script src="src/assets.js?v=b0a9205b"></script>
   <script src="src/terrain_transitions.js?v=284cccec"></script>
   <script src="src/mountain_edges.js?v=d945f4c2"></script>
   <script src="src/rogue_object_bounds.js?v=01efcee0"></script>
   <script src="src/rogue_prop_profile.js?v=db5c63e0"></script>
   <script src="src/street_decoration_art.js?v=7375796d"></script>
   <script src="src/rogue_objects.js?v=bb5a3ec9"></script>
-  <script src="src/sandbox_destinations.js?v=5806a223"></script>
-  <script src="src/sandbox.js?v=fcd549f9"></script>
-  <script src="src/sandbox_scenarios.js?v=277dff08"></script>
-  <script src="src/floor_sandbox.js?v=b58a07e4"></script>
-  <script src="src/sandbox_art.js?v=ec5360fe"></script>
-  <script src="src/testtools.js?v=5767ffd9"></script>
   <script src="src/geo.js?v=dfe73244"></script>
-  <script src="src/art_thumbs.js?v=b9b16b37"></script>
-  <script src="src/modal_shell.js?v=c7d0f010"></script>
-  <script src="src/scene_geo.js?v=6947857c"></script>
-  <script src="src/npc.js?v=66ac38c6"></script>
+  <script src="src/art_thumbs.js?v=916d9823"></script>
+  <script src="src/modal_shell.js?v=30c73203"></script>
+  <script src="src/scene_geo.js?v=ca3199d1"></script>
+  <script src="src/npc.js?v=c96190bc"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
-  <script src="src/scene_creatures.js?v=c8873858"></script>
-  <script src="src/scene_fire.js?v=ee713499"></script>
-  <script src="src/scene_shops.js?v=0edf226d"></script>
+  <script src="src/scene_creatures.js?v=8a5d2e1f"></script>
+  <script src="src/scene_fire.js?v=4015a94c"></script>
+  <script src="src/scene_shops.js?v=42bc1f8d"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_modules.js?v=e8e1834b"></script>
   <script src="src/compass_hud.js?v=53065f56"></script>
-  <script src="src/scene_create.js?v=847f2bb2"></script>
+  <script src="src/scene_create.js?v=bf527054"></script>
   <script src="src/scene_elevators.js?v=98303ed6"></script>
   <script src="src/scene_arena.js?v=f444910f"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>
-  <script src="src/scene_consumables.js?v=55ff94d4"></script>
+  <script src="src/scene_consumables.js?v=c1d557c2"></script>
   <script src="src/scene_pets.js?v=db2fac4b"></script>
-  <script src="src/scene_venues.js?v=c09e4557"></script>
+  <script src="src/scene_venues.js?v=94b8f9db"></script>
   <script src="src/scene_furniture.js?v=6d5ae799"></script>
-  <script src="src/scene_streets.js?v=f0e5c296"></script>
+  <script src="src/scene_streets.js?v=5b5a8ab4"></script>
   <script src="src/scene_boss.js?v=6bf1d37f"></script>
   <script>window.__boot?.mark('scripts parsed');</script>
   <script>
@@ -3551,7 +3511,24 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=c0e3972e';
+      const APP_SRC = 'src/app.js?v=aea199d3';
+      // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
+      const SANDBOX_SRCS = [
+        'src/sandbox_destinations.js?v=5806a223',
+        'src/sandbox.js?v=62bcf6f7',
+        'src/sandbox_scenarios.js?v=277dff08',
+        'src/floor_sandbox.js?v=b58a07e4',
+        'src/sandbox_art.js?v=ec5360fe',
+      ];
+      const wantsSandbox = () => {
+        try {
+          const sp = new URLSearchParams(location.search);
+          if (['floor-viewer', 'scenario'].includes(sp.get('sandboxMap'))) return true;
+          if (!sp.has('sandbox')) return false;
+          const v = (sp.get('sandbox') || '').toLowerCase();
+          return v !== 'false' && v !== '0' && v !== 'no';
+        } catch (_) { return false; }
+      };
       // How long the gate waits for that first fix before giving up and
       // booting at the default origin. A cold GPS start can take far longer
       // than this indoors, so app.js keeps its capture-then-reload path as a
@@ -3559,12 +3536,21 @@
       const GATE_MS = 15000;
 
       let booted = false;
+      function loadScriptsSequentially(urls, onDone) {
+        if (!urls.length) { onDone(); return; }
+        const el = document.createElement('script');
+        el.src = urls[0];
+        el.onload = () => loadScriptsSequentially(urls.slice(1), onDone);
+        el.onerror = () => window.__bootFailed?.();
+        document.body.appendChild(el);
+      }
       function bootApp() {
         if (booted || window.__bootRecovery.failed) return;
         booted = true;
         document.getElementById('locating')?.remove();
         window.__flushPendingHowTo?.();
-        loadApp(0);
+        if (wantsSandbox() && typeof Sandbox === 'undefined') loadScriptsSequentially(SANDBOX_SRCS, () => loadApp(0));
+        else loadApp(0);
       }
       // A failed app.js request used to be final: the overlay sat until its
       // watchdog, then faded onto the bare menu. Retry with an extra query,
@@ -3603,7 +3589,7 @@
           const tp = JSON.parse(localStorage.getItem('terracart.teleport') || 'null');
           if (tp && Number.isFinite(tp.lat) && Number.isFinite(tp.lon)) return false;
         } catch (_) { /* malformed override → ignore */ }
-        if (typeof Sandbox !== 'undefined' && Sandbox.detect()) return false;
+        if (wantsSandbox() || (typeof Sandbox !== 'undefined' && Sandbox.detect())) return false;
         try {
           if (typeof initSaves === 'function') initSaves();
           const sv = (typeof loadSave === 'function') ? loadSave() : null;

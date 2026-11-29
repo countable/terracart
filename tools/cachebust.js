@@ -73,7 +73,10 @@ function expectedIndex(html = readFile(INDEX), directory = '.') {
     .replace(/(<link(?=[^>]*\brel=["']stylesheet["'])[^>]+\bhref=["'])([^"']+)(["'][^>]*>)/g,
       (_, a, url, b) => a + versioned(url, directory) + b)
     .replace(/(APP_SRC\s*=\s*['"])([^'"]+)(['"])/,
-      (_, a, url, b) => a + versioned(url, directory) + b);
+      (_, a, url, b) => a + versioned(url, directory) + b)
+    .replace(/(SANDBOX_SRCS\s*=\s*\[)([\s\S]*?)(\])/,
+      (_, a, body, b) => a + body.replace(/(['"])([^'"]+)(['"])/g,
+        (__, q1, url, q2) => q1 + versioned(url, directory) + q2) + b);
   // Only resource URLs/media participate in SHELL_VERSION, never this inline
   // value itself. Passing the URLs explicitly avoids recursive derivation.
   return versionedHtml.replace(/(window\.__shellVersion\s*=\s*')[^']*(')/,

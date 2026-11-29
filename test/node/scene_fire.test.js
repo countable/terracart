@@ -21,7 +21,7 @@ test('scene fire: throwing consumes one selected flask and aims at the vision bo
   const shot = s._shots[0];
   assert.eq(shot.x, 4); assert.eq(shot.y, 4);
   assert.eq(shot.vx, 0); assert.eq(shot.vy, 1);
-  assert.eq(shot.rangeM, Fog.REVEAL_CELLS * s.cellM);
+  assert.eq(shot.rangeM, PotionEffects.REACH_CELLS * s.cellM);
   assert.truthy(s.useExplosiveFlask());
   assert.eq(s.save.inv.length, 0);
   assert.eq(s.save.selSlot, -1);

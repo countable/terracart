@@ -436,9 +436,8 @@ test('boot profiler (pin): create() populates window.__boot.device', () => {
   assert.truthy(/WEBGL_debug_renderer_info/.test(SCENE_SRC), 'unmasked GPU strings read (guarded)');
 });
 
-test('boot profiler (pin): render.js stamps the crossing flag and ticks the fog repaint', () => {
+test('boot profiler (pin): render.js stamps the crossing flag', () => {
   assert.truthy(/scene\._boot_crossing = borderDirty/.test(RENDER_SRC), 'border-crossing flag stamped from borderDirty');
-  assert.truthy(/_fogB\.tick\('fog paint'/.test(RENDER_SRC), 'fog repaint ticked');
 });
 
 })();

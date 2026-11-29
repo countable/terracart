@@ -76,9 +76,12 @@ test('renovation permit: the shop tap with a permit in hand offers the work, spe
   assert.truthy(/sel\.id === Houses\.PERMIT_ID && \(sel\.count \?\? 0\) > 0 && shopType && shopType !== 'turret' && !castle/.test(src), 'a ranked door, the permit held');
   assert.truthy(/const to = Houses\.renovateTo\(this\.save, house\);/.test(src), 'one question');
   assert.truthy(/acceptLabel: 'Renovate',/.test(src));
-  assert.truthy(/if \(Inventory\.remove\(this\.save, Houses\.PERMIT_ID, 1\) < 1\) \{/.test(src), 'spent on accept');
+  assert.truthy(/presentHeldItemOverride\(this,/.test(src), 'delegates held-item spend to shared override helper');
+  const helperStart = SCENE_SRC.indexOf('function presentHeldItemOverride(');
+  const helper = SCENE_SRC.slice(helperStart, SCENE_SRC.indexOf('\n}\n', helperStart));
+  assert.truthy(/if \(Inventory\.remove\(scene\.save, itemId, 1\) < 1\) \{/.test(helper), 'spent on accept');
   assert.truthy(/const tier = Houses\.renovate\(this\.save, house\);/.test(src), 'then written');
-  assert.truthy(src.indexOf('Inventory.remove(this.save, Houses.PERMIT_ID, 1)') < src.indexOf('Houses.renovate(this.save, house)'), 'the permit first');
+  assert.truthy(helper.indexOf('Inventory.remove(scene.save, itemId, 1)') < helper.indexOf('apply()'), 'the permit first');
   assert.truthy(/this\.flash\(`Needs \$\{to\.need\} memories`, sx, sy\)/.test(src), 'the refusal names the memories');
   assert.truthy(/this\.flash\('This line goes no higher', sx, sy\)/.test(src));
   for (const m of ['Needs 30 memories', 'This line goes no higher', 'Already the top rank']) assert.lt(m.length, MAP_MSG_MAX + 1, m);

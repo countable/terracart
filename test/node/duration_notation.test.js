@@ -200,6 +200,7 @@ test('numeric consumable durations derive from CONSUMABLE_SPEC', () => {
   const app = DURATION_SOURCES['app.js'] + DURATION_SOURCES['scene_consumables.js'];
   assert.falsy(/const \w+_MS = CONSUMABLE_SPEC\.\w+\.durationMs;/.test(app), 'no duration alias in app.js');
   assert.truthy(/Buffs\.extend\(this\.save, this, buff, spec\.durationMs \* mul\);/.test(app), 'the row\'s length extends the buff');
-  for (const id of ['frost_powder', 'sleep_powder', 'psychosis_powder', 'fear_scroll', 'coffee', 'dawnfruit'])
+  for (const id of ['frost_powder', 'sleep_powder', 'psychosis_powder', 'fear_scroll'])
     assert.truthy(app.includes(`CONSUMABLE_SPEC.${id}.durationMs`), `${id}: app reads the row`);
+  assert.truthy(app.includes('Buffs.extend(this.save, this, buff, foodSpec.durationMs'), 'food buffs read foodSpec.durationMs');
 });

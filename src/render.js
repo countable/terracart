@@ -1199,7 +1199,7 @@ Render.buildingArtStyle = (() => {
   const choice = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('buildingArt') : null;
   return choice === 'legacy' ? 'legacy' : 'procedural';
 })();
-Render.proceduralBuildings = () => Render.buildingArtStyle === 'procedural' && typeof BuildingStyles !== 'undefined';
+Render.proceduralBuildings = () => Render.buildingArtStyle === 'procedural';
 Render.BUILDING_STYLE_ROLES = Object.freeze({
   // Role palettes follow the approved house sprites (assets/Objects/Approved/
   // house*.png): cream siding under red tile; the smithy uses grey stone
@@ -2265,13 +2265,6 @@ Render.drawCells = function drawCells(scene) {
             const entry = WorldGen.tileCache.get(WorldGen.tileKey(_ringTX[_si], _ringTY[_si]));
             const n = entry?.cellsPerEdge || rowCells(scene, _ringTY[_si]);
             texKey = SandboxArt.groundTexture(entry, _ringIY[_si] * n + _ringIX[_si], type) || texKey;
-          }
-          if (texKey && !polygonBuilding(col, row) && !isTilled && type === 12) {
-            const damaged = CastleStyles.damageTexture(scene, castleOwner(col, row), !UNCLAIMED(col, row));
-            if (damaged) {
-              texKey = damaged;
-              damageFrame = CastleStyles.damageCellIndex(_ringIX[_si], _ringIY[_si]);
-            }
           }
         }
         if (!scene.depth && !skyLevel && !isTilled && typeof MountainEdges !== 'undefined') {

@@ -582,32 +582,6 @@
   // including the way the trail does not go. Following the crates is what
   // opens the map up; this only makes the crates themselves findable.
   function revealStarterTrail(scene, entry, tx, ty, spawnIX, spawnIY) {
-    if (typeof Fog === 'undefined' || scene.depth !== 0) return;
-    const f = WorldGen.tileFrame(entry, tx, ty, scene.tileEdgeM);   // THIS tile's cells (its row's grid)
-    // Tile-local cell → the ABSOLUTE cell Fog takes (coords.js encoding —
-    // never tx * N + cx by hand: the rows' grids differ).
-    const abs = (cx, cy) => {
-      const c = tileCellToAbs(scene, tx, ty, cx, cy);
-      return { ix: c.cellIX, iy: c.cellIY };
-    };
-    // Home: the tutorial pocket _placeStarterTrail has just cleared and
-    // curated. The player lives here; they are not discovering it.
-    const home = abs(spawnIX, spawnIY);
-    let changed = Fog.revealDisc(home.ix, home.iy, HOME_REVEAL_CELLS);
-    // ...and each crate / the relic chest, with enough margin that the crate
-    // reads as sitting on ground rather than punched out of the dark. Found by
-    // id rather than threaded through the seater: `chest_start_` is already the
-    // stamp the onboarding dot (_nearestStarterCrate) keys off, so the two
-    // can't disagree about what the trail consists of.
-    for (const o of (entry.objects || [])) {
-      if (!o.id || !String(o.id).startsWith('chest_start_')) continue;
-      const c = f.cellOf(o.x, o.y);
-      const a = abs(c.ix, c.iy);
-      if (Fog.revealDisc(a.ix, a.iy, TRAIL_REVEAL_CELLS)) changed = true;
-    }
-    if (!changed) return;
-    Fog.flush(scene.save);
-    if (typeof persistSave === 'function') persistSave(scene.save);
   }
 
   // A treasure chest one screen out from the spawn anchor, holding one random

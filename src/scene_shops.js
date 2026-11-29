@@ -456,9 +456,6 @@ class SceneShops {
       this.presentThemedShop(sx, sy, house, recordDeal);
       return;
     }
-    // SEEDED, not Math.random (kept for test/node/run.js:735 until Batch 3 drops SHOP_INTERACT_SRC).
-    const swapRoll = house?.id ? this.shopRng(house, 'relicswap')() : Math.random();
-    if (!shopType && swapRoll < 0.10) return;
   }
 
   presentResidentialHouse(sx, sy, house) {

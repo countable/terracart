@@ -847,8 +847,7 @@ const NPC = (() => {
     for (const entry of WorldGen.tileCache.values()) WorldGen.forEachItemInBox(entry, 'objects', c.x - radius, c.y - radius, c.x + radius, c.y + radius, o => {
       if (isShrine(o) || (o.kind === 'house' && scene.houseShopRole(o) === 'wizard')) add(o, 'shrine');
       else if (o.kind === 'chest' && !isSpent(o, sets) && chestLook(o).texKey === 'chest') {
-        const cell = scene.cellAt?.(o.x, o.y);
-        if (!cell?.loaded || cell.tx == null || !Fog.seen(cell.tx, cell.ty, cell.ix, cell.iy)) add(o, 'chest');
+        add(o, 'chest');
       }
     });
     WorldGen.forEachItem('creatures', o => {
