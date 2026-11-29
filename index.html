@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-72965e83';
+    window.__shellVersion = 'shell-7195ac6f';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=6c6f7866" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=3162d8f7" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -1181,34 +1181,21 @@
       }
     }
     #story .wake-camera {
-      transform-origin: 50.5% 42.5%;
-      animation: wake-pullback 14s ease-in-out 750ms both;
+      transform-origin: 50% 48%;
+      animation: wake-pullback 8s ease-in-out 750ms both;
     }
-    /* Reuse the wake paintings for the close pair. The shared camera keeps
-       its crop registered while that pair dissolves into the wide pair. */
-    #story .wake-camera > .story-frames { position: absolute; inset: 0; }
-    #story .wake-camera > .story-frames > .story-frame-next {
-      animation-delay: 4.75s;
-    }
-    #story .wake-camera > .wake-close {
-      animation: story-crossfade 3s ease-in-out 2.75s reverse both;
-    }
-    #story .wake-camera > .wake-close > .story-frame-next {
-      animation-delay: 750ms;
-    }
+    #story.compass-story .wake-camera img { object-fit: contain; }
     @keyframes wake-pullback {
-      from { transform: scale(1.75); }
-      to { transform: scale(1.25); }
+      from { transform: scale(3.25); }
+      to { transform: scale(1); }
     }
     @media (prefers-reduced-motion: reduce) {
-      #story .wake-camera > .story-frames,
-      #story .wake-camera > .story-frames > .story-frame-next,
       #story .nightmare-camera,
       #story .nightmare-frame:nth-child(n),
       #story .wake-camera,
       #story.nightmare .story-frames,
       #story .story-frame-next { animation: none; }
-      #story .wake-camera > .wake-close { display: none; }
+      #story .wake-camera .story-frame-next { opacity: 1; }
     }
     /* How-to-play card. Shown once when a fresh save first reaches the world
        (after the boot reload, so the player can see what it describes behind
@@ -1355,7 +1342,7 @@
   </style>
   <link rel="stylesheet" href="css/compass_hud.css?v=0471122a">
   <link rel="stylesheet" href="css/compass_inventory.css?v=d0bde0dc">
-  <link rel="stylesheet" href="css/compass_panels.css?v=ba728547">
+  <link rel="stylesheet" href="css/compass_panels.css?v=2d89a58a">
   <link rel="stylesheet" href="css/speech_bubbles.css?v=04301845">
   <link rel="stylesheet" href="css/book_reader.css?v=9c1378ea">
 </head>
@@ -1564,7 +1551,7 @@
       <div id="howto-modes">
         <button id="howto-easy" type="button" data-mode="easy">
           <span class="mode-name">Easy mode</span>
-          <span class="mode-sub">Enable tutorial &mdash; guided steps, supply crates, a quiet home.</span>
+          <span class="mode-sub">Enable tutorial &mdash; guided steps, supply crates, a quiet starting area.</span>
         </button>
         <button id="howto-hard" type="button" data-mode="hard">
           <span class="mode-name">Hard mode</span>
@@ -2858,7 +2845,7 @@
     // answering a per-GAME question, so every path that starts a game from
     // nothing has to clear them. "Reset THIS game" always did; "+ New game"
     // did NOT, so the second game a player ever started opened straight on
-    // the location CTA: no trailer, no wrecked neighbourhood, no how-to. ONE
+    // the location CTA: no awakening, no wrecked neighbourhood, no how-to. ONE
     // writer of both keys, called immediately before the reload that boots
     // the new game, so the next such path can't half-remember it.
     function replayOpening() {
@@ -2866,7 +2853,7 @@
       try { localStorage.removeItem('terracart.howtoSeen'); } catch {}
     }
 
-    // Discover the compass, dream, then wake at the trailer and enter the wrecked neighbourhood. The fresh-save
+    // Discover the compass, dream, then wake among the ruins and explore the street. The fresh-save
     // gate shows these before the safety/location CTA; replay uses that same gate.
     //
     // The dream camera animates while its button remains immediately available.
@@ -2881,9 +2868,9 @@
         text: 'That night you enter fitful dreams...', btn: 'wake up', nightmare: true,
       },
       {
-        art: '<div class="story-frames wake-camera"><div class="story-frames"><img src="assets/art/story_wake.webp" alt="Hood wakes in bed inside a strange house, a faint eye glint visible beneath the dark hood."><img class="story-frame-next" src="assets/art/story_wake_frame2.webp" alt="" aria-hidden="true"></div><div class="story-frames wake-close" aria-hidden="true"><img src="assets/art/story_wake.webp" alt=""><img class="story-frame-next" src="assets/art/story_wake_frame2.webp" alt="" aria-hidden="true"></div></div>',
-        text: "You wake in an unfamiliar home, the compass beside you.",
-        btn: 'Go Outside',
+        art: '<div class="story-frames wake-camera"><img src="assets/art/story_wake.webp" alt="Hood sits up in a wooden bed. Broken beams and fallen stone stretch from the bedside to the ruined street."><img class="story-frame-next" src="assets/art/story_wake_frame2.webp" alt="" aria-hidden="true"></div>',
+        text: "You wake with the compass on your quilt. Where the roof should be, there’s sky.",
+        btn: 'Look around',
       },
       {
         art: '<div class="story-frames"><img src="assets/art/story_wrecks.webp" alt="The survivor steps onto a ruined neighbourhood street."><img class="story-frame-next" src="assets/art/story_wrecks_frame2.webp" alt="" aria-hidden="true"></div>',
@@ -3238,11 +3225,11 @@
   <script src="src/mvt.js?v=d6d1990a"></script>
   <script src="src/enemy_roster.js?v=1a8fda91"></script>
 
-  <script src="src/enemy_spawns.js?v=e97735d1"></script>
+  <script src="src/enemy_spawns.js?v=50646838"></script>
   <script src="src/spawn_pipeline.js?v=494353d8"></script>
   <script src="src/creature_spawns.js?v=0ebd3c39"></script>
   <script src="src/enemy_habitats.js?v=7cda8987"></script>
-  <script src="src/difficulty.js?v=58235fea"></script>
+  <script src="src/difficulty.js?v=de744d2c"></script>
   <script src="src/util.js?v=ad636dad"></script>
   <script src="src/polygon_geometry.js?v=45c1ab56"></script>
   <script src="src/particles.js?v=139210f6"></script>
@@ -3265,7 +3252,7 @@
   <script src="src/sprite_layout.js?v=6b1f6e82"></script>
   <script src="src/placed_floor.js?v=1230ad57"></script>
   <script src="src/campfires.js?v=de1dbe54"></script>
-  <script src="src/home.js?v=b09d80f3"></script>
+  <script src="src/home.js?v=0343df4f"></script>
   <script src="src/home_variant.js?v=2f3ca9e5"></script>
   <script src="src/coords.js?v=85d2df4c"></script>
   <script src="src/fog.js?v=f59fad6c"></script>
@@ -3315,8 +3302,8 @@
   <script src="src/potion_effects.js?v=f044e56e"></script>
   <script src="src/crops.js?v=286067fc"></script>
   <script src="src/rest.js?v=6c0c70e0"></script>
-  <script src="src/delivery.js?v=66bf194d"></script>
-  <script src="src/save_state.js?v=d0a58e3b"></script>
+  <script src="src/delivery.js?v=42590c74"></script>
+  <script src="src/save_state.js?v=796c7d0c"></script>
   <script src="src/gear.js?v=9d5c5e1f"></script>
   <script src="src/comet_ring.js?v=950e174d"></script>
   <script src="src/rewards.js?v=3ff8a6ee"></script>
@@ -3328,7 +3315,7 @@
   <script src="src/rarity.js?v=b000d762"></script>
   <script src="src/loot.js?v=c60e52a9"></script>
   <script src="src/macros.js?v=9edd2753"></script>
-  <script src="src/quests.js?v=a3dc46f1"></script>
+  <script src="src/quests.js?v=82dd27c0"></script>
   <script src="src/hidden_objects.js?v=110fc11c"></script>
   <script src="src/push_blocks.js?v=e0527454"></script>
   <script src="src/temple_puzzles.js?v=21d1e905"></script>
@@ -3337,19 +3324,19 @@
   <script src="src/temples.js?v=566836d0"></script>
   <script src="src/interactables.js?v=186b5d5d"></script>
   <script src="src/boss_encounters.js?v=b50f6336"></script>
-  <script src="src/houses.js?v=59354117"></script>
+  <script src="src/houses.js?v=d2058ffd"></script>
   <script src="src/wall_smash.js?v=c7e8cf59"></script>
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
   <script src="src/visibility.js?v=60992b82"></script>
   <script src="src/spawn_ownership.js?v=cb498972"></script>
-  <script src="src/starter.js?v=74f1ecc0"></script>
+  <script src="src/starter.js?v=14ebdd98"></script>
   <script src="src/ground_fire.js?v=ed5509fb"></script>
   <script src="src/combat.js?v=a8a0803b"></script>
   <script src="src/pirates.js?v=362fddf3"></script>
   <script src="src/pets.js?v=ce51b478"></script>
   <script src="src/character_portraits.js?v=e7b062b6"></script>
   <script src="src/companions.js?v=c7b70d58"></script>
-  <script src="src/creature_ai.js?v=aa74dc3d"></script>
+  <script src="src/creature_ai.js?v=c5d23eec"></script>
 
   <script src="src/wizard.js?v=649e72fb"></script>
   <script src="src/dragon_story.js?v=fdbbf931"></script>
@@ -3359,11 +3346,11 @@
   <script src="src/story_encounters.js?v=68d554a4"></script>
   <script src="src/lost_miner.js?v=786e16a9"></script>
   <script src="src/interact.js?v=c227626f"></script>
-  <script src="src/play_tips.js?v=5eb387b7"></script>
+  <script src="src/play_tips.js?v=af19745b"></script>
   <script src="src/lighting_gpu.js?v=ad54fc09"></script>
   <script src="src/lighting.js?v=1cd2714a"></script>
   <script src="src/safety.js?v=7972cffc"></script>
-  <script src="src/render.js?v=c8fc7152"></script>
+  <script src="src/render.js?v=d507616a"></script>
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/enemy_protocol.js?v=d431fb24"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
@@ -3404,30 +3391,30 @@
   <script src="src/street_decoration_art.js?v=7375796d"></script>
   <script src="src/rogue_objects.js?v=bb5a3ec9"></script>
   <script src="src/sandbox_destinations.js?v=49311083"></script>
-  <script src="src/sandbox.js?v=e74e9726"></script>
+  <script src="src/sandbox.js?v=ebc1714c"></script>
   <script src="src/sandbox_scenarios.js?v=277dff08"></script>
   <script src="src/floor_sandbox.js?v=38f9ea2d"></script>
   <script src="src/sandbox_art.js?v=ec5360fe"></script>
   <script src="src/testtools.js?v=5767ffd9"></script>
   <script src="src/geo.js?v=63ed1fae"></script>
-  <script src="src/art_thumbs.js?v=92c8e2e9"></script>
+  <script src="src/art_thumbs.js?v=b9b16b37"></script>
   <script src="src/modal_shell.js?v=1b70ad4c"></script>
-  <script src="src/scene_geo.js?v=9108f6d9"></script>
-  <script src="src/npc.js?v=afb5c4b1"></script>
+  <script src="src/scene_geo.js?v=6690b7b8"></script>
+  <script src="src/npc.js?v=4693ff3b"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
-  <script src="src/scene_creatures.js?v=b1468d39"></script>
+  <script src="src/scene_creatures.js?v=efe019bc"></script>
   <script src="src/scene_fire.js?v=ee713499"></script>
-  <script src="src/scene_shops.js?v=3cf31264"></script>
+  <script src="src/scene_shops.js?v=b7251e92"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_modules.js?v=e8e1834b"></script>
   <script src="src/compass_hud.js?v=53065f56"></script>
-  <script src="src/scene_create.js?v=37355087"></script>
-  <script src="src/scene_elevators.js?v=38e0b3e9"></script>
+  <script src="src/scene_create.js?v=1e2416e3"></script>
+  <script src="src/scene_elevators.js?v=e30289a1"></script>
   <script src="src/scene_arena.js?v=f444910f"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>
   <script src="src/scene_consumables.js?v=186737ec"></script>
   <script src="src/scene_pets.js?v=db2fac4b"></script>
-  <script src="src/scene_venues.js?v=69b42a0c"></script>
+  <script src="src/scene_venues.js?v=753de0b3"></script>
   <script src="src/scene_furniture.js?v=4ab27686"></script>
   <script src="src/scene_streets.js?v=cea1509f"></script>
   <script src="src/scene_boss.js?v=6bf1d37f"></script>
@@ -3500,7 +3487,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=6c6f7866';
+      const APP_SRC = 'src/app.js?v=3162d8f7';
       // How long the gate waits for that first fix before giving up and
       // booting at the default origin. A cold GPS start can take far longer
       // than this indoors, so app.js keeps its capture-then-reload path as a
@@ -3543,10 +3530,9 @@
         document.body.appendChild(el);
       }
 
-      // Does this load need to capture a home origin? Mirrors the
-      // _homeCapturePending conditions in app.js create().
+      // Capture only when a fresh game needs the device GPS for its map origin.
       function needsHomeCapture() {
-        if (window.__TEST_MODE) return false;
+        if (window.__TEST_MODE || Geo.debugLocation()) return false;
         if (typeof navigator === 'undefined' || !navigator.geolocation) return false;
         // A teleport preset relocates the origin explicitly — no capture.
         try {
@@ -3558,9 +3544,8 @@
           if (typeof initSaves === 'function') initSaves();
           const sv = (typeof loadSave === 'function') ? loadSave() : null;
           if (!sv) return false;
-          // Already anchored, or already placed the starter home: a save that
-          // has put objects in the world can't have its origin moved.
-          if (sv.home || sv.starterShopId) return false;
+          // Keep an existing starting area and its latitude-dependent coordinates.
+          if (sv.home || sv.starterCratesAt || SaveState.worldPlaced(sv)) return false;
         } catch (_) { return false; }
         return true;
       }

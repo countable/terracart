@@ -151,12 +151,8 @@
           originPx: { x: home.x / (R.EDGE / W.TILE_PX), y: home.y / (R.EDGE / W.TILE_PX) },
           cellM: W.CELL_M, cellsForRow: () => R.N, cellsPerTile: R.N, cellPx: 32,
           feetOffsetM: 0, peekM: { x: 0, y: 0 }, _popEnergy() {}, _cropRaidable: [], flash() {}, flashLoot() {} });
-        // Adopt the nearest visible house through the game’s Home rules.
-        scene.ensureStarterShopId();
+        scene.save.starterCratesAt = { ...home };
         entry.viewerSave = scene.save;
-        entry.viewerHome = entry.objects.find(o => o.id === scene.save.starterShopId);
-        scene.save.starterCratesAt = entry.viewerHome
-          ? { x: entry.viewerHome.x, y: entry.viewerHome.y } : { ...home };
         status('Dressing the surface&hellip;');
         await W.runStepsSliced(() => scene.spawnInTileSteps(entry, 0, 0));
         // Runtime wakes building guards near the player in its update loop;
@@ -499,9 +495,6 @@
         }).filter(Boolean))];
         return { ...label, text: label.text + (names.length ? '\n' + names.join(', ') : '') };
       });
-      const home = entries[0].viewerHome;
-      if (home) surfaceLabels.push({ text: "Player’s Home", x: home.x / WorldGen.CELL_M,
-        y: home.y / WorldGen.CELL_M + 1 });
       const labels = depth === 0 ? surfaceLabels : areas.length ? areas
         : surfaceLabels.map(label => ({ ...label, text: 'Below ' + label.text }));
       // Read the drawn objects, not the original map points: placement can

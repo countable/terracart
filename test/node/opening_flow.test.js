@@ -6,7 +6,7 @@
     const visit = NPCBenefits.visit;
     Difficulty.setMode('easy'); cache.clear(); NPCBenefits.visit = () => null;
     const cell = 7, size = 100, edge = cell * size;
-    const home = { id: 'opening-home', kind: 'house', x: 20.5 * cell, y: 20.5 * cell };
+    const home = { id: 'opening-home', kind: 'house', tier: 9, x: 20.5 * cell, y: 20.5 * cell };
     const house = { id: 'opening-tilly', kind: 'house', tier: 9, x: home.x + 4 * cell, y: home.y + 3 * cell };
     const wreck = { id: 'opening-onward', kind: 'house', tier: 9, x: home.x + 410, y: home.y };
     const entry = { cellsPerEdge: size, _spawned: true, grid: new Uint8Array(size * size).fill(WorldGen.T.GRASS),
@@ -21,7 +21,7 @@
     const s = { save: SaveState.defaults({ restoredHouses: {}, discovered: {}, starterCratesAt: { x: home.x, y: home.y },
         trail: { metres: 0, prizes: 0, greeted: true } }),
       depth: 0, cellM: cell, tileEdgeM: edge, startWorldM: { x: 0, y: 0 }, playerM: { x: home.x, y: home.y },
-      _starterTrailAnchor() { return this.save.starterCratesAt; }, homeWorldPos: () => home,
+      _starterTrailAnchor() { return this.save.starterCratesAt; }, homeWorldPos() { return this.save.starterShopId === home.id ? home : null; },
       inHomeRing: (x, y) => Math.hypot(x - home.x, y - home.y) <= 8 * cell,
       viewLeft: 0, viewTop: 0, viewSize: 200,
       worldMetersToScreen: (x, y) => ({ x: 100 + (x - home.x) * 20 / cell, y: 100 + (y - home.y) * 20 / cell }),
@@ -57,8 +57,13 @@
       assert.eq(Quests.starterCurrent(s.save).event, 'plant');
       s.questEvent('plant'); assert.eq(Quests.starterCurrent(s.save).event, 'water');
       s.questEvent('water'); assert.eq(Quests.starterCurrent(s.save).event, 'restore');
-      s.save.restoredHouses[house.id] = 'plain'; s.questEvent('restore');
-      assert.truthy(Quests.starterAllDone(s.save), 'the first repaired house ends the tutorial');
+      assert.eq(s.homeWorldPos(), null);
+      assert.truthy(Houses.restoreAs(s.save, home, 'plain'));
+      s.questEvent('restore');
+      assert.eq(s.homeWorldPos(), home);
+      assert.truthy(Quests.starterAllDone(s.save), 'repairing your Home finishes guidance');
+      assert.eq(Delivery.houseOrder(s.save, home), -1);
+      assert.truthy(Houses.restoreAs(s.save, house, 'plain'));
       assert.eq(Delivery.wantedProduce(s.save, house).join(','), 'potato');
       NPC.interact(s, tilly, 0, 0); message.onDismiss();
       assert.truthy(s.save.npcMet[tilly.id]);

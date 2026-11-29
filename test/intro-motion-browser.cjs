@@ -54,7 +54,7 @@ const near = (actual, expected) => assert(Math.abs(actual - expected) < .002, `$
           assert.equal(s.animations.length, 0); assert(s.frames.every(f => f.opacity === 0));
         } else {
           assert(s.animations.every(a => Math.abs(a.duration - 16000 / 1.2) < .001 && a.iterations === 1));
-          [1 / 1.5, 1 / 1.5, 1 / 2.112].forEach((zoom, i) => near(s.frames[i].scale, zoom));
+          [1 / 1.5, 1 / 1.92, 1 / 2.112].forEach((zoom, i) => near(s.frames[i].scale, zoom));
           const dreamTime = progress => (200 + progress * 16000) / 1.2;
           const fadeLength = 8 / 45;
           const fadeStarts = [.02, .35, .68].map(start => start + 2 / 45);
@@ -168,13 +168,17 @@ const near = (actual, expected) => assert(Math.abs(actual - expected) < .002, `$
           }
         }
         await snapshot('dream');
-        await next(); // Hood in bed.
-        await seek(0); s = await state(); near(s.scale, reduced ? 1 : 1.75);
+        await next(); // Hood wakes in the open ruins.
+        await seek(0); s = await state(); near(s.scale, reduced ? 1 : 3.25);
         if (reduced) {
-          assert.equal(s.animations.length, 0); assert(s.frames.every(f => f.opacity === 0));
+          assert.equal(s.animations.length, 0); near(s.frames[0].opacity, 1);
         } else {
-          assert.equal(s.animations.find(a => a.name === 'wake-pullback').duration, 14000);
-          await seek(14750); near((await state()).scale, 1.25);
+          near(s.frames[0].opacity, 0);
+          await snapshot('wake-close');
+          await seek(4750); s = await state();
+          assert(s.scale > 1 && s.scale < 3.25, 'camera pulls back while Hood wakes');
+          near(s.frames[0].opacity, 1);
+          await seek(8750); near((await state()).scale, 1);
         }
         await snapshot('wake');
         await next(); // Ruined street.

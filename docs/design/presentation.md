@@ -29,7 +29,8 @@ pixels and decorative details do not define additional tap cells.
   collapse cancels) and clears the frame the player stands up. Test:
   `work_action_label`.
 
-- Wreck restoration lists building types first. Tapping a type with multiple
+- The first wreck offers a single action to rebuild the player’s Home. Later
+  wreck restorations list building types first. Tapping a type with multiple
   available ranks opens the rank picker immediately; its type card omits cost.
   Each rank shows its own price, and Back returns to the type picker. A type
   with one available rank keeps its price and the existing Restore action.
@@ -193,7 +194,7 @@ pixels and decorative details do not define additional tap cells.
   with warmer saturation to match their gold. Its letter seats match the HUD CSS.
 
 - The four opening panes show the compass discovery, dragon-war dream,
-  house awakening, then the ruined street. They open at `DOMContentLoaded`,
+  bed amid the rubble, then the ruined street. They open at `DOMContentLoaded`,
   after the classic script chain parses, so every pane's button answers taps
   at once; the loading view covers the parse. Discovery and the street each
   dissolve between two aligned paintings after a brief hold. The dream uses
@@ -203,15 +204,14 @@ pixels and decorative details do not define additional tap cells.
   a pullback to the first frame. Dragons, flames and smoke move between
   frames; painted darkness fades irregularly from below, lingering less over
   bright fire. A soft stationary lower gradient keeps the copy edge dark.
-  Awakening uses close and wide views of its existing two paintings, fading
-  between pairs while pulling back. Both camera moves begin with a short pause;
-  the dream pushes in slowly and awakening makes a shallow 14-second pullback.
+  Awakening starts close on Hood in bed. As Hood lifts their head, the camera
+  pulls back to reveal the shattered walls and roof timbers around the bed.
   The street's second painting shows Hood farther along the road; it must remain
   distinct from the first painting so the final dissolve has visible movement.
   Discovery and the dream are borderless fullscreen panels. Awakening and the
   ruined street use the living-silver compass story sheet, with readable copy
   below the art and immediately available advance buttons. Reduced-motion
-  mode shows the first frame without zoom or crossfade.
+  mode shows a still painting, with the awake pose and full wreckage visible.
 
 - The living-silver chassis uses the approved neutral-silver mechanical bearing
   artwork (`assets/ui/compass/compass-bearing.webp`) in `css/compass_hud.css`.
@@ -323,7 +323,7 @@ pixels and decorative details do not define additional tap cells.
   two-line hello (`STARTER_INTRO`, once per save). Each step gives one spoken instruction;
   completion briefly acknowledges it in the same bubble. The portrait and bubble
   sit above the map, and a gold primary “Got it” button (at least 66×44px)
-  acknowledges the current instruction; repairing the first house ends guidance. Only that button intercepts taps. Modal dialogs hide it, reduced-motion preferences
+  acknowledges the current instruction; repairing the player's Home ends guidance. Only that button intercepts taps. Modal dialogs hide it, reduced-motion preferences
   stop its float, and the menu can restore dismissed guidance. Tutorial steps
   grant no bonus coins; ordinary loot and sales retain their own rewards.
 
@@ -609,9 +609,9 @@ pixels and decorative details do not define additional tap cells.
   The portrait canvas clips older frames to prevent spill into its letterbox.
   A stationary viewport mask softly fades its bottom 10% into the black backdrop,
   outside the camera so every frame and zoom level keeps the same soft edge.
-  Hood’s wake painting pulls back from 1.75× to 1.25× over fourteen seconds.
+  Hood’s wake painting pulls back from 3.25× to the full frame over eight seconds.
   The street’s distinct second painting shows Hood farther down the road.
-  Reduced motion keeps each slide’s first painting still.
+  Reduced motion holds each scene still.
 - Paired story paintings must use actual image references. Establish the
   introduction first, then edit that image for the completed action; preserve
   object designs, materials and booth identity. After-use panels zoom in on
@@ -639,12 +639,10 @@ pixels and decorative details do not define additional tap cells.
   Survivors speak the bible's words: the Breaking,
   fifty years, Mending Lane, the wizard the old folk call Tim; the hood is
   looked at, never asked about twice.
-- A new game opens close on Home (`HomeArea.INTRO`): the house fills the top
-  half with the player in its doorway, held while Home is placed or a dialog
-  is up, then a beat, then a slow pull back to the normal view. A finger on
-  the map ends it early. Home's sign, "Home", is
-  hidden until that beat and types itself out once per session; the cold
-  firepit beside the door wisps smoke (`FIREPIT_SMOKE`).
+- The opening map shot centres on the player. Once the opening overlays
+  clear, it holds for a beat and widens to the normal map view. A finger
+  on the map ends the shot early. After the first repair, the Home sign
+  types in on first sight each session.
 - Map messages fit `MAP_MSG_MAX` (30 characters) per rendered line, including
   interpolations. Cut copy or use a modal; do not interpolate unbounded POI names.
 - Statuses, buffs and timers on the player live in ONE place: the status
@@ -796,20 +794,20 @@ pixels and decorative details do not define additional tap cells.
   label in every `NPC.LABELS` culture and a branch in `NPC.dialogue` that reads
   an owning ledger (restoration, lamps), never a count of its own. A zone's
   story in a resident's voice is the `keeper` column of `Zones.ZONE_KINDS`.
-  The story neighbours by the trailer (`NPC.STORY_ROLES`, seated by
+  The story neighbours in the starting area (`NPC.STORY_ROLES`, seated by
   `Starter.placeSafeAreaWarden`) arrive by the memory ledger (`minMemories`
   per role, re-run from `_bankDiscovery` and
   `NPC.tickArrivals`) and speak through `MemoryStory.npcDialogue` by act; a
   new story voice is a role there, not a new placer or dialog path. A row's
   `arrives` names the one other way in: Maud by rescue (below), Cobb the
   miner from underground (`LostMiner`: seated once on the first level under
-  the trailer, out of sight of the stairs; the talk that finds him marks the
-  save, stamps him met, and he comes up to the trailer with the others; his
+  the starting area, out of sight of the stairs; the talk that finds him marks the
+  save, stamps him met, and he comes up to the lane with the others; his
   surface lines and torches are `LostMiner.dialogue` and
   `NPCBenefits.GIFTS.miner`). Ordinary
   residents are drawn in full by `NPC.spawn` but seated by `NPC.arrivals`:
   they return with memories, off screen, and wait on fixed, evenly spread
-  starting-area pins outside Home's ring (`homeWaitBand`). A completed delivery
+  pins around the starting GPS location. A completed delivery
   opens a restored plain house after 15 seconds; an available live neighbour
   whom the player has spoken to may move in and wander near its entrance.
   Talking records eligibility; the delivery requirement remains. Fixed housing

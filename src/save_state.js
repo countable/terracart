@@ -236,6 +236,13 @@
             && (save.money ?? STARTING_MONEY) !== STARTING_MONEY);
   }
 
-  root.SaveState = { SAVE_DEFAULTS, defaults, normalize, hasPlayed,
+  // Once the player uses the world, its latitude-dependent projection
+  // must stay fixed. Automatically provisioned starter terrain is disposable.
+  function worldPlaced(save) {
+    return !!(save.starterShopId || save.starterTrailer || save.tilled?.length
+      || save.planted?.length || save.opened?.length || Object.keys(save.restoredHouses || {}).length);
+  }
+
+  root.SaveState = { SAVE_DEFAULTS, defaults, normalize, hasPlayed, worldPlaced,
     GRASS_REGROWTH_MEAN_MS, WILD_REGROWTH, regrows, rememberClearedGrass, stopRegrowth, regrowGrass };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

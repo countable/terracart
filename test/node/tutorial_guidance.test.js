@@ -22,6 +22,12 @@
     assert.truthy(Quests.starterAllDone({ starter: { sequence: 'seed-water', step: 5 } }));
   });
 
+  test('tutorial guidance: an existing Home keeps the neighbour repair instruction', () => {
+    const save = { starter: { sequence: 'first-neighbour', step: 3, done: {} }, starterShopId: 'old-home' };
+    assert.eq(Quests.starterCurrent(save).title, 'Repair a ruined house');
+    assert.eq(Quests.onStarterEvent(save, 'restore').completion, 'A little more of the neighbourhood is home again.');
+  });
+
   test('tutorial guidance: completing every step preserves the purse and does not introduce coins', () => {
     const scene = { save: { money: 0 }, completed: [], buildInventoryDOM() {},
       _celebrateStarterStep(step) { this.completed.push(step.id); } };

@@ -97,7 +97,7 @@ test('pet shop: a one-off card from the 12th restore, a market plus its stamp, o
 })();
 
 test('shop lines: restoration cards respect every allowed magic and relic rank', () => {
-  const save = { restoredHouses: { a: 'plain', b: 'blacksmith' }, discovered: Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['m' + i, 1])) };
+  const save = { starterShopId: 'a', restoredHouses: { a: 'plain', b: 'blacksmith' }, discovered: Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['m' + i, 1])) };
   for (const [theme, tiers] of [['relic', [2, 4, 6]], ['potion', [1, 3, 5, 7]]]) {
     for (let tier = 1; tier <= 7; tier++) assert.eq(Shops.lineBuildable(save, theme, tier), tiers.includes(tier));
     const cards = Houses.buildOptions(save, { kind: 'house', tier: 9, id: 'new' }).filter(card => card.theme === theme);

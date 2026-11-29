@@ -10,7 +10,7 @@
   });
   const scene = () => {
     const s = { tileEdgeM: EDGE_M, cellM: CELL_M, depth: 0,
-      save: { caught: [], opened: [], discovered: {}, restoredHouses: {}, starterCratesAt: { x: HOME.x, y: HOME.y } },
+      save: { caught: [], opened: [], discovered: {}, restoredHouses: {}, starterShopId: HOME.id, starterCratesAt: { x: HOME.x, y: HOME.y } },
       homeWorldPos: () => HOME, inHomeRing: (x, y) => Math.hypot(x - HOME.x, y - HOME.y) <= 8 * CELL_M,
       _dialogOpen: () => false,
     };

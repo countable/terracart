@@ -17,7 +17,7 @@
     roadMask: new Uint8Array(N * N), spawnWhy: new Uint8Array(N * N),
   });
   const scene = (save = {}, { home = true } = {}) => {
-    const s = { tileEdgeM: EDGE_M, cellM: CELL_M, save: { caught: [], opened: [], discovered: {}, restoredHouses: {}, ...save } };
+    const s = { tileEdgeM: EDGE_M, cellM: CELL_M, save: { caught: [], opened: [], discovered: {}, restoredHouses: {}, starterCratesAt: home ? HOME : null, starterShopId: home ? HOME.id : null, ...save } };
     s.homeWorldPos = () => (home ? HOME : null);
     s.inHomeRing = (x, y) => home && Math.hypot(x - HOME.x, y - HOME.y) <= 4 * CELL_M;
     return s;
@@ -109,6 +109,24 @@
     remember(s, 40);
     NPC.arrivals(s, e, 0, 0);
     assert.eq(e.creatures.length, NPC.COUNT, 'in the end, everyone is home');
+  });
+
+  test('arrivals: returning villagers wait near the first GPS before and after Home is repaired elsewhere', () => {
+    const s = scene({ starterCratesAt: HOME }, { home: false }), e = entry();
+    draw(s, e); remember(s, 1);
+    const first = NPC.arrivals(s, e, 0, 0);
+    assert.eq(first.length, 2, 'villagers can return before any repair');
+    s.save.restoredHouses[MENDED.id] = 'plain';
+    s.save.starterShopId = MENDED.id;
+    s.homeWorldPos = () => MENDED;
+    remember(s, 2);
+    const next = NPC.arrivals(s, e, 0, 0);
+    assert.eq(next.length, 2);
+    for (const c of [...first, ...next]) {
+      const distance = Math.hypot(c.x - HOME.x, c.y - HOME.y) / CELL_M;
+      assert.gt(distance, HOME_R + NPC.WANDER_CELLS);
+      assert.lte(distance, HOME_R + NPC.WANDER_CELLS + NPC.LINGER_CELLS);
+    }
   });
 
   test('arrivals: village waiters spread around Home with permanent wander centres', () => {

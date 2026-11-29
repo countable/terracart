@@ -100,7 +100,7 @@ AYO — THE SISTER
   is the terror of the deep until the player learns what she is protecting,
   and she is the whole of two of the three endings.
   SHE HAS FOUND THE HOOD. From memory 11 she walks Mending Lane in human
-  form: a woman with white hair, by the trailer with the other neighbours,
+  form: a woman with white hair, in the lane with the other neighbours,
   who gives no name ("names are for people who stay"); the lane calls her
   the white-haired woman, or the newcomer. She knows the Hood at once and
   will not admit it. Her tells are slips she corrects ("everyone stares;
@@ -388,13 +388,13 @@ TWO ROUGHLY PARALLEL TIMELINES
   src/memory_story.js, src/houses.js and src/npc.js.
 
   Milestone                   Memory track          Restoration / world track
-  Opening and warden          Start                 Starting trailer
+  Opening and warden          Start                 Bed among the rubble
   Orrin available / introduced Start / first meeting Home-edge dig, about 250 metres
-  Believer appears            3                     Neighbour by the trailer
-  Survivor appears            6                     Neighbour by the trailer
+  Believer appears            3                     Neighbour in the lane
+  Survivor appears            6                     Neighbour in the lane
   Child appears               9                     Homeless when first met
-  White-haired stranger       11                    Neighbour by the trailer
-  Child has a home            Child already met     First restoration after meeting
+  White-haired stranger       11                    Neighbour in the lane
+  Child has a home            Child already met     First available delivered house
   First tower / Tim           At least 9            Raised from the 30th restoration on; visit tower
   First-tower lessons         12, 15, 18            First tower and earlier lessons
   White dragon attacks        At least 21           First tower; required lessons done
@@ -437,10 +437,11 @@ IMPLEMENTATION STATUS
 
 ACT 1 — THE MENDING (memories 0–8, before the tower)
   The Hood finds a strange compass engraved with dragons and stars. That
-  night brings fitful dreams of the dragon war. The Hood wakes in an
-  unfamiliar home, memories a blur, then steps onto the ruined street.
-  Tilly, a child, is the only
-  neighbour there (homeless until the first restoration after they meet).
+  night brings fitful dreams of the dragon war. The Hood wakes in a bed
+  under the open sky. Broken walls and beams surround it. Beyond the bed,
+  the whole street lies in ruins. The first wreck the Hood mends becomes
+  their own home. Tilly, a child, is the only neighbour there. After they
+  meet, Tilly can move into a separate repaired house supplied with a potato.
   Neighbours return as memories do. The story neighbours arrive by memory
   count: Bryn the warden at three explains the safe area on first meeting
   (nobody knows why only weak monsters live here; the truth: the Hood's own
@@ -450,7 +451,7 @@ ACT 1 — THE MENDING (memories 0–8, before the tower)
   nine (lauds the wizard: "restore his tower and he will save us"). Cobb the
   miner arrives by no memory count: he is found in the shafts under the
   lane, whenever the Hood first goes down and speaks to him, and follows the
-  Hood's light up to the trailer. He knows nothing of the war, only rock.
+  Hood's light back to the lane. He knows nothing of the war, only rock.
   Memory 3: a bell in the smoke, a child held, the name Warmonger. Memory 6: a
   still figure watching from a window (Tim, who was there). Memory 9: the
   rumour of a wise man "who may know why the old roads feel familiar".

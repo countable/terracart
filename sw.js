@@ -1,7 +1,7 @@
 // Content-addressed resources survive deployments. HTML stays network-first;
 // tiles retain their independent offline cache. Keep two shell generations so
 // old tabs can still request their exact script URLs after a worker update.
-const SHELL_VERSION = 'shell-72965e83';
+const SHELL_VERSION = 'shell-7195ac6f';
 
 const RESOURCE_CACHE = 'terracart-resources-v1';
 const RESOURCE_MANIFEST = './__terracart_resource_manifest__';
@@ -640,8 +640,8 @@ const ASSET_HASHES = {
   "assets/art/story_nightmare_frame2.webp": "4ba21051",
   "assets/art/story_nightmare_frame3.webp": "9f2ae15e",
   "assets/art/story_nightmare_frame4.webp": "bb10c103",
-  "assets/art/story_wake.webp": "9d01bdd0",
-  "assets/art/story_wake_frame2.webp": "b55f492f",
+  "assets/art/story_wake.webp": "eb5b58ed",
+  "assets/art/story_wake_frame2.webp": "133d5e16",
   "assets/art/story_wrecks.webp": "ddc5d278",
   "assets/art/story_wrecks_frame2.webp": "ac032e0a",
   "assets/art/street_bandit.webp": "1cfc0793",

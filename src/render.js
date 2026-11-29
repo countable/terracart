@@ -4726,13 +4726,6 @@ Render.drawObjects = function drawObjects(scene) {
   // util.js). Computed HERE, not at script top level: VIEW_CELLS / CELL_PX come
   // from app.js, which loads AFTER render.js.
   const CANVAS_W = VIEW_CELLS * CELL_PX;
-  // Resolve the starter shop id as soon as the spawn tile's houses have
-  // loaded, so the trailer sprite + Home tint apply on first render (rather
-  // than waiting for the player to tap a house). Runs every frame until it
-  // locks in — not just while the id is unset — so a stale/far memo from an
-  // older save repairs itself. Cheap once locked (the _starterShopOk early-
-  // out inside ensureStarterShopId).
-  if (scene.ensureStarterShopId) scene.ensureStarterShopId();
   // Re-inject the synthetic starter trailer (if any) into its owning tile —
   // worldgen never emits it, so it must be re-added after reloads / eviction.
   if (scene.ensureStarterTrailerObject) scene.ensureStarterTrailerObject();

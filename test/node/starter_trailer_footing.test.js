@@ -14,6 +14,7 @@
     originPx: { x: 0, y: 0 }, startWorldM: { x: 0, y: 0 },
     _starterTrailerObj: null,
     _placeHome: lift('_placeHome'),
+    _finishHomeRepair: lift('_finishHomeRepair'),
     _nearbyHomeBuilding: lift('_nearbyHomeBuilding'),
     _homeSiteClear: lift('_homeSiteClear'),
     _newHomeSite: lift('_newHomeSite'),
@@ -141,28 +142,17 @@
     });
   });
 
-  test('home footing: a new live Home waits for compass, then freezes its entrance-side layout', () => {
+  test('initial Home: GPS and compass never place a house before repair', () => {
     withTile(tile([]), () => {
       const s = scene({ homeCompassDetected: false });
       s.gpsM = at(30,30); s.playerM = { ...s.gpsM };
-      s._setStarterCratesAt = () => {};
-      s.ensureStarterShopId = lift('ensureStarterShopId');
-      s.ensureStarterShopId();
-      assert.eq(s.save.starterTrailer, undefined, 'no trailer before the reading');
-      assert.eq(s.save.homeFirepit, undefined, 'no firepit before the reading');
       s._deviceCompass = { deg: 180 };
       s._onFirstCompass();
-      s.ensureStarterShopId();
-      near(s.save.starterTrailer.y, at(30,31).y, 'trailer ahead when facing south');
-      near(s.save.homeFirepit.y, at(30,28).y, 'firepit behind the player');
-      near(s.playerM.y, at(30,30).y, 'the player never moves');
-      const trailer = JSON.stringify(s.save.starterTrailer), pit = JSON.stringify(s.save.homeFirepit);
-      s._deviceCompass.deg = 0; s._onFirstCompass(); s.ensureStarterShopId();
-      assert.eq(JSON.stringify(s.save.starterTrailer), trailer, 'turning cannot move Home');
-      assert.eq(JSON.stringify(s.save.homeFirepit), pit, 'turning cannot move the firepit');
-      const reload = scene(JSON.parse(JSON.stringify(s.save)));
-      reload.ensureStarterTrailerObject();
-      assert.eq(JSON.stringify(reload.save.homeFirepit), pit, 'reload retains the saved layout');
+      lift('ensureStarterShopId').call(s);
+      s.ensureStarterTrailerObject();
+      assert.falsy(s.homeWorldPos());
+      assert.falsy(s.save.homeFirepit);
+      assert.falsy(s.moveHomeTrailerHere());
     });
   });
 
@@ -530,72 +520,35 @@
     }
   });
 
-  test('initial Home: desktop without GPS receives Home after capture and compass grace settle', () => {
-    withTile(tile([]), () => {
-      const s = scene({ homeCompassDetected: false });
-      s.gpsM = null; s.playerM = at(30, 30);
-      s._homeCapturePending = true;
-      let supplies = null;
-      s._setStarterCratesAt = (x, y) => { supplies = { x, y }; };
-      s.ensureStarterShopId = lift('ensureStarterShopId');
-      s.ensureStarterShopId();
-      assert.falsy(s.save.starterShopId, 'pending GPS capture cannot place at provisional origin');
-      s._homeCapturePending = false;
-      s.ensureStarterShopId();
-      assert.falsy(s.save.starterShopId, 'desktop still gets the normal compass grace');
-      s._homeHeadingWaitT0 = performance.now() - HomeArea.FIREPIT_COMPASS_GRACE_MS - 1;
-      s.ensureStarterShopId();
-      assert.eq(s.save.starterShopId, 'starter_trailer', 'no-GPS fallback creates Home');
-      near(s.save.starterTrailer.x, at(30, 29).x, 'Home beside the body');
-      near(s.save.starterTrailer.y, at(30, 29).y, 'Home north-up');
-      assert.eq(cellsOf(WorldGen.tileCache.get(KEY), 'starter_trailer'), 4, 'full footing is stamped');
-      near(supplies.x, s.playerM.x, 'supplies share the settled start x');
-      near(supplies.y, s.playerM.y, 'supplies share the settled start y');
-      assert.eq(s.gpsM, null, 'no fabricated GPS fix');
-      const home = JSON.stringify(s.save.starterTrailer);
-      s.playerM = at(40, 40); s.ensureStarterShopId();
-      assert.eq(JSON.stringify(s.save.starterTrailer), home, 'walking leaves Home fixed');
-    });
-  });
-
-  test('initial Home: no-GPS teleport start adopts a nearby mapped house', () => {
-    const b = { key: 'desktop_home', x0: 29, x1: 30, y0: 28, y1: 29 };
-    const obj = { kind: 'house', id: b.key, tier: 9, ...at(30, 29) };
-    withTile(tile([b], [obj]), () => {
-      const s = scene();
-      s.gpsM = null; s.playerM = at(30, 30);
-      s._homeCapturePending = false; s._deviceCompass = { deg: 0 };
-      s._setStarterCratesAt = () => {};
-      s.ensureStarterShopId = lift('ensureStarterShopId');
-      s.ensureStarterShopId();
-      assert.eq(s.save.starterShopId, b.key, 'teleport uses the ordinary nearby-house adoption');
-      assert.eq(cellsOf(WorldGen.tileCache.get(KEY), b.key), 4, 'mapped footprint is preserved');
-      assert.falsy(s.save.starterTrailer, 'no duplicate synthetic house');
-    });
-  });
-
-  test('initial Home: a road-covered start finds a clear 2x2 site beyond the local search', () => {
-    const e = tile([]);
-    for (let iy = 24; iy <= 36; iy++) for (let ix = 24; ix <= 36; ix++) {
-      e.grid[iy * N + ix] = WorldGen.T.ROAD;
+  test('initial Home: the repaired wreck keeps its exact site and becomes usable across reloads', () => {
+    for (const mapped of [false, true]) {
+      const selected = { kind: 'house', id: 'my-wreck', tier: 9, ...at(32, 30) };
+      const other = { kind: 'house', id: NORTH.key, tier: 9, ...at(30, 27) };
+      const shapes = [NORTH];
+      if (mapped) shapes.push({ key: selected.id, x0: 32, x1: 34, y0: 29, y1: 30 });
+      withTile(tile(shapes, [selected, other]), () => {
+        const s = scene();
+        s.playerM = at(30, 28);
+        const row = Houses.restoreAs(s.save, selected, 'plain');
+        assert.truthy(row.playerHome);
+        s._finishHomeRepair(selected);
+        assert.eq(s.save.starterShopId, selected.id);
+        assert.eq(s.save.firstHomeId, selected.id);
+        assert.truthy(s.homeInside(selected.x, selected.y));
+        assert.falsy(s.homeInside(other.x, other.y));
+        assert.eq(cellsOf(WorldGen.tileCache.get(KEY), selected.id), mapped ? 6 : 4);
+        assert.eq(Houses.displayRole(s.save, other), 'wreck');
+        const reload = scene(JSON.parse(JSON.stringify(s.save)));
+        WorldGen.tileCache.set(KEY, tile(shapes, [selected, other]));
+        reload.ensureStarterTrailerObject();
+        assert.eq(reload.homeWorldPos().id, selected.id);
+        assert.truthy(reload.homeInside(selected.x, selected.y));
+        assert.eq(reload.save.homeFirepit.x, s.save.homeFirepit.x);
+        const second = Houses.restoreAs(reload.save, other, 'plain');
+        assert.falsy(second.playerHome);
+        assert.eq(reload.save.starterShopId, selected.id);
+      });
     }
-    const roads = e.grid.slice();
-    withTile(e, () => {
-      const s = scene();
-      s.gpsM = at(30, 30); s.playerM = { ...s.gpsM };
-      s._deviceCompass = { deg: 0 };
-      s._setStarterCratesAt = () => {};
-      s.ensureStarterShopId = lift('ensureStarterShopId');
-      s.ensureStarterShopId();
-      assert.eq(s.save.starterShopId, 'starter_trailer', 'a blocked start still receives Home');
-      assert.eq(cellsOf(e, 'starter_trailer'), 4, 'the entire 2x2 footing is stamped');
-      for (let i = 0; i < roads.length; i++) if (roads[i] === WorldGen.T.ROAD) {
-        assert.eq(e.grid[i], WorldGen.T.ROAD, 'roads survive placement');
-      }
-      const saved = JSON.stringify(s.save.starterTrailer);
-      s.ensureStarterShopId();
-      assert.eq(JSON.stringify(s.save.starterTrailer), saved, 'subsequent frames keep the same Home');
-    });
   });
 
   test('home footing: a house that turns up after a rebuild keeps its footprint', () => {
@@ -741,7 +694,7 @@
 
   test('move home: an occupied house tells the player to move elsewhere before confirmation', () => {
     const house = { kind: 'house', id: NORTH.key, ...at(30, 27), tier: 9 };
-    const s = scene({ npcHomes: { neighbour: { houseId: NORTH.key } } });
+    const s = scene({ starterShopId: 'prior-home', npcHomes: { neighbour: { houseId: NORTH.key } } });
     s.playerM = at(30, 30);
     let message = null, confirmations = 0;
     s.showMessageModal = options => { message = options; };
@@ -801,7 +754,7 @@
       i++; calls++;
     }
     assert.eq(calls, 1, '_placeHome');
-    assert.eq((SCENE_SRC.match(/this\._placeHome\(/g) || []).length, 2, 'the starter placement and Move Home here');
+    assert.eq((SCENE_SRC.match(/this\._placeHome\(/g) || []).length, 1, 'only Move Home here can create a new site');
   });
 
   // The opening shot waits for dialogs, then pulls back even if GPS, tiles,
@@ -818,8 +771,8 @@
     s._armHomeIntro();
     const zIn = 11 / I.viewCells;
     near(s.mapZoom, zIn, 'opens zoomed in');
-    near(s.peekM.y, I.focus.dy * CELL_M, 'framed above the player: the wagon above, the player below');
-    near(s.peekM.x, I.focus.dx * CELL_M, 'and toward the wagon\'s middle');
+    near(s.peekM.y, 0, 'centred on the player');
+    near(s.peekM.x, 0, 'no offset toward a house');
     s._tickHomeIntro(5);
     near(s.mapZoom, zIn, 'a dialog covers the map: still waiting');
     assert.eq(I.holdMs, 2000, 'the clear-map hold is two seconds');
@@ -849,6 +802,6 @@
     s._pinch = { a: 1, b: 2 };
     s._tickHomeIntro(0.1);
     assert.eq(s._homeIntro, null, 'the intro ends');
-    assert.truthy(s._mapZoomReturning && s._peekReturning, 'and the camera springs home');
+    assert.truthy(s._mapZoomReturning, 'and zoom returns to the resting level');
   });
 })();

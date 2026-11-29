@@ -2004,18 +2004,7 @@ class MapScene extends Phaser.Scene {
   // and mPerPx is fixed at the origin's latitude), so the moment one exists
   // the origin is load bearing and can no longer move under it.
   _worldPlaced() {
-    const sv = this.save;
-    // PROVISIONAL_ORIGIN_KEYS are deliberately NOT in this list: they are the
-    // starter kit the pre-capture passes lay down, all of it re-derived at the
-    // new origin after the reload. Counting them let the safety net disarm the
-    // capture it had just stayed armed for — see PROVISIONAL_ORIGIN_KEYS.
-    //
-    // What IS here is what the PLAYER committed: a Home adopted onto a real
-    // house (or a trailer dropped under them — both need a GPS fix, so they
-    // can only exist once capture has already resolved), and ground they have
-    // tilled or planted, which is stored as cells in this origin's own frame.
-    return !!(sv.starterShopId || sv.starterTrailer
-      || (sv.tilled && sv.tilled.length) || (sv.planted && sv.planted.length));
+    return SaveState.worldPlaced(this.save);
   }
 
   // === HUD help ===
@@ -3364,13 +3353,8 @@ class MapScene extends Phaser.Scene {
           || nearest(sv.planted || []) || plotMiddle() || this._nearestStarterCrate('potato_seed');
       case 'harvest':
         return nearest(sv.planted || []) || this._nearestStarterCrate();
-      case 'sell': {
-        // Home is the trailer at the frozen trail anchor; startWorldM until a
-        // home capture moved it (same resolution rule as _pestFreeZone).
-        const a = (sv.starterCratesAt && Number.isFinite(sv.starterCratesAt.x))
-          ? sv.starterCratesAt : this.startWorldM;
-        return (a && Number.isFinite(a.x)) ? { x: a.x, y: a.y } : this._nearestStarterCrate();
-      }
+      case 'sell':
+        return this.homeWorldPos();
       default:
         return this._nearestStarterCrate();
     }
@@ -3742,7 +3726,7 @@ class MapScene extends Phaser.Scene {
       // in the field gives less, see REVIVE_ITEM_FRAC). A campfire is NOT the trailer, so its rest below stays
       // blocked until that floor is crossed.
       const locked = this._zeroEnergyLocked();
-      if (atHome && locked) {
+      if (locked && (atHome || this._atStartingBed(pWX, pWY))) {
         const beforeE = this.save.energy ?? 0;
         Energy.set(this.save, Energy.reviveLevel(maxE));
         this._restAccrueE = 0;
@@ -3753,7 +3737,7 @@ class MapScene extends Phaser.Scene {
         // The first time Home stands a downed player back up, the villagers'
         // part in it is told (the REVIVAL STORYBOARD). Home only: a Crow
         // Feather or a revival potion is the player's own doing.
-        if (gainedE > 0) this._reviveStoryboard();
+        if (gainedE > 0 && atHome) this._reviveStoryboard();
       } else if (atHome && !working && (this.save.energy ?? 0) < maxE) {
         const bonus = Furniture.restBonus(Furniture.luxuryOf(this.save), dt, this._restRng);
         this._accrueRestEnergy('_restAccrueE', maxE * (dt / HOME_FULL_REST_S) + bonus, maxE, !settledHome);
@@ -6597,15 +6581,8 @@ class MapScene extends Phaser.Scene {
   }
 
   // --- The opening shot (HomeArea.INTRO) ---
-  // A new game opens close on Home: zoomed until INTRO.viewCells span the
-  // frame, the camera INTRO.focus off the player, so the wagon fills the
-  // top half and the player stands at its door. It waits while a dialog
-  // (the opening story, the location prompt) covers the map, holds
-  // INTRO.holdMs once the map is clear, then widens
-  // back to the normal view over INTRO.outMs. Camera-only, through the same
-  // mapZoom and peekM the pinch and the peek use, and it never rests: it ends
-  // at the selected resting zoom and no offset. A finger on the map hands
-  // the camera to the drag or pinch, which spring home as usual.
+  // Hold on the player until the opening overlays clear, then reveal the
+  // surrounding map. A drag or pinch immediately takes over the camera.
   _armHomeIntro() {
     this._homeIntro = { phase: 'wait', t: 0 };
     this._tickHomeIntro(0);
@@ -6621,8 +6598,6 @@ class MapScene extends Phaser.Scene {
     }
     const I = HomeArea.INTRO;
     if (it.phase === 'wait') {
-      // Placement can wait on GPS, tiles, or a free site. It must not trap
-      // the camera in the opening close-up once the player can use the map.
       if ((this.depth || 0) === 0 && !this._dialogOpen()) it.phase = 'hold';
     } else {
       it.t += dt * 1000;
@@ -6634,11 +6609,6 @@ class MapScene extends Phaser.Scene {
     const e = k * k * (3 - 2 * k);
     const span = I.viewCells + (VIEW_CELLS / (this._mapZoomRest || 1) - I.viewCells) * e;
     this.mapZoom = VIEW_CELLS / span;
-    // Keep the opening close-up on the entrance side chosen at placement.
-    const a = (this.save.homePlacementHeading || 0) * Math.PI / 180;
-    const c = Math.cos(a), s = Math.sin(a);
-    this.peekM.x = (I.focus.dx * c - I.focus.dy * s) * this.cellM * (1 - e);
-    this.peekM.y = (I.focus.dx * s + I.focus.dy * c) * this.cellM * (1 - e);
     if (k >= 1) {
       this._homeIntro = null;
       this.mapZoom = this._mapZoomRest || 1;
@@ -8006,7 +7976,9 @@ class MapScene extends Phaser.Scene {
       kind: 'rest',
       header: 'Exhausted',
       iconHTML: '<span style="font-size:42px">😵</span>',
-      name: 'You pass out from exhaustion and wake up on the surface.',
+      name: this.save.starterShopId || !Difficulty.isHard()
+        ? 'You pass out from exhaustion and wake up on the surface.'
+        : 'You wake on the surface, exhausted. Return to your starting point to recover.',
       sub: lost > 0 ? `Lost ${this.moneyHTML(lost)} while you were out cold.` : undefined,
       color: '#ff8c3b', accent: '#ff8c3b',
       onDismiss: () => { this._passingOut = false; },
@@ -8025,7 +7997,8 @@ class MapScene extends Phaser.Scene {
       kind: 'rest',
       header: 'Exhausted',
       iconHTML: '<span style="font-size:42px">😵</span>',
-      name: 'You collapse from exhaustion.',
+      name: this.save.starterShopId ? 'You collapse from exhaustion.'
+        : 'You collapse from exhaustion. Return to your starting point to recover.',
       sub: lost > 0 ? `Lost ${this.moneyHTML(lost)} while you were out cold.` : undefined,
       color: '#ff8c3b', accent: '#ff8c3b',
       onDismiss: () => { this._passingOut = false; },
@@ -9424,12 +9397,16 @@ class MapScene extends Phaser.Scene {
     return Energy.maxEnergy(this.save);
   }
 
-  // Hard mode's zero-energy lockout. Once the tank reads empty on hard, food
-  // (eatSelected), campfire rest and offline/passive rest (applyOfflineRest)
-  // all refuse — the ways back are reaching the trailer (the Home rest branch
-  // in update(), a quarter bar), eating a Crow Feather or drinking a revival
-  // potion (REVIVE_ITEM_FRAC) — never a free full tank. Easy mode has no floor:
-  // this is always false there, so every existing recovery path is untouched.
+  // Until the first repair, the bed at the starting fix is the place to
+  // recover from hard-mode exhaustion. Only a repaired Home grants rest.
+  _atStartingBed(x, y) {
+    if (this.save.starterShopId || (this.depth || 0) !== 0) return false;
+    const start = this.save.starterCratesAt;
+    return !!start && HomeArea.isNear(x, y, this.cellM, start);
+  }
+
+  // A downed hard-mode player can recover at the starting bed or their Home,
+  // with a Crow Feather or with a revival potion.
   _zeroEnergyLocked() {
     return Difficulty.isHard() && (this.save.energy ?? 0) <= 0;
   }
@@ -9778,7 +9755,7 @@ class MapScene extends Phaser.Scene {
     el.querySelector('.title').textContent = step.title;
     el.querySelector('.body').textContent = step.event === 'restore'
       && Inventory.count(this.save, 'rubble') >= this._wreckRestoreCost(null).qty
-      ? 'You have the rocks. Tap a ruined house to repair it while your crop grows.' : step.body;
+      ? step.ready : step.body;
     this._objectiveStep = step.id;
     el.style.display = this._objectiveAcknowledged === step.id ? 'none' : 'block';
   }
@@ -10239,6 +10216,10 @@ class MapScene extends Phaser.Scene {
         this._afterWreckGather(() => restore(key, hammer, true), house);
         return;
       }
+      if (picked.playerHome && this.save.starterShopId) {
+        this.flash('No longer on offer.', sx, sy);
+        return;
+      }
       if (hammer && (Inventory.count(this.save, Houses.HAMMER_ID) < 1 || !Houses.hammerTakes(picked))) hammer = false;
       // Freeze the pick onto the house (the role string, never a bare
       // `true`) and stamp what it owns — the first smithy, the Book Shop,
@@ -10250,6 +10231,7 @@ class MapScene extends Phaser.Scene {
       if (hammer) Inventory.remove(this.save, Houses.HAMMER_ID, 1);
       this._clampSelSlot();
       const order = Houses.restoredCount(this.save) - 1;   // this restore's 0-based index
+      if (row.playerHome) this._finishHomeRepair(house);
       if (row.role === 'wizard') NPC.restoreShrine(this, house);
       persistSave(this.save);
       const bg = this._houseBlastGeometry(house);
@@ -10278,10 +10260,10 @@ class MapScene extends Phaser.Scene {
           iconHTML: '',
           art: row.art,
           header: 'Restored!',
-          name: `You restored a ${hammer ? 'shiny ' : ''}${name}`,
+          name: row.playerHome ? 'You restored your Home' : `You restored a ${hammer ? 'shiny ' : ''}${name}`,
           tier,
           sub: (hammer ? 'The walls gleam under the hammer’s work. ' : '')
-            + (order === 0 ? "The family stares at the repaired building, amazed. How did you finish so quickly?" : blurb),
+            + (!row.playerHome && order === 0 ? "The family stares at the repaired building, amazed. How did you finish so quickly?" : blurb),
           color: UI_GREEN, accent: UI_GREEN,
           onDismiss: row.role === 'wizard'
             ? () => MemoryStory.visitWizard(this, () => {}, house) : undefined,
@@ -10290,6 +10272,16 @@ class MapScene extends Phaser.Scene {
         this.flashLoot('🛠 restored', UI_GREEN, 1.25);
       }
     };
+    if (options[0]?.playerHome) {
+      const home = options[0], cost = costFor(home);
+      this.showOfferModal({
+        kind: 'build', title: 'Rebuild your Home', get: 'A roof of your own',
+        blurb: siteOffer?.blurb, cost: costLine(cost), canAfford: affords(cost),
+        acceptLabel: 'Rebuild Home', cancelLabel: 'Later',
+        onAccept: () => restore(home.key, false),
+      });
+      return;
+    }
     showTypes();
   }
 

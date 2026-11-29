@@ -128,10 +128,12 @@
   function houseOrder(save, house) {
     if (!house?.id) return -1;
     const rh = save.restoredHouses || {};
-    if (rh[house.id] !== 'plain') return -1;
+    // The opening repair belongs to the player. Moving Home later must keep
+    // each neighbour's place in the delivery order.
+    if (house.id === save.firstHomeId || rh[house.id] !== 'plain') return -1;
     let n = 0;
     for (const id of Object.keys(rh)) {
-      if (rh[id] !== 'plain') continue;
+      if (id === save.firstHomeId || rh[id] !== 'plain') continue;
       if (id === house.id) return n;
       n++;
     }

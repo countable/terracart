@@ -37,12 +37,12 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   // WHAT A WRECK CAN BECOME is the player's pick (Oct 2026, owner's call —
   // until then a fixed opening run and the OSM address digit decided). The
   // cards unlock by how many wrecks already stand, in the order a player can
-  // use them: the first rebuild offers only a House, the second adds the
+  // use them: the first rebuild is the player’s Home, the second adds the
   // Blacksmith and Workshop, the third a Shop, the fifth a Trader, the eighth a Turret;
   // the Book Shop is on offer from the fifteenth (once), the Wizard Tower from
   // the thirtieth, and his second tower from the fifty-second once the first
   // stands and 21 memories are home (MemoryStory LEAVE_MEMORIES — the first
-  // tower is abandoned by then). Nothing is forced: a lane with no smithy has
+  // tower is abandoned by then). After Home, a lane with no smithy has
   // no wooden tools, which is the player's own call (the Blacksmith card is
   // `suggested` until one stands). Numbers are 1-based RESTORE NUMBERS ("the
   // 2nd rebuild may be a Blacksmith"); `earlyMending` and `childHome` are the
@@ -193,6 +193,10 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   // the modal lays it out by type (buildTypes).
   function buildOptions(save, house, order = restoredCount(save)) {
     save = save || {};
+    if (!save.starterShopId) {
+      return [{ ...buildOption('plain'), playerHome: true, name: 'Home', art: 'home_sell',
+        blurb: 'You have a roof over your bed. You can rest here and sell what you gather.' }];
+    }
     const out = [];
     for (const row of BUILD_OPTIONS) {
       if (order < row.from - 1 || (row.offered && !row.offered(save, order, house))) continue;
@@ -344,6 +348,11 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     save.restoredHouses = save.restoredHouses || {};
     if (typeof save.restoredHouses[house.id] === 'string') return null;   // never relabel a restored house
     save.restoredHouses[house.id] = row.role;
+    if (row.playerHome) {
+      save.firstHomeId = house.id;
+      save.starterShopId = house.id;
+      save.homeFirepitPending = true;
+    }
     if (row.theme) (save.shopLines ||= {})[house.id] = row.theme;
     if (row.tier) (save.shopTiers ||= {})[house.id] = row.tier;
     if (opts.hammer && hammerTakes(row)) (save.shinyHouses ||= {})[house.id] = 1;
@@ -522,7 +531,7 @@ const FORT_UNLOCK_WOOD_STEP = 6;
 
   function restoreCastle(save, house) {
     const cost = CASTLE_RESTORE_STONE;
-    if (!isCastleWreck(save, house) || Inventory.ownedCount(save, 'rubble') < cost) return false;
+    if (!save.starterShopId || !isCastleWreck(save, house) || Inventory.ownedCount(save, 'rubble') < cost) return false;
     Inventory.remove(save, 'rubble', cost);
     (save.restoredCastles ||= {})[castleKey(house)] = true;
     return true;

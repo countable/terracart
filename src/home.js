@@ -29,14 +29,18 @@
 //
 // Exposed as a global (no bundler): HomeArea
 const HomeArea = {
-  // World-metre position of the spawn/home origin. Set ONCE by the scene
-  // (app.js) the moment startWorldM is known. Worldgen must NOT read it —
-  // generation is the same for every player, and this is one player's home —
-  // it is for per-player overlays applied after a tile is built
-  // (applySoftwood). Null until then, which `isNear` treats as "not near
-  // home" so nothing is mis-flagged before the origin exists.
+  // The initial GPS fix in world metres. A settled offline or simulated
+  // start uses its map origin. During GPS capture the projection origin is
+  // provisional, so there is no starting area there yet.
+  startPosition(scene) {
+    const saved = scene?.save?.starterCratesAt;
+    if (Number.isFinite(saved?.x) && Number.isFinite(saved.y)) return saved;
+    return scene?._homeCapturePending ? null : scene?.startWorldM || null;
+  },
   worldM: null,
-  setOrigin(x, y) { this.worldM = { x, y }; },
+  setOrigin(x, y) {
+    this.worldM = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  },
 
   // Radius (m) of the "near the start" zone the softwood rule below uses.
   NEAR_M: 100,
@@ -76,15 +80,11 @@ const HomeArea = {
   storeys(save) { return save?.homeStoreys === 2 ? 2 : 1; },
 
   // ── Home's footing ────────────────────────────────────────────────────
-  // Where a placed Home sits, in cell offsets from the point it is placed
-  // for (the player's first fix, or where they stand for "Move Home here"):
-  // the house centred one cell ahead (its doorway row under the player)
-  // and the firepit two cells behind the player.
-  // A new game rotates these defaults into its first compass heading.
-  // Explicit Home moves retain the north-up defaults.
+  // Offsets for relocating Home and seating its firepit. The first repair
+  // takes the position of the selected wreck.
   WAGON_OFFSET: { dx: 0, dy: -1 },
   FIREPIT_OFFSET: { dx: 0, dy: 2 },
-  // Rotate the starting layout into the first compass heading, then snap to
+  // Rotate the layout into its saved placement heading, then snap to
   // cells once. Saved positions never follow later camera turns.
   placementOffsets(heading = 0) {
     const a = heading * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
@@ -224,8 +224,8 @@ const HomeArea = {
   },
   // The 2×2 ring in world metres, offset half a cell from the saved anchor,
   // clockwise on screen: NW, NE, SE, SW.
-  houseRingM(cx, cy, cellM) {
-    const { minCell, maxCell } = this.HOUSE;
+  houseRingM(cx, cy, cellM, minCell = this.HOUSE.minCell) {
+    const { maxCell } = this.HOUSE;
     const shift = (minCell + maxCell) * cellM / 2;
     cx += shift; cy += shift;
     const half = (maxCell - minCell + 1) * cellM / 2;
@@ -248,8 +248,8 @@ const HomeArea = {
     return px > 0 ? 'E' : 'W';
   },
   // The doorway's centre on that wall, world metres.
-  doorPointM(cx, cy, cellM, side) {
-    const { minCell, maxCell } = this.HOUSE;
+  doorPointM(cx, cy, cellM, side, minCell = this.HOUSE.minCell) {
+    const { maxCell } = this.HOUSE;
     const shift = (minCell + maxCell) * cellM / 2;
     cx += shift; cy += shift;
     const half = (maxCell - minCell + 1) * cellM / 2;
@@ -281,16 +281,9 @@ const HomeArea = {
     return dx === p.dx && dy === p.dy;
   },
 
-  // The opening shot of a new game: the camera starts zoomed in until
-  // `viewCells` cells span the map frame, centred `focus` cells from the
-  // player (up, and a little toward the house's middle), so the house fills
-  // the top half and the player stands in its doorway. Once no dialog covers
-  // the map it holds `holdMs`, regardless of pending Home placement, then
-  // eases back out to the normal view over `outMs`. Home's sign is hidden
-  // until the hold begins,
-  // then types out one character every `labelCharMs` (every session types
-  // it once; a returning player's starts on the first frame).
-  INTRO: { viewCells: 4.5, focus: { dx: -0.2, dy: -0.5 }, holdMs: 2000, outMs: 4000, labelCharMs: 85 },
+  // The map opens close on the player, holds until the dialogs clear,
+  // then widens. After the first repair, Home's sign types in on first sight.
+  INTRO: { viewCells: 4.5, holdMs: 2000, outMs: 4000, labelCharMs: 85 },
 
   // Doubled in Oct 2026 (was 10 trails within 24 cells): the cap and the
   // search area both, so twice the chests get a trail whichever binds.
@@ -363,7 +356,7 @@ const HomeArea = {
     if (!objects || !this.worldM) return 0;
     let n = 0;
     for (const o of objects) {
-      if (!o || o.kind !== 'tree' || o.treeSpeciesFixed === true) continue;
+      if (!o || o.kind !== 'tree' || o.planted || o.treeSpeciesFixed === true) continue;
       const sp = this.softwoodSpeciesNear(o.x, o.y, o.species, o.size);
       if (sp !== o.species) { o.species = sp; n++; }
     }

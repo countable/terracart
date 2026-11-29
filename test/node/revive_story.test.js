@@ -24,8 +24,8 @@ function mkScene() {
 
 test('death story: both collapse paths show memories before the existing outcome', () => {
   const methods = ['_deathStory(onDismiss) {', '_passOutToSurface() {', '_passOutOnSurface() {'].map(lift).join('\n');
-  const K = new Function('persistSave', 'addMoney', 'WorldGen', `return class { ${methods} }`)(
-    () => {}, (save, delta) => { save.money += delta; }, { setDepth: () => {} });
+  const K = new Function('persistSave', 'addMoney', 'WorldGen', 'Difficulty', `return class { ${methods} }`)(
+    () => {}, (save, delta) => { save.money += delta; }, { setDepth: () => {} }, { isHard: () => true });
   for (const underground of [false, true]) {
     const s = new K();
     s.save = { money: 101, energy: 0, exhausted: true, depth: underground ? 2 : 0 };
@@ -104,9 +104,9 @@ test('revive story: a busy screen leaves it for the next revival', () => {
 });
 
 test('revive story: only the Home lift tells it — not a feather, not a potion', () => {
-  const i = app.indexOf('if (atHome && locked) {');
+  const i = app.indexOf('if (locked && (atHome || this._atStartingBed(pWX, pWY))) {');
   const branch = app.slice(i, app.indexOf('} else if (atHome', i));
-  assert.truthy(/this\._reviveStoryboard\(\)/.test(branch), 'the Home lift calls it');
+  assert.truthy(/if \(gainedE > 0 && atHome\) this\._reviveStoryboard\(\)/.test(branch), 'the Home lift calls it');
   assert.eq((app.match(/this\._reviveStoryboard\(\)/g) || []).length, 1, 'and nothing else does');
 });
 })();

@@ -5,7 +5,7 @@
 // identities their original schedule gave them (wizardTowerIds).
 (function () {
 function saveWith(restores, memories) {
-  return { restoredHouses: Object.fromEntries(Array.from({ length: restores }, (_, i) =>
+  return { starterShopId: 'home', restoredHouses: Object.fromEntries(Array.from({ length: restores }, (_, i) =>
     ['house:' + i, i === 0 ? 'blacksmith' : i === 14 ? 'wizard' : 'plain'])),
     discovered: Object.fromEntries(Array.from({ length: memories }, (_, i) => ['memory:' + i, 1])) };
 }

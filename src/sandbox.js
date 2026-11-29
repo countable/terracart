@@ -1612,6 +1612,8 @@
   // a predictable baseline across reloads.
   function seedHouseState(save, entry) {
     const houses = (entry?.objects || []).filter(o => o.kind === 'house');
+    // The authored sandbox already supplies a Home of its own.
+    save.starterShopId ||= 'starter_trailer';
     save.restoredHouses ||= {};
     save.unlockedForts ||= {};
     for (const house of houses.filter(h => h.tier === 11)) {
@@ -1711,17 +1713,11 @@
 
     seedHouseState(save, centreEntry);
 
-    // ── Pin Home to a synthetic trailer away from every test house, BEFORE
-    //    app.js's ensureStarterShopId() gets a chance to run. That function
-    //    places Home round the player's spawn and clears any house on its
-    //    footing (clearHomeFooting) — and the sandbox plants test houses
-    //    (the pre-seeded wizard among them) right next to PLAYER SPAWN, which
-    //    would be erased (docs/process/SANDBOX.md).
+    // The fixture Home stands clear of the test houses beside spawn.
     {
       const { cellIX, cellIY } = sceneCell('PLAZA', 0, 3);
       const { x, y } = cellCenter(cellIX, cellIY);
       scene._makeStarterTrailer(x, y);
-      scene._starterShopOk = true;
     }
 
     // ── FARMLAND: a row of crops at every growth stage 0..4. The cell must be

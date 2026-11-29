@@ -2,13 +2,14 @@
 class SceneElevators {
   _elevatorHomePosition() {
     const save = this.save;
+    if (!save.starterShopId) return HomeArea.startPosition(this);
     if (save.starterTrailer && save.starterTrailer.id === save.starterShopId) return save.starterTrailer;
     if (this._homePosMemo && this._homePosMemo.id === save.starterShopId) return this._homePosMemo.pos;
     for (const entry of WorldGen.tileCacheFor(0).values()) {
       const home = (entry.objects || []).find(o => o.id === save.starterShopId);
       if (home) return home;
     }
-    return save.starterCratesAt || HomeArea.worldM;
+    return null;
   }
 
   openElevator(stair) {
@@ -22,6 +23,7 @@ class SceneElevators {
     const serves = depth === 0 || unlocked.includes(depth);
     const destinations = serves ? unlocked.filter(floor => floor !== depth) : [];
     if (serves && depth > 0) destinations.unshift(0);
+    const surfaceLabel = this.save.starterShopId ? 'Home' : 'Starting area';
     const description = document.createElement('p');
     description.textContent = !serves ? 'The elevator is broken.'
       : destinations.length ? 'Where would you like to go?' : 'No floors unlocked yet.';
@@ -53,7 +55,7 @@ class SceneElevators {
       }
     }
     for (const floor of destinations) {
-      const button = mkBtn(floor === 0 ? 'Home' : `Floor ${floor}`, true);
+      const button = mkBtn(floor === 0 ? surfaceLabel : `Floor ${floor}`, true);
       button.style.display = 'block';
       button.style.width = '100%';
       button.style.marginBottom = '8px';
@@ -61,16 +63,14 @@ class SceneElevators {
         event.stopPropagation();
         if ((this.depth || 0) !== depth) { wrap.remove(); return; }
         if (floor > 0 && !Elevators.unlockedFloors(this.save).includes(floor)) return;
-        const anchor = floor === 0 ? (this.save.homeElevator || this._elevatorHomePosition())
-          : (this.save.homeElevator || HomeArea.worldM || this._elevatorHomePosition());
+        const anchor = this.save.homeElevator || this._elevatorHomePosition();
         if (!anchor) return;
         wrap.remove();
         if (floor > 0 && this.cellAt && this.dugWallSet) {
           const cell = this.cellAt(anchor.x, anchor.y);
           this.dugWallSet.add(`${floor}:${cellKeyFromAbsCell(cell.cellIX, cell.cellIY)}`);
         }
-        anchor.elevator = true;
-        this.changeDepth(floor - depth, anchor);
+        this.changeDepth(floor - depth, { ...anchor, elevator: true });
       });
       box.appendChild(button);
     }

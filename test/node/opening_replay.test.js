@@ -19,7 +19,7 @@ const count = (needle) => html.split(needle).length - 1;
 
 test('opening: the two "seen" keys have exactly ONE writer that clears them', () => {
   const src = html.slice(html.indexOf('function replayOpening() {'),
-                         html.indexOf('// Opening dream, then the trailer'));
+                         html.indexOf('const STORY_PAN_MS'));
   assert.truthy(src.length > 0, 'index.html declares replayOpening');
   assert.truthy(src.includes(`localStorage.removeItem(${INTRO_KEY})`), 'it clears the story flag');
   assert.truthy(src.includes(`localStorage.removeItem(${HOWTO_KEY})`), 'and the how-to flag');
@@ -70,7 +70,7 @@ test('opening: the FULL sequence is four slides, in order, each with its own art
   assert.eq(arts.length, 4, 'four slides');
   assert.eq(arts[0], 'story_compass', 'discovery comes before the dream');
   assert.eq(arts[1], 'story_nightmare', 'the nightmare comes before waking');
-  assert.eq(arts[2], 'story_wake', 'then the trailer');
+  assert.eq(arts[2], 'story_wake', 'then the bed in the ruins');
   assert.eq(arts[3], 'story_wrecks', 'then the neighbourhood');
   assert.truthy(/text: 'That night you enter fitful dreams...', btn: 'wake up', nightmare: true/.test(slides),
     'the call to wake is spoken over the dream, beside its wake-up CTA');
@@ -97,7 +97,7 @@ test('opening: opening frame pairs align and describe each slide once', () => {
       assert.eq(second.h, first.h, `${stem}: ordinary frames retain matching height`);
     }
   }
-  assert.eq((html.match(/class="story-frame-next"[^>]*alt="" aria-hidden="true"/g) || []).length, 4,
+  assert.eq((html.match(/class="story-frame-next"[^>]*alt="" aria-hidden="true"/g) || []).length, 3,
     'second frames do not repeat descriptions to screen readers');
   assert.truthy(html.includes('animation: story-crossfade 2.4s ease-in-out 750ms forwards;'),
     'ordinary frame pairs pause briefly and dissolve gently once, holding their final frame');
@@ -178,8 +178,8 @@ test('opening: wake up is available immediately during the zoom', () => {
     assert.falsy(btn.disabled, 'wake up can advance immediately');
     assert.eq(delay, undefined, 'no button timer');
     click();
-    assert.eq(btn.textContent, 'Go Outside');
-    assert.eq(text.textContent, 'You wake in an unfamiliar home, the compass beside you.');
+    assert.eq(btn.textContent, 'Look around');
+    assert.eq(text.textContent, 'You wake with the compass on your quilt. Where the roof should be, there’s sky.');
     assert.falsy(nodes.story.classes.has('nightmare'));
     assert.truthy(nodes.story.classes.has('compass-story'), 'awakening is inside the compass');
     assert.falsy(nodes.story.classes.has('story-fullscreen'), 'awakening leaves fullscreen');

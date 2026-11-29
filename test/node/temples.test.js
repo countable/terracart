@@ -58,9 +58,9 @@
       const scene = { save, homeWorldPos: () => ({ x: 15, y: 15 }) };
       const options = { tileCache: cache, tileEdgeM: 30, scene };
       assert.eq(Temples.status(save, temple, options).remaining, 0);
-      save.starterCratesAt = { x: -2000, y: 15 };
-      assert.eq(Temples.status(save, temple, options).remaining, 0, 'quiet Home also excludes reconstructed guards');
       scene.homeWorldPos = () => ({ x: -2000, y: 15 });
+      assert.eq(Temples.status(save, temple, options).remaining, 0, 'the starting area survives a Home move');
+      save.starterCratesAt = { x: -2000, y: 15 };
       assert.eq(Temples.status(save, temple, options).remaining, 1);
       assert.eq(guard._surfaceInactive, undefined, 'census eligibility does not mutate visibility');
     } finally { globalThis.Lairs = oldLairs; Difficulty.setMode(previous); }

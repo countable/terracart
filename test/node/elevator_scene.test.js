@@ -7,14 +7,14 @@
   };
   const makeMethods = new Function('Elevators', 'HomeArea', 'document',
     `return { ${lift('openElevator(stair) {')} };`);
-  function picker(depth, unlocked, lift = {}) {
+  function picker(depth, unlocked, lift = {}, hasHome = true) {
     const buttons = [];
     const anchor = { x: 10, y: 20 }, home = { x: 80, y: 90 };
     const methods = makeMethods({ unlockedFloors: () => unlocked, ...lift }, { worldM: anchor },
       { createElement: () => ({ style: {} }) });
     const trips = [];
-    const scene = Object.assign({ depth, save: {},
-      _elevatorHomePosition: () => home,
+    const scene = Object.assign({ depth, save: { starterShopId: hasHome ? 'home' : null },
+      _elevatorHomePosition: () => hasHome ? home : anchor,
       changeDepth: (delta, position) => trips.push({ delta, position }),
       makeModalShell: () => ({ wrap: { remove() {} }, box: { appendChild() {} }, mount() {},
         mkBtn(label, opts) {
@@ -27,13 +27,21 @@
     return { buttons, trips, scene, anchor, home };
   }
   test('elevator: a broken lift offers no trip Home; a served floor does', () => {
+    const early = picker(6, [6], {}, false);
+    assert.eq(early.buttons.map(b => b.label).join(','), 'Starting area,Leave');
+    early.buttons[0].click();
+    assert.eq(early.trips[0].delta, -6);
+    assert.eq(early.trips[0].position.x, early.anchor.x);
+    assert.eq(early.trips[0].position.y, early.anchor.y);
+    assert.falsy(early.anchor.elevator);
     const broken = picker(6, []);
     assert.eq(broken.buttons.map(b => b.label).join(','), 'Leave');
     const served = picker(6, [6]);
     assert.eq(served.buttons.map(b => b.label).join(','), 'Home,Leave');
     served.buttons[0].click();
     assert.eq(served.trips[0].delta, -6);
-    assert.eq(served.trips[0].position, served.home);
+    assert.eq(served.trips[0].position.x, served.home.x);
+    assert.eq(served.trips[0].position.y, served.home.y);
   });
   test('elevator: unaffordable repair is a disabled primary and Leave is secondary, with no Home while broken', () => {
     const p = picker(1, [], { isRepaired: () => false, canRepair: () => false, REPAIR_COST: { wood: 9, rubble: 9 } });
@@ -49,14 +57,16 @@
     assert.eq(p.buttons.map(b => b.label).join(','), 'Home,Floor 1,Floor 7,Leave');
     p.buttons[2].click();
     assert.eq(p.trips[0].delta, 4);
-    assert.eq(p.trips[0].position, p.anchor);
+    assert.eq(p.trips[0].position.x, p.home.x);
+    assert.eq(p.trips[0].position.y, p.home.y);
   });
   test('elevator: surface offers unlocked floors and passes descent through changeDepth', () => {
     const p = picker(0, [2, 4]);
     assert.eq(p.buttons.map(b => b.label).join(','), 'Floor 2,Floor 4,Leave');
     p.buttons[1].click();
     assert.eq(p.trips[0].delta, 4);
-    assert.eq(p.trips[0].position, p.anchor);
+    assert.eq(p.trips[0].position.x, p.home.x);
+    assert.eq(p.trips[0].position.y, p.home.y);
   });
   test('elevator: stale selections recheck unlock and departure floor', () => {
     const floors = [2];

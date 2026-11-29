@@ -164,6 +164,7 @@ body.compass-hud.modal-open:has(.compass-panel)::after {
 }
 #story.compass-story .art { flex: 0 1 auto; min-height: 0; width: 100%; aspect-ratio: 4 / 3; margin: 0; overflow: hidden; }
 #story.compass-story .art img { object-fit: cover; }
+#story.compass-story .art:has(.wake-camera) { margin-top: calc(var(--panel-rail-height) * .7); }
 #story.compass-story .opening-copy { flex: 0 0 auto; padding: 20px; }
 #story.compass-story .story-skip { z-index: 4; }
 @media (prefers-reduced-motion: reduce) {

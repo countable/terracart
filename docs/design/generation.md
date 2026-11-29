@@ -1336,16 +1336,17 @@ Higher-priority placements and their access space take precedence in this order:
 
 1. Saved player-owned objects, Home and story placements. Preserve saved ids and
    progress; a conflicting generated story placement finds a valid alternative
-   rather than moving or deleting a player-owned object. Home adopts the nearest
-   existing house footprint within three cells of the player's initial position,
-   prioritizing a footprint containing the player. Distance is to the polygon
-   edge, not the house's entrance. With no nearby house, it adds a 2×2-cell
-   house on open ground, searching farther across loaded surface tiles if the
-   immediate area is blocked. All four cells must avoid roads, water and existing
-   buildings. `clearHomeFooting` removes incidental clutter only:
+   rather than moving or deleting a player-owned object. The first ordinary wreck the player repairs becomes Home at
+   the selected site. A mapped house retains its original cells. A wreck on open
+   ground gains a 2×2 footprint, or its single seat if adjacent land is occupied.
+   A later Home move can adopt a building within three cells or use a clear 2×2
+   site. `clearHomeFooting` removes incidental clutter only:
    existing building cells, objects and outlines are never erased for Home.
-   `HomeVariant` reserves a 50 m circle around the frozen `starterCratesAt`
-   anchor on the surface only. It overrides road, Nexus and ordinary biome
+   Starter supplies, the soil plot, pond, softwood, enemy distance bands
+   and Easy's quiet guard radius use the initial GPS fix. The save keeps that
+   point in `starterCratesAt` across repairs, Home moves and reloads. Offline
+   and simulated starts use their settled map origin. `HomeVariant` reserves a
+   50 m surface circle around that same point. It overrides road, Nexus and ordinary biome
    content with the curated starter area: Tilly and other unlocked story
    neighbours, the arriving starter chicken, starter supplies and authored starter
    placements. Player possessions and mapped buildings remain. Physical roads
@@ -1371,19 +1372,13 @@ Higher-priority placements and their access space take precedence in this order:
    The starter trail has three crates: nine potato seeds, nine Rock and nine
    Wood. There is no rock-seed crate or loose material scatter, including the
    former material piles in and around Home. The potato crate seats first,
-   within `STARTER_DOORSTEP_CELLS` of the anchor so it is visible on the first
-   step outside; step one's chip and arrow wait for that step
-   (`_starterAwaitsOutside`, latched in `save.starter.wentOutside`). The unopened
-   starter relic chest has a dotted trail from the reachable cell nearest Home's
-   door (`Starter.trailPaths`), with supply crates along the route. The Rock
-   crate stays within the opening screen's circular inset around Home whenever
-   legal ground is available, so Tori can point out repair supplies onscreen.
-   A farther route seat moves to the closest eligible nearby cell without
-   changing its id or remaining contents. All seats
-   use the spawn gate and avoid Home's default footing. The trail is laid
-   before Home exists and Home turns its footing into the first compass
-   heading, so a starter chest that ends up on the swept footing (the turned
-   house's sweep or the firepit) is moved, not swept: `clearHomeFooting`
+   within `STARTER_DOORSTEP_CELLS` of the initial location. The unopened
+   starter relic chest has a dotted trail from reachable ground near that
+   location (`Starter.trailPaths`), with supply crates along the route.
+   The Rock crate stays within the opening screen's circular inset whenever
+   legal ground is available. A farther route seat moves to the closest
+   eligible cell without changing its id or remaining contents. If rebuilding
+   or moving Home later would clear a starter chest, `clearHomeFooting`
    hands it to `Starter.reseatStarterChest`, which picks the nearest legal
    cell (doorstep radius first for the potato crate) and lands on the same
    cell after every rebuild (`starter_doorstep_crate.test.js`). The soil plot
@@ -1594,10 +1589,10 @@ usable anchor. Offscreen retries and housing decisions still read current
 membership and save state on every poll.
 
 Village neighbours have fixed wander centres. Memory-driven arrivals prefer
-Home's starting area, choosing legal cells as far from the existing village
+the starting GPS location, choosing legal cells as far from the existing village
 pins as possible; story neighbours share that spacing rule. `save.npcVillagePins`
 retains legal wander centres across tile rebuilds, so existing pins stay put when
-more people arrive. A newly blocked pin is replaced by another legal seat. Ordinary waiters stay outside Home's ring with
+more people arrive. A newly blocked pin is replaced by another legal seat. Ordinary waiters stay outside the starting area's inner ring with
 enough space for their four-cell wander radius. Waiting near another restored
 roof does not reserve it. Named-zone keepers and special story arrivals keep
 their authored places until eligible to move.
@@ -1621,7 +1616,8 @@ without needing their origin tile. Seats prefer the renderer's source doorway
 when available, otherwise safe nearby cells within four cells of the house;
 movement keeps the four-cell leash and asks the live NPC spawn gate on each
 step. The player Home and specialty buildings never accept NPC assignments.
-The first restored plain house asks for one potato. A housed Tilly thanks the
+The first plain house restored for a neighbour asks for one potato. The
+player’s first repair is their own Home and never advances that delivery order. A housed Tilly thanks the
 player on their next conversation; that conversation completes her starter lesson.
 Trying to move Home onto an occupied NPC house is rejected with a message asking the
 player to move elsewhere; the resident and furnishings remain untouched.
@@ -1699,21 +1695,18 @@ near walls can occlude it. Pickup grants and verifies one inventory item before
 removing property; dialog pickup and flip callbacks explicitly persist.
 Multi-cell footprints and per-tier sheet frames remain later phases.
 
-### Initial Home orientation
+### First Home
 
-Home waits for pending GPS-origin capture to settle. Once capture completes,
-is skipped, or falls back, placement uses the GPS position when available and
-the player position otherwise; denied/unavailable GPS and teleport presets must
-still receive Home. A new live game waits for the first compass reading before placing its house
-and campfire, for at most `HomeArea.FIREPIT_COMPASS_GRACE_MS`; with no reading
-by then it places them north-up. The player remains at their GPS position. The starting offsets
-rotate into that heading once for a newly constructed 2×2 house, whose anchor
-is one cell ahead of the player. An adopted building keeps its source footprint
-and position. The firepit uses open ground near Home; water and roads are rejected,
-and a full ground cell separates it from every building, including diagonal
-corners and buildings across tile seams. New house doorways face the player (`HomeArea.doorSide`). The saved layout stays fixed through later
-heading changes and reloads. Existing Homes keep their saved positions; sandbox
-and north-up previews retain the north-facing layout.
+A new save starts without a Home. The first successful house repair records
+the wreck's id in `save.firstHomeId` and `save.starterShopId`. Its saved
+position and footprint survive tile rebuilds and reloads. Moving Home later
+changes the active `starterShopId`. The original repair remains in the
+restoration ledger. Existing saves retain their Homes. A ruined castle offers
+its restoration after the player has built their Home.
+
+Home's firepit waits for the repair and the existing compass grace period.
+It uses open ground near the rebuilt house, separated from buildings by a full
+ground cell. The saved layout stays fixed through heading changes and reloads.
 
 ## Schoolyard game flags
 

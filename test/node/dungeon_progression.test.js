@@ -233,12 +233,12 @@
     ensure.call(scene);
     assert.eq(entry.objects.length, 1, 'the lift never appears on a locked lower route');
   });
-  test('dungeon progression: home fallback works before a starter shop or memo exists', () => {
+  test('dungeon progression: the lift uses the initial location until Home is rebuilt', () => {
     const fallback = {x: 10,y: 20};
     const position = liftedMethod('_elevatorHomePosition', {
-      WorldGen: {tileCacheFor: () => new Map()}, HomeArea: {worldM: fallback},
+      WorldGen: {tileCacheFor: () => new Map()}, HomeArea,
     });
-    const scene = {save: {}};
+    const scene = {save: {}, startWorldM: fallback};
     assert.eq(position.call(scene), fallback, 'missing IDs must not match an absent memo');
     const crates = {x: 30,y: 40};
     scene.save.starterCratesAt = crates;
@@ -353,7 +353,7 @@
       if (!partsFound) {
         assert.falsy(buttons.some(button => button.label === 'Floor 2' || button.label === 'Floor 3'));
       }
-      const destination = buttons.find(button => button.label === (to === 0 ? 'Home' : `Floor ${to}`));
+      const destination = buttons.find(button => button.label === (to === 0 ? 'Starting area' : `Floor ${to}`));
       assert.truthy(destination,`${from} has a menu route to ${to}`);
       destination.click({stopPropagation() {}});
       assert.eq(scene.depth,to,`${from} to ${to}`);

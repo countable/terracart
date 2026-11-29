@@ -213,9 +213,10 @@ const STARTER_CHAIN = [
   },
   {
     id: 's4_restore', event: 'restore',
-    title: 'Rebuild a neighbour',
-    body: 'Open the nearby rock crate, then use the rocks to repair a ruined house.',
-    completion: 'A little more of the neighbourhood is home again. Keep growing, exploring and mending.',
+    title: 'Rebuild your home',
+    body: 'Gather rocks from the nearby supplies, then tap a ruined house to make it your home.',
+    ready: 'You have the rocks. Tap a ruined house to make it your home.',
+    completion: 'You have a roof of your own. You can rest and sell your harvest here.',
   },
 ];
 
@@ -265,8 +266,15 @@ Object.assign(Quests, {
   },
 
   starterCurrent(save) {
-    const step = this._ss(save).step ?? 0;
-    return STARTER_CHAIN[step] ?? null;
+    const step = STARTER_CHAIN[this._ss(save).step] ?? null;
+    // Returning players can already own a Home from the old opening.
+    if (step?.event === 'restore' && save.starterShopId && !save.firstHomeId) {
+      return { ...step, title: 'Repair a ruined house',
+        body: 'Gather rocks from the nearby supplies, then tap a ruined house to rebuild it.',
+        ready: 'You have the rocks. Tap a ruined house to rebuild it.',
+        completion: 'A little more of the neighbourhood is home again.' };
+    }
+    return step;
   },
 
   starterStepIndex(save) {
@@ -330,11 +338,12 @@ Object.assign(Quests, {
   // Record facts before checking the current instruction, so acting ahead is safe.
   onStarterEvent(save, event) {
     const ss = this._ss(save);
-    const step = STARTER_CHAIN[ss.step];
+    const before = ss.step;
+    const step = this.starterCurrent(save);
     const fact = event;
     if (!STARTER_CHAIN.some(row => row.event === fact)) return null;
     ss.done[fact] = true;
     this._ss(save);
-    return step && ss.step > STARTER_CHAIN.indexOf(step) ? step : null;
+    return ss.step > before ? step : null;
   },
 });
