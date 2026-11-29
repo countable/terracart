@@ -1478,7 +1478,8 @@
     const s = scene.save || {};
     const n = (o) => (o ? (Array.isArray(o) ? o.length : Object.keys(o).length) : 0);
     return [!!scene._headingUp,scene.game?.renderer?.type,Render.buildingArtStyle,scene.buildingRoofVariant,scene.buildingRoofDetail,scene.buildingStoreys].join(':') + ',' + n(s.restoredHouses) + ',' + n(s.unlockedForts) + ',' + n(s.claimedCastles)
-      + ',' + JSON.stringify([s.restoredHouses, s.restoredCastles, s.shopLines, s.shopTiers, s.bookshopId, s.petshopId, s.starterBlacksmithId])
+      // The shine ledgers too: a shining house wears its own material (Render.buildingShines).
+      + ',' + JSON.stringify([s.restoredHouses, s.restoredCastles, s.shopLines, s.shopTiers, s.bookshopId, s.petshopId, s.starterBlacksmithId, s.shinyHouses, s.wreckOffers])
       + ',' + Object.keys(s.hives || {}).filter(id => s.hives[id].hp === 0).sort().join('|')
       + ',' + (s.starterShopId || '') + ',' + HomeArea.storeys(s) + ',' + Object.values(s.temples || {}).filter(r => r.active).length
       // Home's roof comes off while the player is inside (drawHome).
@@ -1749,6 +1750,7 @@
             const recipe = BuildingLowPoly.recipeFor('wreck', {
               wall: paint(palette.wall), roof: paint(palette.roof) });
             if (typeof RogueObjects !== 'undefined' && RogueObjects.enabled) recipe.artProfile = 'rogue';
+            if (Render.buildingShines(scene.save, object)) recipe.shiny = true;
             model = BuildingLowPoly.add(scene, d.pts, recipe, 'ridge', object.id, doorStreets);
           } else {
             const floor = tuneOf(false)(shadeOf(false)(floorColor(9, false)));
@@ -1880,11 +1882,14 @@
           // background treatment after selection, including the recipe trim.
           if(recipe.facadeTrim==='brass')for(const key of ['body','roof','trim'])recipe[key]=paint(recipe[key]);
           else recipe.trim=paint(recipe.trim);
+          // Shining houses wear the gilded material (Render.SHINY_BUILDING).
+          if(Render.buildingShines(scene.save, object))recipe.shiny=true;
           const variant = scene.buildingRoofVariant === 'styles' ? null : scene.buildingRoofVariant
             || recipe.variant||'ridge';
           model = BuildingLowPoly.add(scene,d.pts,recipe,variant,object.id,doorStreets);
         } else model = BuildingStyles.emit(scene, 'polygon', d.pts, styleId, {
-          claimed: isMine, palette: profile.palette,
+          claimed: isMine, palette: Render.buildingShines(scene.save, object)
+            ? Render.shinyBuildingPalette({ ...BuildingStyles.STYLES[styleId], ...profile.palette }) : profile.palette,
           stories: Render.buildingStoreysFor(object, scene) ?? BuildingLowPoly.ROLES[specialtyFor(scene.save, object)]?.stories,
         });
         if (model && (model.faces?.length || model.prisms?.length)) {

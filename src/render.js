@@ -1971,9 +1971,40 @@ Render.hiveLabel = (o, scene) => {
 // acquiring the Magic Hammer's trade discount or turret damage bonus.
 Render.buildingShines = (save, o) => !!o && o.kind === 'house'
   && !!(Houses.isShinyHouse(save, o) || Houses.wreckOffer?.(save, o) || Houses.isBlessedSite?.(save, o));
-Render.buildingSparkItems = (scene, items) => items
+// A shining building offers the warm shiny light but never the floating
+// sparkle star: its cue is its own material (Render.SHINY_BUILDING).
+Render.buildingShineItems = (scene, items) => items
   .filter(item => Render.buildingShines(scene.save, item.o))
   .map(item => ({ id: item.o.id, dx: item.dx, dy: item.dy, building: true }));
+// THE SHINY BUILDING MATERIAL — one table for every renderer. The paint
+// leans `mix` of the way toward itself multiplied by `tint` (a gilded cast
+// that keeps the role's hue), and a pale diagonal band (`bandPx` wide, one
+// every `periodPx` of screen, drifting at `speedPx` a second) lifts it by
+// `strength`. Low-poly meshes and authored shells apply it in their fragment
+// shaders (Render.shinyBuildingGlsl); legacy sprites take `tint` as a multiply
+// tint and Phaser's shine FX. Screen-space, so it costs one uniform a frame.
+Render.SHINY_BUILDING = Object.freeze({ tint: 0xffd889, mix: 0.45, bandPx: 22, periodPx: 420, speedPx: 140, strength: 0.32 });
+Render.shinyBuildingGlsl = (() => {
+  const S = Render.SHINY_BUILDING, f = n => Number(n).toFixed(4);
+  const t = [(S.tint >> 16) & 255, (S.tint >> 8) & 255, S.tint & 255].map(c => f(c / 255)).join(',');
+  return `vec3 shinyBuildingPaint(vec3 paint,vec2 frag,float time){
+    paint=mix(paint,paint*vec3(${t}),${f(S.mix)});
+    float d=mod(frag.x+frag.y-time*${f(S.speedPx)},${f(S.periodPx)})-${f(S.periodPx / 2)};
+    float band=1.0-smoothstep(0.0,${f(S.bandPx / 2)},abs(d));
+    return paint+(vec3(1.0)-paint)*band*${f(S.strength)};
+  }`;
+})();
+// The sprite's multiply tint: white leaned `mix` of the way toward `tint`,
+// the shader's gilded cast without the band.
+Render.shinyBuildingSpriteTint = (() => {
+  const S = Render.SHINY_BUILDING, lerp = sh => Math.round(255 + (((S.tint >> sh) & 255) - 255) * S.mix) << sh;
+  return lerp(16) | lerp(8) | lerp(0);
+})();
+// Without a shader (BuildingStyles prisms) the same cast tints the palette.
+Render.shinyBuildingPalette = palette => Object.fromEntries(Object.entries(palette)
+  .map(([key, c]) => [key, typeof c === 'number' ? mulTint(c, Render.shinyBuildingSpriteTint) : c]));
+// Seconds on the shared shine clock, wrapped so float precision holds.
+Render.shinyBuildingTime = () => (Date.now() % 3600000) / 1000;
 Render.proceduralHouse = (o, scene) => !Render.hiveSpec(o, scene) && Render.proceduralBuildings()
   && typeof BuildingOverlay !== 'undefined' && BuildingOverlay.enabled()
   && (scene.depth ?? 0) === 0 && scene._proceduralBuildings?.has(o.id);
@@ -2033,6 +2064,7 @@ Render.spriteTint = function spriteTint(o, scene, textureKey) {
     const baked = typeof ASSETS !== 'undefined' && ASSETS[textureKey]?.unclaimedArt;
     if (!baked) tint = mulTint(tint, UNCLAIMED_SPRITE_TINT);
   }
+  if (Render.buildingShines(scene.save, o)) tint = mulTint(tint, Render.shinyBuildingSpriteTint);
   return tint;
 };
 
@@ -5318,8 +5350,8 @@ Render.drawObjects = function drawObjects(scene) {
     const { x: sx, y: sy } = chasmAt.get(o) || project(dx, dy);
     setWorldDepth(s, item._z ?? 0);    // screen-row z-order (see the z-order pass)
     // Shiny trees, marked wrecks, blessed sites and Magic Hammer buildings.
-    Render.setShine(s, (isTreeLike(o.kind) && isShiny(o.id, SHINY_RATE.tree))
-      || Render.buildingShines(scene.save, o), o.id);
+    const shinyBuilding = Render.buildingShines(scene.save, o);
+    Render.setShine(s, (isTreeLike(o.kind) && isShiny(o.id, SHINY_RATE.tree)) || shinyBuilding, o.id, !shinyBuilding);
     // No art (a kind with no RENDER_SPEC row) hides the slot too: a pooled
     // sprite keeps its last texture, so returning early drew whatever the
     // slot held before — surface houses floating in a cave after a descent.
@@ -6527,7 +6559,7 @@ Render.drawObjects = function drawObjects(scene) {
   // Iterate filteredObj, NOT objList: a chopped shiny tree stays in objList (it
   // depth-sorts / tracks state) but renders no sprite, and would leave a sparkle
   // over the empty cell.
-  sparkList.push(...Render.buildingSparkItems(scene, filteredObj));
+  sparkList.push(...Render.buildingShineItems(scene, filteredObj));
   const _sparkNow = Date.now();
   for (const it of filteredObj) {
     if (isTreeLike(it.o.kind) && isShiny(it.o.id, SHINY_RATE.tree)) {
@@ -6573,9 +6605,10 @@ Render.drawObjects = function drawObjects(scene) {
   }
   // A glint rock throws no light: its cue is the glint alone.
   if (LIGHTS) for (const it of sparkList) if (it.glint == null) LIGHTS.offerShiny(scene, it.id, it.dx, it.dy, halfM);
-  // Procedural buildings have no billboard for the WebGL shine sweep; keep
-  // their star on every renderer, alongside the shared warm shiny light.
-  const sparkDrawn = Render.canShine(scene) ? sparkList.filter(it => it.glint != null || it.building) : sparkList;
+  // Buildings never draw the star: their material shines instead
+  // (Render.SHINY_BUILDING), on top of the shared warm shiny light.
+  const canShine = Render.canShine(scene);
+  const sparkDrawn = sparkList.filter(it => !it.building && (!canShine || it.glint != null));
   Render.renderPool(scene, scene.sparkPool, scene.sparkContainer, sparkDrawn, (s, item) => {
     setTextureIfDifferent(s, 'shiny_spark');
     const { x: sx, y: sy } = project(item.dx, item.dy);

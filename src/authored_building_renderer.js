@@ -13,7 +13,8 @@
       uniform vec2 uSize;varying vec2 vUV;varying vec2 vFallback;varying float vShade;
       void main(){gl_Position=vec4(aPosition.x/uSize.x*2.0-1.0,1.0-aPosition.y/uSize.y*2.0,aPosition.z,1.0);vUV=aUV;vFallback=aFallback;vShade=aShade;}`);
     const fragment=shader(gl.FRAGMENT_SHADER,`#extension GL_OES_standard_derivatives : enable
-      precision highp float;uniform sampler2D uTexture;uniform float uRoguePalette;varying vec2 vUV;varying vec2 vFallback;varying float vShade;
+      precision highp float;uniform sampler2D uTexture;uniform float uRoguePalette;uniform float uShiny;uniform float uShineTime;varying vec2 vUV;varying vec2 vFallback;varying float vShade;
+      ${Render.shinyBuildingGlsl}
       void main(){vec2 size=vec2(512.0,1024.0),p=vUV*size-0.5,cell=floor(p),width=max(fwidth(p),vec2(0.0001));
         vec2 w=clamp((fract(p)-0.5)/width+0.5,0.0,1.0),uv=(cell+0.5)/size;
         vec4 color=mix(mix(texture2D(uTexture,uv),texture2D(uTexture,uv+vec2(1.0/512.0,0.0)),w.x),
@@ -29,13 +30,16 @@
           paint=(paint-0.5)*0.88+0.5;
           paint=mix(paint,vec3(0.49,0.50,0.38),0.14);
         }
+        // A shining building (Render.SHINY_BUILDING): gilded, with the band.
+        if(uShiny>0.5)paint=shinyBuildingPaint(paint,gl_FragCoord.xy,uShineTime);
         gl_FragColor=vec4(min(vec3(1.0),paint*vShade),1.0);}`);
     const program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
     gl.deleteShader(vertex);gl.deleteShader(fragment);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
     return {program,buffer:gl.createBuffer(),position:gl.getAttribLocation(program,'aPosition'),
       uv:gl.getAttribLocation(program,'aUV'),fallback:gl.getAttribLocation(program,'aFallback'),shade:gl.getAttribLocation(program,'aShade'),
-      size:gl.getUniformLocation(program,'uSize'),sampler:gl.getUniformLocation(program,'uTexture'),roguePalette:gl.getUniformLocation(program,'uRoguePalette')};
+      size:gl.getUniformLocation(program,'uSize'),sampler:gl.getUniformLocation(program,'uTexture'),roguePalette:gl.getUniformLocation(program,'uRoguePalette'),
+      shiny:gl.getUniformLocation(program,'uShiny'),shineTime:gl.getUniformLocation(program,'uShineTime')};
   }
   function create(scene,renderer){
     const gl=renderer.gl,state={...resources(renderer),width:0,height:0};
@@ -99,6 +103,7 @@
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(state.sampler,0);gl.uniform2f(state.size,width,height);
     gl.uniform1f(state.roguePalette,src._roguePalette?1:0);
+    gl.uniform1f(state.shiny,src._shiny?1:0);if(src._shiny)gl.uniform1f(state.shineTime,Render.shinyBuildingTime());
     for(const range of ranges){gl.bindTexture(gl.TEXTURE_2D,range.texture.webGLTexture);gl.drawArrays(gl.TRIANGLES,range.start,range.count);}
     for(const location of [state.position,state.uv,state.fallback,state.shade])gl.disableVertexAttribArray(location);
     gl.disable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LESS);
