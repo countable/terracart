@@ -10,10 +10,10 @@
     { id: 'bee-hive', label: 'Daily honey and defenders', scene: 'HIVES', sub: 'DAILY HONEY' },
     { id: 'mushroom-hive', label: 'Mushroom house spawning and clearing', scene: 'HIVES', sub: 'MUSHROOM HOUSE' },
     { id: 'services', label: 'Service counters', scene: 'SERVICES' },
-    ...[['inn', 'INN'], ['chapel', 'CHAPEL'], ['training', 'TRAINING'], ['sports-service', 'SPORTS'],
+    ...[['inn', 'INN'], ['chapel', 'CHAPEL'], ['book-club', 'BOOK CLUB'], ['training', 'TRAINING', ['sports-service', 'sports']],
       ['guild', 'GUILD'], ['curio', 'CURIO'], ['general-store', 'GENERAL STORE'],
-      ['book-club', 'BOOK CLUB'], ['apothecary', 'APOTHECARY'], ['bank', 'BANK']]
-      .map(([id, sub]) => ({ id, label: sub, scene: 'SERVICES', sub })),
+      ['scriptorium', 'SCRIPTORIUM'], ['apothecary', 'APOTHECARY'], ['bank', 'BANK']]
+      .map(([id, sub, aliases]) => ({ id, label: sub, scene: 'SERVICES', sub, aliases })),
     ...['SWOOP', 'TRAPS', 'LUNGE', 'THEFT', 'FLEE', 'ENGULF', 'SPLIT', 'BREATH', 'BLAST', 'ELITE', 'POSSESSED', 'ASCENDANT']
       .map(sub => ({ id: `combat-${sub.toLowerCase()}`, label: sub, scene: 'COMBAT', sub })),
     { id: 'plaza', label: 'Player plaza', scene: 'PLAZA', aliases: ['grass', 'home'] },
@@ -21,7 +21,7 @@
     { id: 'strip-mine', label: 'Strip mine', scene: 'QUARRY', sub: 'STRIP MINE' },
     { id: 'ruins', label: 'Ruin walls', scene: 'QUARRY', sub: 'RUIN WALLS' },
     { id: 'restoration', label: 'Restoration and recent enemies', scene: 'RESTORATION' },
-    { id: 'first-home', label: 'Rebuild your first Home (fresh session)', scene: 'RESTORATION', sub: 'WEST WRECK', freshSave: true },
+    { id: 'first-home', label: 'Repair a house and move in (fresh session)', scene: 'RESTORATION', sub: 'WEST WRECK', freshSave: true },
     { id: 'meadow', label: 'Meadow', scene: 'ZONES', sub: 'MEADOW' },
     { id: 'crater', label: 'Destroyed crater', scene: 'ZONES', sub: 'CRATER', aliases: ['quarry-crater'] },
     { id: 'whirlwind', label: 'Whirlwind warning and knockback', scene: 'HAZARDS', sub: 'WHIRLWIND' },
@@ -55,8 +55,8 @@
     { id: 'playground', label: 'Playground', scene: 'RECREATION', sub: 'PLAYGROUND' },
     { id: 'pitch', label: 'Sports pitch', scene: 'RECREATION', sub: 'PITCH' },
     { id: 'castle', label: 'Castle', scene: 'CASTLE', sub: 'CASTLE', aliases: ['building_large'] },
-    { id: 'open-fort', label: 'Unlocked fort slots', scene: 'CASTLE', sub: 'OPEN FORT' },
-    { id: 'fort', label: 'Fort', scene: 'CASTLE', sub: 'FORT', aliases: ['building_med'] },
+    { id: 'open-fort', label: 'Fort delivery board', scene: 'CASTLE', sub: 'OPEN FORT', freshSave: true },
+    { id: 'fort', label: 'Fort to unlock for slots', scene: 'CASTLE', sub: 'FORT', aliases: ['building_med'], freshSave: true },
     { id: 'grove', label: 'Sacred grove', scene: 'ZONES', sub: 'SACRED GROVE', aliases: ['ancient_grove'] },
     { id: 'stones', label: 'Old stones', scene: 'ZONES', sub: 'OLD STONES', aliases: ['churchyard', 'ordered_graves'] },
     { id: 'tar', label: 'Tar yard', scene: 'ZONES', sub: 'TAR YARD', aliases: ['tar_yard', 'black_ring'] },

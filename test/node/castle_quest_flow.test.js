@@ -69,9 +69,10 @@
 
   });
 
-  test('castle restoration: the first repair is reserved for a ruined house', () => {
+  test('castle restoration: a house must become Home before the castle can be repaired', () => {
     const s = scene();
     delete s.save.starterShopId;
+    s.save.restoredHouses = { vacant: 'plain' };
     Inventory.add(s.save, 'rubble', 9);
     let message;
     s.showMessageModal = panel => { message = panel; };

@@ -177,11 +177,12 @@ OPENING PROGRESSION: a deliberate first walk
     restoration materials available before their respective lessons need them.
  2. PLANT AND WATER. Guide planting, then watering as two distinct actions.
     Complete this lesson after the planted crop is watered. The crop keeps
-    growing while the player restores a home. Harvesting one potato supplies
+    growing while the player repairs a house. Harvesting one potato supplies
     the first delivery; selling is not required.
- 3. REBUILD YOUR HOME. Point to a nearby wreck with enough accessible
-    supplies to repair it. The first repaired wreck always becomes the
-    player's Home and completes the Spirit's guidance.
+ 3. REPAIR A HOUSE. Point to a nearby wreck with enough accessible supplies
+    to repair it as a regular house. The repair completes the Spirit's
+    guidance. The player can visit later and choose Move in from the house's
+    illustrated dialog to establish Home there.
  4. THE CHICKEN WANDERS IN. Only after the tutorial ends, bring the starting
     chicken into view from outside the screen. Leave the player to discover
     feeding and catching through the existing animal interactions. Catching
@@ -800,7 +801,7 @@ ECONOMY (buying & selling)
    (`STARTING_MONEY`) in every mode. Earn by selling, coin pickups, chests,
    bank deposits, deliveries and enemy bounties.
  - WRECK-HOUSE RESTORATION: every small house starts as a derelict WRECK with
-   no shop function. Repairing the first one opens the player's Home.
+   no shop function. Repairing the first one opens a regular delivery house.
    Restoring costs stone, on a ladder that climbs with houses already restored
    (`items.js` `wreckRestoreQty`); other cards are priced by their rank
    (`houses.js` `buildCost`) — a smithy in its tier's ore (`barForTier`),
@@ -844,9 +845,10 @@ ECONOMY (buying & selling)
    goods at its rank (`Shops.traderStock`). Every
    ranked door wears its rarity badge (`Shops.shopTier`). A TURRET is a lone
    castle tower on a house lot that fights on the castle turret lane. PLAIN
-   houses run deliveries. All of these BUY/trade — selling is home-only.
+   houses request deliveries through the first unlocked fort.
  - FORTS start SEALED; a one-time stack of wood, rising across forts, opens
-   one (`houses.js` `FORT_UNLOCK_WOOD_START`). An open fort runs a SLOT
+   one (`houses.js` `FORT_UNLOCK_WOOD_START`). The first unlocked fort takes
+   household deliveries. Each subsequent fort runs a SLOT
    MACHINE (`presentFortSlots`, odds in `ShopsMath`) that costs what it wins
    on average.
  - CASTLES open individually. On first conversation, each unguarded castle
@@ -917,8 +919,9 @@ ECONOMY (buying & selling)
    margin; rounding always favours the stand. `shops_math.test.js` sweeps
    every price.
  - DELIVERIES: a PLAIN house wants a SET of specific produce and pays a premium
-   over selling them one by one (`DELIVERY_BONUS_MULT`). A delivered house is
-   satisfied for the rest of the UTC day. The wanted tier ramps with your
+   over selling them one by one (`DELIVERY_BONUS_MULT`). The player turns
+   in the complete set at the Delivery Fort. A served house stays satisfied.
+   The wanted tier ramps with your
    lifetime tally (`Delivery.tierCap`): early neighbours ask for potatoes, a
    veteran courier for coconuts. The first houses walk a fixed opening list.
 ================================================================================

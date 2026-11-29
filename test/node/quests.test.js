@@ -31,7 +31,7 @@ test('starter chain: teaches the loop in a playable order', () => {
   assert.falsy(order.includes('till'), 'tilling and planting are one seed action');
   assert.lt(order.indexOf('plant'), order.indexOf('water'), 'plant before watering');
   assert.lt(order.indexOf('water'), order.indexOf('restore'), 'water before repair errand');
-  assert.eq(order[order.length - 1], 'restore', 'the first repaired house ends the tutorial');
+  assert.eq(order[order.length - 1], 'restore', 'repair finishes the tutorial even when the player leaves the house vacant');
   assert.falsy(order.includes('sell'), 'selling is not required');
 });
 

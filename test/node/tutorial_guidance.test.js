@@ -26,6 +26,7 @@
     const save = { starter: { sequence: 'first-neighbour', step: 3, done: {} }, starterShopId: 'old-home' };
     assert.eq(Quests.starterCurrent(save).title, 'Repair a ruined house');
     assert.eq(Quests.onStarterEvent(save, 'restore').completion, 'A little more of the neighbourhood is home again.');
+    assert.truthy(Quests.starterAllDone(save), 'a player who already lives somewhere can finish with the repair');
   });
 
   test('tutorial guidance: completing every step preserves the purse and does not introduce coins', () => {
@@ -149,7 +150,7 @@ test('tutorial progression: early completed actions survive reload without repea
 test('tutorial progression: hidden guidance and explicit skips cannot strand introductions', () => {
   const hidden = {};
   Quests.starterDismiss(hidden);
-  for (const event of ['pickup', 'plant', 'water', 'restore']) Quests.onStarterEvent(hidden,event);
+  for (const step of STARTER_CHAIN) Quests.onStarterEvent(hidden,step.event);
   assert.truthy(Quests.starterAllDone(hidden));
   const skipped = {};
   Quests.starterSkipAll(skipped);

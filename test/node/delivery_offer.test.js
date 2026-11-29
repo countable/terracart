@@ -57,4 +57,52 @@
     assert.eq(calls.quests, 0);
     assert.truthy(calls.flashes.length);
   });
+  test('delivery offer: moving into the requesting house cancels its unpaid offer', () => {
+    const { s, calls } = scene(['potato']);
+    s.save.starterShopId = 'house';
+    s.offer.onAccept();
+    assert.eq(Inventory.count(s.save, 'potato'), 8);
+    assert.eq(s.save.money, 0);
+    assert.eq(calls.discoveries, 0);
+  });
+
+  test('Delivery Fort: the first fort takes unserved household orders after reload; the remote list only tracks the fort', () => {
+    const first = { id: 'west', kind: 'house', tier: 11, x: 30, y: 42 };
+    const other = { ...first, id: 'east' };
+    const save = JSON.parse(JSON.stringify({ unlockedForts: { west: true, east: true },
+      restoredHouses: { home: 'plain', paid: 'plain', smith: 'blacksmith', waiting: 'plain' },
+      discovered: { 'house:paid': true }, houseWishlists: { waiting: ['potato'] },
+      starterShopId: 'home', inv: [{ id: 'potato', count: 1 }] }));
+    let rows, buttons, offered;
+    const element = () => ({ style: {}, appendChild(row) { rows.push(row); },
+      addEventListener(name, fn) { this[name] = () => fn({ stopPropagation() {} }); }, remove() {} });
+    const document = { createElement: element, getElementById: () => null };
+    const s = { save, isStarterShop: () => false, worldMetersToScreen: () => ({ x: 8, y: 9 }),
+      presentFortSlots(x, y, h) { this.slots = h.id; }, flashAtPlayer() {}, iconSpanHTML: id => id, moneyHTML: x => x,
+      makeModalShell() {
+        rows = []; buttons = [];
+        return { box: element(), wrap: element(), mount() {}, mkBtn(html) {
+          const button = { ...element(), innerHTML: html }; buttons.push(button); return button;
+        } };
+      },
+      presentDeliveryOffer(x, y, h) { offered = h; },
+    };
+    for (const name of ['shopInteract', 'knownDeliveryHouses', '_deliveryFortLocation', 'openDeliveryMenu', 'wantedProduce', 'isHouseSatisfied']) {
+      s[name] = liftSceneMethod(name, { document, deliverySetPrice: () => 6, persistSave() {} });
+    }
+    s.shopInteract(0, 0, other); assert.eq(s.slots, other.id, 'later fort runs the slots');
+    s.shopInteract(0, 0, first);
+    assert.eq(save.deliveryFort.x, 30, 'visiting the legacy fort remembers its location');
+    assert.eq(s.knownDeliveryHouses().map(h => h.id).join(','), 'waiting', 'out-of-tile order excludes Home, shops and paid households');
+    const order = buttons.find(b => b.innerHTML.includes('Deliver ›'));
+    assert.truthy(order.innerHTML.includes('House 4'));
+    order.click();
+    assert.eq(offered.id, 'waiting');
+    s.openDeliveryMenu();
+    assert.falsy(buttons.some(b => b.innerHTML.includes('Deliver ›')));
+    const track = buttons.find(b => b.innerHTML === 'Track the Delivery Fort');
+    track.click();
+    assert.eq(s.deliveryCompass.id, first.id);
+    assert.eq(s.deliveryCompass.y, 42);
+  });
 })();

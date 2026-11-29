@@ -159,14 +159,15 @@ CASES = {
  'confusion-vent': ('hazards-cave', r"""() => {
    const {s,check,move,clean,draw,advance}=hazardProbe;
    const vents=EnvironmentHazards.lists(s).vents.filter(h=>h._sandboxProbe);
-   check(vents.length===1&&vents[0].kind==='confusion','L1 authors one confusion vent');
-   check(PressureTraps.lists(s).traps.length===0,'no ball or wall traps on L1');
+   check(s.depth===2&&vents.length===1&&vents[0].kind==='confusion','L2 authors one confusion vent');
+   check(PressureTraps.lists(s).traps.length===0,'no ball or wall traps on L2');
    const h=vents[0];clean();move(h);h.elapsedMs=0;EnvironmentHazards.update(h);
    advance(EnvironmentHazards.CONFIG.vent.gasInactiveMs+EnvironmentHazards.CONFIG.vent.warningMs-100);
    check(h.phase==='warning'&&MushroomGas.cells(s).length===0,'no gas before the eruption');
    advance(100);check(h.phase==='active','erupts after its gas quiet period and warning');
    check(s.save.energy===100,'confusion vent deals no contact damage');
-   for(let i=0;i<11;i++)MushroomGas.tick(s,.1);const cells=MushroomGas.cells(s);
+   for(let ms=0;ms<Gas.STEP_MS;ms+=100)MushroomGas.tick(s,.1);
+   const cells=MushroomGas.cells(s);
    const near=cells.filter(c=>Math.abs(c.cellIX-h.cellIX)+Math.abs(c.cellIY-h.cellIY)===1);
    check(near.length>=1,'gas reaches the adjacent cells');
    check(Conditions.active(s.save,'confused'),'the gas confuses the player');
@@ -260,7 +261,7 @@ CASES = {
    const old=EnvironmentHazards.lists(s).vents.find(h=>h._sandboxProbe==='vent-poison');
    old.elapsedMs=9000;EnvironmentHazards.update(old);
    s.scene.resume();await new Promise(r=>setTimeout(r,100));
-   const label=s._sandboxLabelData.find(d=>d.depth===2&&d.t.text==='RESET HAZARDS'&&d.t.visible);
+   const label=s._sandboxLabelData.find(d=>d.depth===s.depth&&d.t.text==='RESET HAZARDS'&&d.t.visible);
    check(label,'reset label visible at arrival');
    window.resetBefore={old,player:{...s.playerM},target:{...s._targetM}};
    const bounds=label.t.getBounds(),rect=s.game.canvas.getBoundingClientRect(),camera=s.cameras.main;

@@ -75,6 +75,17 @@ async function testAmbush(page) {
     const empty = entry.wildplants.find(p => p._sandboxProbe === 'empty-bush');
     const foe = entry.creatures.find(c => c._bushAmbush === bush.id);
     scene.wanderCreatures();
+    const captions = scene._sandboxLabelData.filter(d => ['EMPTY BUSH', 'MOSS SLIME'].includes(d.t.text));
+    const camera = scene.cameras.main;
+    const canvas = scene.game.canvas.getBoundingClientRect();
+    const landmarks = [bush, empty, ...captions.map(d => ({ x: d.wx, y: d.wy }))];
+    const inView = captions.length === 2 && captions.every(d => d.t.visible) && landmarks.every(obj => {
+      const at = scene.worldMetersToScreen(obj.x, obj.y);
+      const point = camera.matrix.transformPoint(at.x - camera.scrollX, at.y - camera.scrollY);
+      const x = canvas.left + point.x * canvas.width / scene.game.scale.gameSize.width;
+      const y = canvas.top + point.y * canvas.height / scene.game.scale.gameSize.height;
+      return document.elementFromPoint(x, y) === scene.game.canvas;
+    });
     const concealed = Visibility.hidden(scene, foe.x, foe.y);
     const waiting = !foe._sprung;
     scene.playerM = { x: bush.x - scene.startWorldM.x, y: bush.y + scene.cellM - scene.startWorldM.y };
@@ -87,10 +98,10 @@ async function testAmbush(page) {
     scene._damageEnemy(foe, Combat.hp(foe) * 10);
     flushSave();
     return { id: foe.id, kind: foe.kind, empty: !entry.creatures.some(c => c._bushAmbush === empty.id),
-      concealed, waiting, sprung, visible, defeated: scene.save.caught.includes(foe.id) };
+      inView, concealed, waiting, sprung, visible, defeated: scene.save.caught.includes(foe.id) };
   });
   assert.equal(ambush.kind, 'moss_slime');
-  for (const key of ['empty', 'concealed', 'waiting', 'sprung', 'visible', 'defeated']) {
+  for (const key of ['inView', 'empty', 'concealed', 'waiting', 'sprung', 'visible', 'defeated']) {
     assert(ambush[key], key + ' failed: ' + JSON.stringify(ambush));
   }
   await openStation(page, 'bush-ambush');
@@ -139,7 +150,24 @@ async function testFirstHome(page) {
   assert.equal(before.count, 0);
   assert(before.cost.qty > 0 && before.stock >= before.cost.qty);
   await page.evaluate(() => scene.scene.resume());
-  await page.locator('#offer-modal').getByRole('button', { name: 'Rebuild Home', exact: true }).click({ timeout: 5000 });
+  await page.locator('#offer-modal').getByRole('button', { name: 'Repair house', exact: true }).click({ timeout: 5000 });
+  await page.locator('#chest-reward-modal').getByRole('button', { name: 'OK', exact: true }).click({ timeout: 20000 });
+  assert.deepEqual(await page.evaluate(id => [scene.save.restoredHouses[id], scene.homeWorldPos()], before.id),
+    ['plain', null], 'repair leaves an ordinary house');
+  async function visitHouse() {
+    await page.evaluate(id => {
+      const house = [...WorldGen.tileCache.values()].flatMap(e => e.objects || []).find(o => o.id === id);
+      const point = scene.worldMetersToScreen(house.x, house.y);
+      interactTap(scene, point.x, point.y);
+    }, before.id);
+  }
+  const visit = page.locator('#message-modal');
+  await visitHouse();
+  assert.match(await visit.locator('.modal-art').evaluate(el => el.style.backgroundImage), /restore_house/);
+  await visit.getByRole('button', { name: 'Later', exact: true }).click();
+  assert.equal(await page.evaluate(() => scene.homeWorldPos()), null);
+  await visitHouse();
+  await visit.getByRole('button', { name: 'Move in', exact: true }).click();
   await page.waitForFunction(id => scene.save.firstHomeId === id, before.id, { timeout: 20000 });
   const repaired = await page.evaluate(({ other, cost }) => {
     const save = scene.save;
@@ -159,7 +187,7 @@ async function testFirstHome(page) {
   }), { key: original.key, cost: before.cost }), {
     home: null, count: 0, stock: before.stock, active: original.id, data: original.data,
   });
-  console.log('First Home passed: repair, payment, next wreck, fresh relaunch and saved slot preservation');
+  console.log('First Home passed: repair, illustrated visit, decline, move in, payment and saved slot preservation');
 }
 
 (async () => {

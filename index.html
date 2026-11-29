@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-cc31e124';
+    window.__shellVersion = 'shell-ba80c07c';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=f21175a4" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=c0e3972e" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -1398,7 +1398,7 @@
     #howto-mode-current span { font-weight: 400; color: #bbb; }
     #howto button#howto-close[hidden] { display: none; }
   </style>
-  <link rel="stylesheet" href="css/compass_hud.css?v=0471122a">
+  <link rel="stylesheet" href="css/compass_hud.css?v=2765f17a">
   <link rel="stylesheet" href="css/compass_inventory.css?v=d0bde0dc">
   <link rel="stylesheet" href="css/compass_panels.css?v=2d89a58a">
   <link rel="stylesheet" href="css/speech_bubbles.css?v=04301845">
@@ -1467,7 +1467,7 @@
            so the main list stays short. Their markup lives in #menu-pages,
            hidden, and is moved into the page dialog while it shows; every
            id-bound handler (buildSavesMenu, the debug buttons, the teleport
-           presets, the sandbox lab) finds its element by id as before. -->
+           presets) finds its element by id as before. -->
       <button id="load-game">Load game ›</button>
       <button id="dev-tools">Developer ›</button>
       <div id="menu-pages" hidden>
@@ -1499,12 +1499,12 @@
         </div>
       </details>
       </div>
-  <!-- The floor under the ☰ button: "Depth N" underground, blank at ground
-       level (app.js updateHUD). -->
-  <div id="depth-tag" aria-live="polite"></div>
       <button class="danger" id="reset-save" style="border-top:1px solid #333;margin-top:2px;padding-top:8px;">Reset this game</button>
     </div>
   </details>
+  <!-- The floor under the ☰ button: "Depth N" underground, blank at ground
+       level (app.js updateHUD). -->
+  <div id="depth-tag" aria-live="polite"></div>
   <div id="hud"></div>
   <!-- Boot loading overlay. Deliberately NOT a .game-modal itself: the
        progress bar isn't a dialog and must not trip the modal-open HUD gate.
@@ -3315,7 +3315,7 @@
   <script src="src/sprite_layout.js?v=ecedecd6"></script>
   <script src="src/placed_floor.js?v=1230ad57"></script>
   <script src="src/campfires.js?v=de1dbe54"></script>
-  <script src="src/home.js?v=96e781c9"></script>
+  <script src="src/home.js?v=9171d9a7"></script>
   <script src="src/home_variant.js?v=2f3ca9e5"></script>
   <script src="src/coords.js?v=85d2df4c"></script>
   <script src="src/fog.js?v=f59fad6c"></script>
@@ -3365,7 +3365,7 @@
   <script src="src/potion_effects.js?v=f044e56e"></script>
   <script src="src/crops.js?v=286067fc"></script>
   <script src="src/rest.js?v=6c0c70e0"></script>
-  <script src="src/delivery.js?v=42590c74"></script>
+  <script src="src/delivery.js?v=365bfa8f"></script>
   <script src="src/save_state.js?v=abb5e359"></script>
   <script src="src/gear.js?v=a1995325"></script>
   <script src="src/comet_ring.js?v=950e174d"></script>
@@ -3378,7 +3378,7 @@
   <script src="src/rarity.js?v=b000d762"></script>
   <script src="src/loot.js?v=c60e52a9"></script>
   <script src="src/macros.js?v=1bc9670d"></script>
-  <script src="src/quests.js?v=82dd27c0"></script>
+  <script src="src/quests.js?v=94e3c00b"></script>
   <script src="src/hidden_objects.js?v=110fc11c"></script>
   <script src="src/push_blocks.js?v=e0527454"></script>
   <script src="src/temple_puzzles.js?v=21d1e905"></script>
@@ -3387,12 +3387,12 @@
   <script src="src/temples.js?v=566836d0"></script>
   <script src="src/interactables.js?v=7e23c51d"></script>
   <script src="src/boss_encounters.js?v=b50f6336"></script>
-  <script src="src/houses.js?v=3a1000f1"></script>
+  <script src="src/houses.js?v=32182525"></script>
   <script src="src/wall_smash.js?v=c7e8cf59"></script>
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
   <script src="src/visibility.js?v=1575cf86"></script>
   <script src="src/spawn_ownership.js?v=cb498972"></script>
-  <script src="src/starter.js?v=4688d2dc"></script>
+  <script src="src/starter.js?v=d6e7b939"></script>
   <script src="src/ground_fire.js?v=ed5509fb"></script>
   <script src="src/combat.js?v=a8a0803b"></script>
   <script src="src/pirates.js?v=362fddf3"></script>
@@ -3413,7 +3413,7 @@
   <script src="src/lighting_gpu.js?v=ad54fc09"></script>
   <script src="src/lighting.js?v=1cd2714a"></script>
   <script src="src/safety.js?v=7972cffc"></script>
-  <script src="src/render.js?v=dee75fec"></script>
+  <script src="src/render.js?v=86eb2d86"></script>
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/enemy_protocol.js?v=d431fb24"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
@@ -3436,14 +3436,14 @@
   <script src="src/authored-buildings/steam-blacksmith.js?v=4c3070b4"></script>
   <script src="src/authored-buildings/steam-wizard.js?v=6dd87779"></script>
   <script src="src/authored-buildings/city-buildings.js?v=cde9efc7"></script>
-  <script src="src/authored_roof_palette.js?v=ee53d5c0"></script>
-  <script src="src/authored_buildings.js?v=49b4cebb"></script>
+  <script src="src/authored_roof_palette.js?v=e740dc03"></script>
+  <script src="src/authored_buildings.js?v=c1a702e1"></script>
   <script src="src/authored_building_renderer.js?v=8da48b5e"></script>
-  <script src="src/building_lowpoly.js?v=2f746393"></script>
+  <script src="src/building_lowpoly.js?v=30340978"></script>
   <script src="src/fdr_castle_layout.js?v=d8271e83"></script>
   <script src="src/fdr_castle_geometry.js?v=621c606b"></script>
   <script src="src/fdr_castle_canvas.js?v=ef5e1f74"></script>
-  <script src="src/building_overlay.js?v=ecd16a74"></script>
+  <script src="src/building_overlay.js?v=e31c707e"></script>
   <script src="src/art_atlas.js?v=bcd97f7b"></script>
   <script src="src/selected_world_atlas.js?v=82836550"></script>
   <script src="src/assets.js?v=10dc883b"></script>
@@ -3453,21 +3453,21 @@
   <script src="src/rogue_prop_profile.js?v=db5c63e0"></script>
   <script src="src/street_decoration_art.js?v=7375796d"></script>
   <script src="src/rogue_objects.js?v=bb5a3ec9"></script>
-  <script src="src/sandbox_destinations.js?v=157184bd"></script>
-  <script src="src/sandbox.js?v=9b3f0d20"></script>
+  <script src="src/sandbox_destinations.js?v=5806a223"></script>
+  <script src="src/sandbox.js?v=7791ca96"></script>
   <script src="src/sandbox_scenarios.js?v=277dff08"></script>
   <script src="src/floor_sandbox.js?v=b58a07e4"></script>
   <script src="src/sandbox_art.js?v=ec5360fe"></script>
   <script src="src/testtools.js?v=5767ffd9"></script>
   <script src="src/geo.js?v=dfe73244"></script>
   <script src="src/art_thumbs.js?v=b9b16b37"></script>
-  <script src="src/modal_shell.js?v=b5a99969"></script>
+  <script src="src/modal_shell.js?v=c7d0f010"></script>
   <script src="src/scene_geo.js?v=6947857c"></script>
   <script src="src/npc.js?v=66ac38c6"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
   <script src="src/scene_creatures.js?v=c8873858"></script>
   <script src="src/scene_fire.js?v=ee713499"></script>
-  <script src="src/scene_shops.js?v=d5ce86ae"></script>
+  <script src="src/scene_shops.js?v=0edf226d"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_modules.js?v=e8e1834b"></script>
   <script src="src/compass_hud.js?v=53065f56"></script>
@@ -3477,8 +3477,8 @@
   <script src="src/scene_sky.js?v=4d74ca34"></script>
   <script src="src/scene_consumables.js?v=55ff94d4"></script>
   <script src="src/scene_pets.js?v=db2fac4b"></script>
-  <script src="src/scene_venues.js?v=86202b94"></script>
-  <script src="src/scene_furniture.js?v=4ab27686"></script>
+  <script src="src/scene_venues.js?v=c09e4557"></script>
+  <script src="src/scene_furniture.js?v=6d5ae799"></script>
   <script src="src/scene_streets.js?v=f0e5c296"></script>
   <script src="src/scene_boss.js?v=6bf1d37f"></script>
   <script>window.__boot?.mark('scripts parsed');</script>
@@ -3550,7 +3550,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=f21175a4';
+      const APP_SRC = 'src/app.js?v=c0e3972e';
       // How long the gate waits for that first fix before giving up and
       // booting at the default origin. A cold GPS start can take far longer
       // than this indoors, so app.js keeps its capture-then-reload path as a

@@ -143,7 +143,7 @@
     });
   });
 
-  test('starter arrow: "Rebuild your home" points at the nearest wreck', () => {
+  test('starter arrow: repair points at the nearest wreck', () => {
     const cost = __starterArrow._wreckRestoreCost(null);
     const wreck = (cx, cy, id, tier) => Object.assign(
       { kind: 'house', id, tier: tier ?? 9 }, cellCentre(cx, cy));
@@ -165,7 +165,7 @@
     });
   });
 
-  test('starter arrow: "Rebuild your home" without the materials points at the crates', () => {
+  test('starter arrow: repair without the materials points at the crates', () => {
     const scene = makeScene({ save: { inv: [] } });
     const wreck = Object.assign({ kind: 'house', id: 'h_target', tier: 9 }, cellCentre(5, 5));
     withTiles([wreck, crate(8, 8, 1)], () => {

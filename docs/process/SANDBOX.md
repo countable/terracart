@@ -45,6 +45,7 @@ browser saves.
 
 Open **☰ → Sandbox test lab** to choose a destination and reload its fixtures.
 Destinations are grouped by scene, with roads and underground labs separately.
+Switching stations keeps the story, tutorial and automatic torch settings.
 Choose **Damage test** to remove armour, carried shields and jewellery; the
 full kit otherwise masks damage, aggro and regeneration checks. Both kits keep
 tools and consumables. Reload restores inventory, 120 Wood and 120 Rock, but never grants coins.
@@ -53,9 +54,9 @@ potion, house and fort fixtures are reset;
 this is not a wipe of the player's other progress or service cooldowns.
 
 The service block has separate labelled counters and direct links for the inn,
-chapel, training, sports, guild, curio, general store, Book Club, apothecary and
+chapel, Book Club, training, guild, curio, general store, scriptorium, apothecary and
 bank. Ranked restoration shops include the T3 Magic Shop. `fort` is locked;
-`open-fort` is ready for slot-machine testing.
+`open-fort` has a delivery board. Unseal the neighbouring `fort` to play slots.
 
 The combat block has twelve spaced stations for distinct enemy behaviours and
 all three elite ranks. `combat-swoop`, `combat-traps`, `combat-lunge`,
@@ -79,7 +80,7 @@ to exercise harvest, defenders, spawning, melee, restoration and reset in Chromi
 
 `flint-field` uses the live Flint Field zone dresser. The rock display compares
 small and large flint-bearing rocks against ordinary rock. `cave-rock` repeats
-the mining display on L1 for underground visibility and interaction checks.
+the mining display on L2 for underground visibility and interaction checks.
 `cave-entrance` leads to L1 through a normal staircase. Use a rope to reach L2
 (the normal L1 stair restriction remains active), then climb the matching up
 stairs back through L1 to the surface. Orchard rows compare
@@ -311,9 +312,9 @@ art, movement and hostility still resolve through the shared roster and
 ### Restoration, services and recent encounters
 
 `first-home` starts one cell north of a wreck with stone in your bag and
-no prior restorations. Tap the wreck and choose **Rebuild Home**. The first
-repair establishes Home there. Visit the second wreck to see the ordinary
-building choices. This station uses a temporary game and starts fresh on
+no prior restorations. Tap the wreck and choose **Repair house**. Tap the
+repaired house to see its illustration and choose **Move in** to make it Home.
+Visit the second wreck to see the ordinary building choices. This station uses a temporary game and starts fresh on
 reload. Its directory link preserves your saved slots.
 
 Open `index.html?sandbox=true&sandboxZone=restoration` for two untouched
@@ -365,8 +366,8 @@ harvest/burn history and grass recovery deadlines, preserving other-world entrie
 spawn is clear of their contact cells. The web uses the normal saved landing
 record and expiry; stepping off and back on tests paralysis renewal.
 
-`hazards-cave` starts at depth 1 with the floor's yellow confusion vent and a
-connected pair of cave-in cells. `hazards-deep` starts at depth 2 with its
+`hazards-cave` starts beside a yellow confusion vent on L2. `cavein` leads
+to the connected cave-in cells on L1. `hazards-deep` starts on L3 with
 three vents (poison, fire, paralysis), a rolling ball and a sliding wall. Each
 lab seats the vents `EnvironmentHazards.ventKinds` allows on its floor. Arrival
 and reset light a normal torch from the test kit, making the warnings visible. Walk
@@ -375,7 +376,7 @@ inactive/warning/active cycle; a gas vent's eruption bursts its gas (confusion
 yellow, poison green, paralysis blue) onto its neighbours instead of striking,
 and the fire vent lights burning ground on its cell and the four beside it. Cave-ins start their five-second warning on
 load and stay open. `cavein` lands beside the cracks to watch the full warning;
-a second reset label there repeats the sequence without walking back. Depths 1 and 2 have authored empty floor tiles so falling
+a second reset label there repeats the sequence without walking back. The authored underground floors have empty landing tiles so falling
 uses the real landing search and depth transition without a network wait.
 The floor tiles retain the surface exclusion masks.
 
@@ -394,9 +395,10 @@ immediately east to sow grass, or equip the Wand of Fear and choose **Cast**
 near the practice targets. The kit includes all six scroll wands. Reloading
 this station clears the two sowing cells and refills wand charges.
 
-`bush-ambush` starts four cells south of a moss slime hiding in a shrub.
-Choose the Damage test kit and walk north to spring the ambush. The shrub
-five cells west of the occupied one is empty. Reload to repeat after defeat.
+`bush-ambush` starts between two labelled shrubs. The western shrub is empty.
+Choose the Damage test kit and approach the eastern shrub to spring the
+hidden moss slime. The full kit’s X-Ray Ring reveals the waiting slime.
+Reload to repeat after defeat.
 
 Open `index.html?sandbox=true&sandboxScene=PRACTICE` to start in the test yard
 east of the farm. Any named scene in `src/sandbox.js` can be selected with

@@ -1,7 +1,7 @@
 // Cross-system first-session contract. UI shells are captured at their public
 // callbacks; quests, inventory, delivery, housing and introduction gates are real.
 (() => {
-  test('opening flow: one Home repair opens the chicken, weapon and thief before Tilly has a house', () => {
+  test('opening flow: repair opens the chicken, weapon and thief while the house stays vacant before Tilly has a house', () => {
     const mode = Difficulty.mode(), cache = WorldGen.tileCacheFor(0), previous = [...cache];
     const visit = NPCBenefits.visit;
     Difficulty.setMode('easy'); cache.clear(); NPCBenefits.visit = () => null;
@@ -60,9 +60,9 @@
       assert.eq(s.homeWorldPos(), null);
       assert.truthy(Houses.restoreAs(s.save, home, 'plain'));
       s.questEvent('restore');
-      assert.eq(s.homeWorldPos(), home);
-      assert.truthy(Quests.starterAllDone(s.save), 'repairing your Home finishes guidance');
-      assert.eq(Delivery.houseOrder(s.save, home), -1);
+      assert.eq(s.homeWorldPos(), null);
+      assert.truthy(Quests.starterAllDone(s.save), 'repair finishes guidance without a Home');
+      assert.eq(Delivery.houseOrder(s.save, home), 0, 'the first house can still request a delivery');
       assert.eq(Houses.restoredCount(s.save), 1);
       Starter.placeHomeGreeter(s, entry, 0, 0);
       const chicken = entry.creatures.find(c => c.kind === 'chicken');
@@ -90,6 +90,9 @@
         spawnOpts: entry._spawnOpts, caughtSet: new Set(s.save.caught) });
       assert.eq(guards.length, 1); assert.eq(guards[0].kind, 'thief');
 
+      assert.eq(s.homeWorldPos(), null, 'the chicken, first weapon and thief all appeared before move-in');
+      assert.truthy(Houses.moveIn(s.save, home));
+      assert.eq(Delivery.houseOrder(s.save, home), -1);
       assert.truthy(Houses.restoreAs(s.save, house, 'plain'));
       assert.eq(Delivery.wantedProduce(s.save, house).join(','), 'potato');
       NPC.interact(s, tilly, 0, 0);

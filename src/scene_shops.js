@@ -282,11 +282,9 @@ class SceneShops {
       this.presentHomeSell(sx, sy);
       return;
     }
-    // A FORT runs a slot machine (presentFortSlots) — before the deal cap and
-    // the flower charm: every spin is paid at its fair price, so there is
-    // nothing to ration and nothing a charm could discount.
     if (house && house.tier === 11) {
-      this.presentFortSlots(sx, sy, house);
+      if (house.id === Delivery.fortId(this.save)) this.openDeliveryMenu(house);
+      else this.presentFortSlots(sx, sy, house);
       return;
     }
     const castle = isCastle(house);
@@ -310,14 +308,8 @@ class SceneShops {
         body: 'An archer leans over the battlement and nods. Anything hostile that comes within bowshot of these walls is their business.' });
       return;
     }
-    const isFort = !!house && house.tier === 11;
-    // A delivery host (plain house, no shop role) takes ONE delivery ever
-    // (Delivery.isSatisfied), and render.js shows its wishlist over the roof.
-    const isDeliveryHost = !castle && !isFort && !shopType && !isStarterSmith && !!house;
-    if (isDeliveryHost && Delivery.isSatisfied(this.save, house)) {
-      const resident = NPC.houseResident(this, house);
-      const visit = resident ? NPCBenefits.visit(this, resident) : null;
-      this.presentHouseFurniture(house, { resident, message: visit?.message });
+    if (house && !castle && !shopType && !isStarterSmith) {
+      this.presentResidentialHouse(sx, sy, house);
       return;
     }
     // There is no per-hour deal cap (shops_math.js header). A deal is still
@@ -409,16 +401,6 @@ class SceneShops {
       if (to.why === 'memories') this.flash(`Needs ${to.need} memories`, sx, sy);
       else if (to.why === 'line') this.flash('This line goes no higher', sx, sy);
       else if (to.why === 'top') this.flash('Already the top rank', sx, sy);
-    }
-    // Plain houses — small residential without a shop role and not the
-    // starter blacksmith — are delivery sites only. Each wants a SET of 1-3
-    // produce and buys it as a bundle: one of each, full price, no sword
-    // sellMul. They don't sell anything. Their
-    // sign shows the wanted icons so the player can scout a street and gather
-    // the matching set.
-    if (isDeliveryHost) {
-      this.presentDeliveryOffer(sx, sy, house, recordDeal);
-      return;
     }
     // Selling is HOME-ONLY (handled above). Every other house runs straight
     // into its primary interaction below — selected-item taps no longer
@@ -540,7 +522,34 @@ class SceneShops {
     });
   }
 
-  // The repair ledger establishes Home. Looking up a building must never
+  presentResidentialHouse(sx, sy, house) {
+    const canMoveIn = Houses.canMoveIn(this.save, house);
+    const satisfied = Delivery.isSatisfied(this.save, house);
+    if (satisfied && !canMoveIn) {
+      const resident = NPC.houseResident(this, house);
+      const visit = resident ? NPCBenefits.visit(this, resident) : null;
+      this.presentHouseFurniture(house, { resident, message: visit?.message });
+      return;
+    }
+    const wanted = satisfied ? [] : this.wantedProduce(house);
+    const lines = [];
+    if (wanted.length) {
+      lines.push('Requested: ' + wanted.map(id => '1× ' + itemName(id)).join(', ') + '.',
+        Delivery.fortId(this.save) ? 'Bring this order to the Delivery Fort.' : 'Unseal your first fort to deliver this order.');
+    }
+    if (canMoveIn) lines.push('There’s a spare room. Make this your Home to rest and sell what you gather.');
+    this.showMessageModal({
+      kind: 'build', kindLabel: Delivery.houseLabel(this.save, house), art: 'restore_house',
+      body: lines.join('\n'), okLabel: canMoveIn ? 'Later' : 'Leave',
+      actions: canMoveIn ? [{ label: 'Move in', onClick: () => {
+        if (!this._moveIntoHouse(house)) { this.flash('House no longer available.', sx, sy); return; }
+        persistSave(this.save);
+        this.flashAtPlayer('This is your Home.');
+      } }] : undefined,
+    });
+  }
+
+  // Moving in establishes Home. Looking up a building must never
   // claim it, even on the first render or while reloading a distant Home.
   isStarterShop(house) {
     return !!house?.id && house.id === this.ensureStarterShopId();
@@ -562,59 +571,85 @@ class SceneShops {
     return Shops.lineFor(this.save, house);
   }
 
-  // Every restored delivery house currently asking for a bundle (not satisfied
-  // today), nearest first, with its wanted produce + distance in metres. Drives
-  // the delivery menu (openDeliveryMenu). Home / forts / castles / wrecks are
-  // excluded — only plain residential delivery houses appear.
+  // A household keeps its request at the fort when its map tile unloads.
+  // Older saves with boolean restoration records identify a plain house by
+  // its pinned wishlist or, on its first visit, its address on the map.
   knownDeliveryHouses() {
-    const { x: pWX, y: pWY } = playerWorldM(this);
-    const out = [];
-    const seen = new Set();
-    for (const e of WorldGen.tileCache.values()) {
-      for (const o of (e.objects || [])) {
-        if (o.kind !== 'house' || !o.id || seen.has(o.id)) continue;
-        if (o.tier === 11 || o.tier === 12) continue;             // forts / civic slabs
-        if (this.houseShopRole(o) !== null) continue;             // only plain (no shop role)
-        if (this._isHouseWreck && this._isHouseWreck(o)) continue; // still a wreck
-        if (this.isStarterShop(o)) continue;                      // home sells, doesn't ask
-        if (this.isHouseSatisfied(o)) continue;                   // fed once, happy for good
-        const wanted = this.wantedProduce(o);
-        if (!wanted.length) continue;
-        seen.add(o.id);
-        const dx = o.x - pWX, dy = o.y - pWY;
-        out.push({ id: o.id, x: o.x, y: o.y, wanted, dist: Math.hypot(dx, dy) });
+    const restored = this.save.restoredHouses || {};
+    const legacyPlain = new Set();
+    if (Object.values(restored).includes(true)) {
+      for (const entry of WorldGen.tileCacheFor(0).values()) {
+        for (const house of entry.objects || []) {
+          if (restored[house.id] === true && house.kind === 'house' && house.tier === 9 &&
+              !this.houseShopRole(house)) legacyPlain.add(house.id);
+        }
       }
     }
-    out.sort((a, b) => a.dist - b.dist);
+    const out = [];
+    for (const [id, role] of Object.entries(restored)) {
+      const house = { id };
+      if (id === this.save.starterShopId || this.isHouseSatisfied(house)) continue;
+      if (role !== 'plain' && !(role === true && (legacyPlain.has(id) || Delivery.pinnedProduce(this.save, house)))) continue;
+      const wanted = this.wantedProduce(house);
+      if (wanted.length) out.push({ id, wanted });
+    }
     return out;
   }
 
-  // Delivery list overlay: tap a row to aim the white waypoint arrow at that
-  // house. Opened from the ☰ menu's "Deliveries" button (wired in index.html).
-  openDeliveryMenu() {
+  // Learn the location of a previously unsealed fort from an older save.
+  _deliveryFortLocation(fort) {
+    const id = Delivery.fortId(this.save);
+    if (!id) return null;
+    const saved = this.save.deliveryFort;
+    if (saved?.id === id && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return saved;
+    if (!fort) {
+      for (const entry of WorldGen.tileCacheFor(0).values()) {
+        fort = entry.objects?.find(o => o.id === id && o.kind === 'house' && o.tier === 11);
+        if (fort) break;
+      }
+    }
+    if (fort?.id !== id || !Number.isFinite(fort.x) || !Number.isFinite(fort.y)) return null;
+    this.save.deliveryFort = { id, x: fort.x, y: fort.y };
+    persistSave(this.save);
+    return this.save.deliveryFort;
+  }
+
+  // The menu tracks orders remotely. Visiting the desk enables turn-in.
+  openDeliveryMenu(fort) {
+    const atDesk = !!fort && fort.tier === 11 && fort.id === Delivery.fortId(this.save);
+    const location = this._deliveryFortLocation(atDesk ? fort : null);
     const { wrap, box, mount, mkBtn } = this.makeModalShell('delivery-menu',
-      { textAlign: 'left', onClose: () => {}, kind: 'delivery', scroll: true });
-    // No title line — the kind header already says DELIVERY.
+      { textAlign: 'left', onClose: () => {}, kind: 'delivery', kindLabel: atDesk ? 'Delivery Fort' : 'Deliveries', scrollContent: true });
+    if (!atDesk) {
+      const directions = document.createElement('p');
+      directions.textContent = location ? 'Bring complete orders to the Delivery Fort.'
+        : Delivery.fortId(this.save) ? 'Revisit the first fort you unsealed to deliver orders and mark it on your map.'
+        : 'Unseal your first fort to deliver these orders.';
+      box.appendChild(directions);
+      if (location && !this.depth) {
+        const track = mkBtn('Track the Delivery Fort');
+        track.addEventListener('click', e => {
+          e.stopPropagation();
+          this.deliveryCompass = { id: location.id, x: location.x, y: location.y };
+          wrap.remove();
+          this.flashAtPlayer('Follow the white arrow');
+        });
+        box.appendChild(track);
+      }
+    }
     const houses = this.knownDeliveryHouses();
     if (!houses.length) {
       const empty = document.createElement('div');
       empty.style.cssText = 'opacity:.7;text-align:center;padding:10px 4px;font:12px var(--font-ui);';
-      empty.textContent = 'No delivery requests nearby. Restore a house to start.';
+      empty.textContent = 'No open orders. Restore a house for a neighbour.';
       box.appendChild(empty);
     } else {
-      // One row per house: a ghost button (modal_shell mkBtn — the one
-      // factory) laid out as a two-line row, its label the HTML below.
       const rowCss = 'display:flex;align-items:center;gap:8px;width:100%;margin:3px 0;padding:8px;'
         + 'background:#222a;color:#fff;font:12px var(--font-ui);text-align:left;';
       for (const h of houses) {
-        // Icons alone told you nothing: three unlabelled sprites and a
-        // distance, so you couldn't tell what a run needed, what it paid, or
-        // which of five rows you could actually complete. Name every item,
-        // show how many of each you're carrying against the one needed, and
-        // price the set.
         const icons = h.wanted.map(id => this.iconSpanHTML(id)).join(' ');
         const names = h.wanted.map(id => itemName(id)).join(' + ');
-        const have = h.wanted.map(id => Inventory.count(this.save, id));
+        const have = h.wanted.map(id => Inventory.ownedCount(this.save, id));
         const ready = have.every(n => n >= 1);
         // Say what's MISSING rather than printing a have/need ratio per item —
         // "5/1 Coal 5/1 Wood" parses as arithmetic, not as an answer to "can I
@@ -622,30 +657,33 @@ class SceneShops {
         const missing = h.wanted
           .filter((id, i) => have[i] < 1)
           .map(id => itemName(id));
-        const stock = missing.length ? `need ${missing.join(', ')}` : '✓ you have everything';
+        const stock = missing.length ? `Need ${missing.join(', ')}` : atDesk ? 'Deliver ›' : 'Ready to deliver';
         const setPrice = deliverySetPrice(h.wanted);
-        const row = mkBtn(
-          `<span style="flex:1;min-width:0;">`
+        const details = `<span style="flex:1;min-width:0;">`
+          + `<span style="display:block;">${Delivery.houseLabel(this.save, h)}</span>`
           + `<span style="display:flex;align-items:center;gap:4px;">${icons}`
           + `<b style="font-weight:700;">${names}</b></span>`
           + `<span style="display:block;font-size:11px;margin-top:2px;`
           + `color:${ready ? 'var(--green)' : '#ddd'};opacity:${ready ? '1' : '.75'};">`
           + `${stock}</span></span>`
           + `<span style="white-space:nowrap;text-align:right;">`
-          + `<b style="color:var(--gold);">${this.moneyHTML(`+${setPrice}`)}</b><br>`
-          + `<span style="opacity:.7;font-size:11px;">${Math.round(h.dist)}m ›</span></span>`,
-          { variant: 'ghost', css: rowCss });
-        // A row you can complete right now reads as ready.
-        if (ready) row.style.borderColor = '#4a8c4a';
-        row.addEventListener('click', (e) => {
-          e.stopPropagation();
-          // Point the white waypoint arrow at this house (cleared automatically
-          // once the player reaches it or it's satisfied — see the update loop).
-          this.deliveryCompass = { id: h.id, x: h.x, y: h.y };
-          wrap.remove();
-          this.flashAtPlayer('following the white arrow');
-        });
-        box.appendChild(row);
+          + `<b style="color:var(--gold);">${this.moneyHTML(`+${setPrice}`)}</b></span>`;
+        if (atDesk && ready) {
+          const row = mkBtn(details, { variant: 'ghost', css: rowCss });
+          row.style.borderColor = '#4a8c4a';
+          row.addEventListener('click', e => {
+            e.stopPropagation();
+            wrap.remove();
+            const point = this.worldMetersToScreen(fort.x, fort.y);
+            this.presentDeliveryOffer(point.x, point.y, h, () => ShopsMath.recordDeal(this.save, h));
+          });
+          box.appendChild(row);
+        } else {
+          const row = document.createElement('div');
+          row.style.cssText = rowCss;
+          row.innerHTML = details;
+          box.appendChild(row);
+        }
       }
     }
     // Every other modal ends in a button; this one was backdrop-tap only, on a
@@ -715,6 +753,7 @@ class SceneShops {
   // Each household requests one of each listed item, delivered together once.
   // Recheck the complete order before removing anything from the live bags.
   presentDeliveryOffer(sx, sy, house, recordDeal) {
+    if (house.id === this.save.starterShopId) return;
     // Already fed — one delivery per house, ever. The household stays happy
     // (and its callout stays a smiling face) for good.
     if (this.isHouseSatisfied(house)) {
@@ -742,6 +781,7 @@ class SceneShops {
       `<span style="flex:none">×1</span></div>`).join('');
     this.showOfferModal({
       kind: 'delivery',
+      title: Delivery.houseLabel(this.save, house),
       getLabel: 'Reward',
       costLabel: 'Requested',
       cancelLabel: 'Later',
@@ -751,7 +791,7 @@ class SceneShops {
       acceptLabel: 'Deliver',
       onAccept: () => {
         // A stale or repeated accept must not pay for an incomplete order.
-        if (this.isHouseSatisfied(house)) return;
+        if (house.id === this.save.starterShopId || this.isHouseSatisfied(house)) return;
         if (!hasOrder()) {
           const { line } = Delivery.missingLine(wanted, invCount, id => itemName(id));
           this.flash(line, sx, sy);
@@ -1706,7 +1746,7 @@ class SceneShops {
     if (!Houses.isCastleWreck(this.save, house)) return;
     if (!this.save.starterShopId) {
       this.showMessageModal({ kind: 'build', title: 'A ruined castle',
-        body: 'Repair a ruined house to make a Home first. Then you can rebuild this castle.' });
+        body: 'Move into a repaired house to establish your Home. Then you can rebuild this castle.' });
       return;
     }
     const need = Houses.CASTLE_RESTORE_STONE;
@@ -1838,6 +1878,7 @@ class SceneShops {
   // the price), re-checks stock on accept, then records the unlock and plays
   // the same restoration fanfare.
   presentFortUnlockModal(sx, sy, house) {
+    const first = !Delivery.fortId(this.save);
     const need = this._fortUnlockCost();
     const heldCount = Inventory.ownedCount(this.save, 'wood');
     const canAfford = heldCount >= need;
@@ -1845,8 +1886,9 @@ class SceneShops {
       kind: 'build',
       title: 'Unseal this fort?',
       cancelLabel: 'Later',
-      get: '🛡️ the fort quartermaster',
-      blurb: 'Behind the gate, the quartermaster’s reels still turn.',
+      get: first ? 'Delivery Fort' : 'The fort gambling hall',
+      blurb: first ? 'The quartermaster will take produce orders for the neighbourhood.'
+        : 'Behind the gate, the quartermaster’s reels still turn.',
       cost: `${need}× ${Rewards.itemTapHTML(this, 'wood', 20, ITEM_BY_ID['wood']?.name || 'Wood')}`
         + (canAfford ? '' : ` <span style="opacity:.7">(have ${heldCount})</span>`),
       canAfford,
@@ -1856,9 +1898,11 @@ class SceneShops {
         // Re-check stock at accept time — the player might have spent the wood
         // elsewhere while the modal was open.
         const have = Inventory.ownedCount(this.save, 'wood');
+        if (this._fortUnlockCost() !== need) { this.presentFortUnlockModal(sx, sy, house); return; }
         if (have < need) { this.flash(`Need ${need - have} more ${itemName('wood')}`, sx, sy); return; }
         Inventory.remove(this.save, 'wood', need);
         this._clampSelSlot();
+        if (first) this.save.deliveryFort = { id: house.id, x: house.x, y: house.y };
         this.save.unlockedForts = this.save.unlockedForts || {};
         this.save.unlockedForts[house.id] = true;
         persistSave(this.save);
@@ -1871,8 +1915,9 @@ class SceneShops {
             iconHTML: '',
             art: 'fort_unseal',
             header: 'Unsealed!',
-            name: 'You unsealed a Fort',
-            sub: "The gate opens in a cloud of dust. The quartermaster waves you over to his clattering reels.",
+            name: first ? 'Delivery Fort' : 'You unsealed a Fort',
+            sub: first ? 'The quartermaster unfolds a list of household orders. Bring the requested goods here to collect your pay.'
+              : 'The gate opens in a cloud of dust. The quartermaster waves you over to his clattering reels.',
             color: UI_GREEN, accent: UI_GREEN,
           });
         } else {

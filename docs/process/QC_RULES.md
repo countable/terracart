@@ -108,8 +108,8 @@ other renders as the **wrong sprite, not an error**.
 
 - [ ] **Right shop does the right thing.** Selling is **Home-only**; themed
       shops (role `shop`) sell one line for **cash**; traders **barter**
-      (with re-roll); plain houses take **deliveries** (a full wanted set);
-      forts run the slot machine. Don't add sell flows to non-Home shops.
+      (with re-roll). The first unlocked fort takes **deliveries** for plain
+      houses (a full wanted set). Later forts run the slot machine.
 - [ ] **Offer icons go through `renderItemIcon`** — never a hardcoded
       sheet/frame in a modal. Gear goes through `gearIconHTML()`. A dialog about
       a map object passes that object's sprite as `kindIcon` (CLAUDE.md).

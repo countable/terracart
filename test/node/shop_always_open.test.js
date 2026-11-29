@@ -23,7 +23,7 @@ const lift = (sig) => {
 const SHOP = (0, eval)('({\n' + lift('shopInteract(sx, sy, house) {') + '\n})');
 
 function scene({ role = null } = {}) {
-  const calls = { flashes: [], delivery: 0, themed: 0, trader: 0, smith: 0, records: [] };
+  const calls = { flashes: [], house: 0, themed: 0, trader: 0, smith: 0, records: [] };
   const save = { inv: [], selSlot: -1, shopState: {} };
   const s = Object.assign(Object.create(SHOP), {
     save,
@@ -36,7 +36,7 @@ function scene({ role = null } = {}) {
     shopBucketState(h) { return ShopsMath.bucketState(save, h); },
     peekOrBuildRelicOffer: () => ({ kind: 'relic', slot: 'axe', tier: 2, price: 10 }),
     flash(t) { calls.flashes.push(t); },
-    presentDeliveryOffer() { calls.delivery++; },
+    presentResidentialHouse() { calls.house++; },
     presentThemedShop(sx, sy, h, record) { calls.themed++; calls.records.push(record); },
     presentTraderOffer(sx, sy, h, record) { calls.trader++; calls.records.push(record); },
     presentBlacksmithOffer(sx, sy, offer, record) { calls.smith++; calls.records.push(record); },
@@ -89,7 +89,7 @@ test('always open: a heap of deals this hour shuts no door', () => withDocument(
     [{ role: 'shop' }, 'themed'],
     [{ role: 'trader' }, 'trader'],
     [{ role: 'blacksmith' }, 'smith'],
-    [{}, 'delivery'],
+    [{}, 'house'],
   ]) {
     const s = scene(opts);
     ShopsMath.bucketState(s.save, HOUSE).deals = 25;

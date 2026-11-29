@@ -33,7 +33,7 @@
       _afterWreckGather() { worked = true; },
     };
     method('presentWreckRestoreModal').call(scene, 0, 0, { kind: 'house', tier: 9, id: 'loan-site' });
-    assert.eq(modal.title, 'Rebuild your Home');
+    assert.eq(modal.title, 'Repair this house?');
     assert.falsy(modal.choices);
     assert.falsy(modal.secondary);
     assert.falsy(modal.canAfford);
@@ -52,18 +52,40 @@
     assert.truthy(house, 'fixture finds a contract site');
     const scene = {
       save, showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '', flash() {},
-      _afterWreckGather: fn => fn(), _finishHomeRepair() {}, _clampSelSlot() {}, buildInventoryDOM() {}, questEvent() {},
+      _afterWreckGather: fn => fn(), _clampSelSlot() {}, buildInventoryDOM() {}, questEvent() {},
       _houseBlastGeometry: () => ({ x: 0, y: 0 }), _blastAt() {},
       flashLoot(text) { flashes.push(text); },
     };
     method('presentWreckRestoreModal').call(scene, 0, 0, house);
     modal.onAccept('plain');
     assert.eq(save.money, 50);
-    assert.eq(save.firstHomeId, house.id);
-    assert.eq(save.starterShopId, house.id);
+    assert.eq(save.restoredHouses[house.id], 'plain');
+    assert.falsy(save.starterShopId);
+    assert.falsy(save.firstHomeId);
     assert.truthy(flashes.includes('+50 contract'));
     modal.onAccept('plain');
     assert.eq(save.money, 50, 'a stale action cannot repeat the contract');
+  });
+
+  test('first house: visiting shows its art and request; moving in is an explicit, single action', () => {
+    let modal;
+    let saves = 0;
+    const house = { kind: 'house', tier: 9, id: 'vacant' };
+    const save = { restoredHouses: { vacant: 'plain' } };
+    const scene = {
+      save, showMessageModal(o) { modal = o; }, wantedProduce: () => ['potato'],
+      _moveIntoHouse: h => Houses.moveIn(save, h),
+      flashAtPlayer() {}, flash() {},
+    };
+    const visit = method('presentResidentialHouse', { persistSave() { saves++; } });
+    visit.call(scene, 0, 0, house);
+    assert.eq(modal.art, 'restore_house'); assert.includes(modal.body, 'Potato'); assert.includes(modal.body, 'fort');
+    assert.eq(modal.okLabel, 'Later'); assert.eq(modal.actions[0].label, 'Move in');
+    assert.falsy(save.starterShopId, 'looking inside or closing the dialog leaves it available');
+    visit.call(scene, 0, 0, house);
+    modal.actions[0].onClick();
+    modal.actions[0].onClick();
+    assert.eq(save.starterShopId, house.id); assert.eq(saves, 1);
   });
 
   test('blessed rerolls: quoted discount is charged only when a new offer exists', () => {

@@ -5631,6 +5631,7 @@ Render.drawObjects = function drawObjects(scene) {
     // Wrecks have no sign - their identity is hidden until the player
     // restores them. The owner then returns the correct shop / house role.
     if (role === 'wreck') return null;
+    if (role === 'fort' && o.id === Delivery.fortId(scene.save)) return 'Delivery Fort';
     // Home names its luxury rank, never the score: "Home (Homely)".
     if (role === 'trailer') return `${Shops.BUILDING_LABEL.trailer} (${MemoryStory.luxuryRank(Furniture.luxuryOf(scene.save, o.id))})`;
     if (role === 'wizard') return Shops.TOWER_LABEL[MemoryStory.towerAccess(scene.save, o)];
@@ -6845,7 +6846,7 @@ const { RENDER_SPEC, resolveAppearance, _houseRole, _houseKey, _houseScale, _hou
     //   - Home          → no sprite  (the player's house: building_overlay.js)
     //   - blacksmith    → blacksmith
     //   - trader        → trader
-    //   - fort tier 11  → fort       (the gambling hall, inside the overlay's palisade rim)
+    //   - fort tier 11  → fort       (the hall inside the overlay's palisade rim)
     // The 'house' texture is a tileset with a registered 'front' sub-frame; the
     // themed PNGs are single-image, so frame must be undefined for them. Tint is
     // suppressed for themed houses (see the `themedHouse` flag below).

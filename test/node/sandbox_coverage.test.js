@@ -114,8 +114,11 @@ test('sandbox coverage: bush ambush starts in cover on both difficulties and res
     const start = Sandbox.resolveDestination('bush-ambush');
     const startX = tx * entry.tileEdgeM + (originIX + start.lx + .5) * cellM;
     const startY = ty * entry.tileEdgeM + (originIY + start.ly + .5) * cellM;
-    assert.eq(startX, bush.x);
-    assert.gt(startY - bush.y, Visibility.HEAR_CELLS * cellM);
+    for (const plant of [bush, empty]) {
+      const distance = Math.hypot((startX - plant.x) / cellM, (startY - plant.y) / cellM);
+      assert.gt(distance, Visibility.HEAR_CELLS, 'the player arrives outside hearing');
+      assert.lte(distance, 2.5, 'both shrubs are visible near the arrival');
+    }
     const save = { caught: [foe.id, 'other-foe'], picked: [bush.id, empty.id, 'other-plant'] };
     Sandbox.resetFixtureProgress({ save }, entry);
     assert.eq(save.caught.join(), 'other-foe');
@@ -168,6 +171,21 @@ test('sandbox destinations: every dashboard link resolves to its authored area',
   const civic = layout.scenes.find(s => s.name === 'CIVIC');
   assert.eq(Sandbox.resolveDestination('CIVIC').lx, civic.lx + Math.floor(civic.w / 2), 'old scene URLs remain supported');
   assert.truthy(Sandbox.resolveDestination('grove').ly < Sandbox.resolveDestination('tar').ly, 'subzones have distinct destinations');
+});
+
+test('sandbox service destinations name the macro opened at each counter', () => {
+  const { entry, cellM, originIX, originIY } = Sandbox.buildForTest({ cellsPerEdge: 128 });
+  for (const [id, kind] of [['inn', 'inn'], ['chapel', 'chapel'], ['training', 'training'],
+    ['sports-service', 'training'], ['sports', 'training'], ['guild', 'guildhall'], ['curio', 'curio'],
+    ['general-store', 'sundries'], ['book-club', 'scholar'], ['scriptorium', 'scriptorium'],
+    ['apothecary', 'apothecary'], ['bank', 'bank']]) {
+    const station = SandboxDestinations.find(id), arrival = Sandbox.resolveDestination(id);
+    const x = (originIX + arrival.lx + .5) * cellM;
+    const y = (originIY + arrival.ly - 2 + .5) * cellM;
+    const counter = entry.objects.find(o => o.kind === 'chest' && o.x === x && o.y === y);
+    assert.eq(counter?.name, 'Sandbox ' + station.sub, id);
+    assert.eq(macroFor(counter)?.kind, kind, id);
+  }
 });
 
 test('sandbox coverage: practice yard stocks current mechanics and seeds real effects', () => {
@@ -269,7 +287,7 @@ test('sandbox coverage: current restoration choices and repeatable wrecks use re
   const houses = entry.objects.filter(o => o.kind === 'house');
   const wrecks = houses.filter(o => o._sandboxWreck);
   assert.eq(wrecks.length, 3, 'two restoration controls and the mushroom hive wreck');
-  for (const house of houses.filter(o => !o._sandboxWreck)) {
+  for (const house of houses.filter(o => o.tier === 9 && !o._sandboxWreck)) {
     assert.eq(typeof save.restoredHouses[house.id], 'string');
     if (house._sandboxBuild?.includes(':')) {
       assert.eq(Shops.shopTier(save, house, Houses.houseShopRole(save, house)), Number(house._sandboxBuild.split(':').pop()));

@@ -29,7 +29,8 @@ pixels and decorative details do not define additional tap cells.
   collapse cancels) and clears the frame the player stands up. Test:
   `work_action_label`.
 
-- The first wreck offers a single action to rebuild the player’s Home. Later
+- The first wreck offers a single action to repair a house. Tapping the
+  repaired house opens its painting and an invitation to move in. Later
   wreck restorations list building types first. Tapping a type with multiple
   available ranks opens the rank picker immediately; its type card omits cost.
   Each rank shows its own price, and Back returns to the type picker. A type
@@ -57,6 +58,8 @@ pixels and decorative details do not define additional tap cells.
   castle row's `mercenary` copy, with no ledger beyond the live contract. Citadels retain their enemy building and
   guard battle; active Hives retain their enemy building until defeated. Forts
   use the house wreck display and keep their wood unlock, capped at 12 wood.
+  The first unlocked fort takes deliveries for households. Its hall carries
+  a parcel sign. Subsequent forts carry dice and offer slots.
 
 - Fifteen percent of ordinary house wrecks carry a deterministic shine offer,
   keyed by the house identity. Fort and castle wrecks never receive these offers. The three
@@ -553,14 +556,16 @@ pixels and decorative details do not define additional tap cells.
   Every dialog uses one vertically scrolling `.modal-copy` viewport, including
   books, speech, X-mark rewards, chests and wrecks. Text keeps its original size;
   there are no measured columns or Previous/Next overflow controls. Keyboard
-  focus naturally reveals actions below the fold. Build and crafting offers
+  focus stays in the open dialog. Tab and Shift+Tab cycle through its controls
+  and reveal actions below the fold. Build and crafting offers
   pin their price/action footer below the scrolling content. Selected build
   cards expose their pressed state to assistive technology. Named recipe
   selectors choose an offer without buying it. Narrative event sequences
   retain their authored steps; they are not overflow pages.
   The saved games ("Load game") and developer tools ("Developer") remain
   separate menu views with a Back row, their markup moved out of the hidden
-  `#menu-pages` holder and home again. Viewport changes refit the bounded art.
+  `#menu-pages` holder and home again. The underground depth tag sits below the menu button and stays visible
+  while the menu is closed. Viewport changes refit the bounded art.
   Framed opening stories without titles keep their separate 14-pixel rail gap.
   `css/compass_panels.css` seats this same shell as a mechanical sheet that
   slides up from the compass and extends to the viewport floor without a
@@ -650,7 +655,7 @@ pixels and decorative details do not define additional tap cells.
   looked at, never asked about twice.
 - The opening map shot centres on the player. Once the opening overlays
   clear, it holds for a beat and widens to the normal map view. A finger
-  on the map ends the shot early. After the first repair, the Home sign
+  on the map ends the shot early. After the player moves in, the Home sign
   types in on first sight each session.
 - Map messages fit `MAP_MSG_MAX` (30 characters) per rendered line, including
   interpolations. Cut copy or use a modal; do not interpolate unbounded POI names.

@@ -209,8 +209,8 @@
   };
 
   // ── PLAYER PLAZA — spawn point. WIZARD TOWER, a WELL (can refill), a
-  //    starter chest, and a tame chicken to catch. Coin drops, the in-reach
-  //    treasure-X, and a placed rockfruit rock are seeded in seedSandboxState().
+  //    starter chest, and a tame chicken to catch. Two treasure marks, coin
+  //    drops, and a placed rockfruit rock are within reach of the plaza.
   const PLAZA = {
     name: 'PLAZA', label: 'PLAYER SPAWN', w: 9, h: 8, fill: T.GRASS,
     populate(s) {
@@ -334,11 +334,11 @@
 
   const BUSHES = {
     name: 'BUSHES', label: 'BUSH AMBUSH', w: 10, h: 11, fill: T.FOREST,
-    ambientFlora: false, spawn: { dx: 6, dy: 8 },
-    subLabels: [{ label: 'EMPTY BUSH', dx: 1, dy: 3 }, { label: 'MOSS SLIME', dx: 6, dy: 3 }],
+    ambientFlora: false, spawn: { dx: 3, dy: 5 },
+    subLabels: [{ label: 'EMPTY BUSH', dx: 1, dy: 5 }, { label: 'MOSS SLIME', dx: 5, dy: 5 }],
     populate(s) {
       s.wildplant('shrub', 1, 4, { _sandboxProbe: 'empty-bush' });
-      s.wildplant('shrub', 6, 4, { _sandboxProbe: 'ambush-bush' });
+      s.wildplant('shrub', 5, 4, { _sandboxProbe: 'ambush-bush' });
     },
   };
 
@@ -384,9 +384,8 @@
     populate(s) {
       // Towers ARE the castle-shop interactable (unlimited relic stock + reroll).
       s.tower(0, 0); s.tower(4, 0); s.tower(0, 7); s.tower(4, 7);
-      // Fort BUILDING (tier 11) — renders the fort sprite AND is the fort shop
-      // (coin-operated slot machine). Placed at the fort's bottom edge so it's reachable
-      // from the grass below the scene (the rest of the fort blocks the player).
+      // The open fort handles deliveries. Unlock the second fort to play slots.
+      // Both doors are reachable from the grass below the scene.
       s.house(7, 7, 0, 11);
       s.house(12, 7, 0, 11, { _sandboxUnlockedFort: true });
     },
@@ -540,9 +539,9 @@
   };
 
   const SERVICE_ROWS = [
-    ['lodging', 'INN'], ['place_of_worship', 'CHAPEL'], ['school', 'TRAINING'],
-    ['sports_centre', 'SPORTS'], ['town_hall', 'GUILD'], ['museum', 'CURIO'],
-    ['shop', 'GENERAL STORE'], ['library', 'BOOK CLUB'], ['pharmacy', 'APOTHECARY'], ['bank', 'BANK'],
+    ['lodging', 'INN'], ['place_of_worship', 'CHAPEL'], ['school', 'BOOK CLUB'],
+    ['sports_centre', 'TRAINING'], ['town_hall', 'GUILD'], ['museum', 'CURIO'],
+    ['shop', 'GENERAL STORE'], ['library', 'SCRIPTORIUM'], ['pharmacy', 'APOTHECARY'], ['bank', 'BANK'],
   ];
   const SERVICES = {
     name: 'SERVICES', label: 'SERVICES', w: 25, h: 14, fill: T.GRASS,
@@ -1389,6 +1388,11 @@
     c.zone = entry.zone; c.streetArea = entry.streetArea;
     scatterSandboxFlora(originIX, originIY, c);
     seatBushAmbush(entry, c);
+    // Keep both treasure demos within reach of the plaza arrival on every link.
+    const plaza = resolveDestination('plaza');
+    const ix = originIX + plaza.lx, iy = originIY + plaza.ly - 1;
+    entry.treasure = { id: `sandbox_treasure_${c.tx}_${c.ty}`, ...c.wmAt(ix, iy) };
+    entry.extraTreasures.push({ id: `sandbox_great_x_${c.tx}_${c.ty}`, great: true, ...c.wmAt(ix + 1, iy) });
   }
 
   function buildForTest(options) {
@@ -1482,28 +1486,10 @@
     if (scene.syncMoveTarget) scene.syncMoveTarget();
     // Pretend a GPS fix arrived so the UI doesn't sit in "no GPS" mode.
     scene.gpsM = { x: scene.playerM.x, y: scene.playerM.y };
-    // Plant a treasure X one cell north of spawn (tap that cell — treasure is
-    // cell-bounded like every non-fauna target) so the tester can verify
-    // treasure-tap loot without hunting for one.
     const centreEntry = WorldGen.tileCache.get(WorldGen.tileKey(centreTX, centreTY));
     for (const temple of centreEntry?.objects || []) if (temple._sandboxTemple) {
       const record = (scene.save.temples ||= {})[temple.templeZone] ||= {};
       record.active = true;
-    }
-    if (centreEntry && !centreEntry.treasure) {
-      centreEntry.treasure = {
-        id: `sandbox_treasure_${centreTX}_${centreTY}`,
-        x: targetWorldX,
-        y: targetWorldY - cellM,
-      };
-    }
-    // ...and a GREAT X (loot.js GREAT_X) one cell north-east of spawn.
-    if (centreEntry && !(centreEntry.extraTreasures ||= []).some(t => t.great === true)) {
-      centreEntry.extraTreasures.push({
-        id: `sandbox_great_x_${centreTX}_${centreTY}`, great: true,
-        x: targetWorldX + cellM,
-        y: targetWorldY - cellM,
-      });
     }
 
     installSceneLabels(scene, gridOriginIX, gridOriginIY, centreTX, centreTY,
@@ -1552,8 +1538,8 @@
   }
 
   function installControls(params) {
-    if (typeof document === 'undefined' || !document.querySelector) return;
-    const menu = document.querySelector('#devtools');
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const menu = document.getElementById('menu-items');
     if (!menu || document.getElementById('sandbox-controls')) return;
     const panel = document.createElement('details');
     panel.id = 'sandbox-controls';
@@ -1561,6 +1547,7 @@
     title.textContent = 'Sandbox test lab';
     panel.append(title);
     panel.style.cssText = 'padding:8px;display:block;border-top:1px solid #555';
+    menu.prepend(panel);
     if (typeof FloorSandbox !== 'undefined' && FloorSandbox.active()) {
       const back = document.createElement('a');
       const map = FloorSandbox.read();
@@ -1569,9 +1556,12 @@
       if (map.title) title.textContent = map.title;
       const reload = document.createElement('button');
       reload.textContent = 'Restart this map';
-      reload.onclick = () => location.reload();
+      reload.onclick = () => {
+        const url = new URL(location.href);
+        url.searchParams.delete('reset');
+        location.href = url.href;
+      };
       panel.append(back, reload);
-      menu.parentElement.prepend(panel);
       return;
     }
     const destination = document.createElement('select');
@@ -1605,10 +1595,12 @@
     go.onclick = () => {
       const url = new URL(SandboxDestinations.href(destination.value), location.href);
       url.searchParams.set('sandboxKit', kit.value);
+      for (const flag of ['skipStory', 'skipTutorial', 'autoTorch']) {
+        if (params.has(flag)) url.searchParams.set(flag, params.get(flag));
+      }
       location.href = url.href;
     };
     panel.append(destination, kit, go);
-    menu.parentElement.prepend(panel);
   }
 
   // Equip one of every relic + armor piece at T3 (see note above), and top the
@@ -1655,9 +1647,16 @@
     save.starterShopId ||= 'starter_trailer';
     save.restoredHouses ||= {};
     save.unlockedForts ||= {};
-    for (const house of houses.filter(h => h.tier === 11)) {
+    const forts = houses.filter(h => h.tier === 11);
+    const deliveryFort = Delivery.fortId(save);
+    for (const house of forts) {
       delete save.unlockedForts[house.id];
-      if (house._sandboxUnlockedFort) save.unlockedForts[house.id] = true;
+      if (house._sandboxUnlockedFort) {
+        save.unlockedForts[house.id] = true;
+        if (!deliveryFort || forts.some(f => f.id === deliveryFort)) {
+          save.deliveryFort = { id: house.id, x: house.x, y: house.y };
+        }
+      }
     }
     save.memories = Math.max(save.memories || 0, 20);
     save.discovered ||= {};
@@ -1676,14 +1675,17 @@
     if (ids.has(save.bookshopId)) delete save.bookshopId;
     if (ids.has(save.petshopId)) delete save.petshopId;
     if (ids.has(save.wizardTowers?.firstId)) delete save.wizardTowers;
-    // Prior restorations unlock the current first tower without crowding the map.
-    for (let i = 0; Houses.restoredCount(save) < Houses.STORY_RESTORES.firstTower; i++) {
-      const id = `sandbox-history-${i}`;
-      if (!save.restoredHouses[id]) Houses.restoreAs(save, { kind: 'house', id }, 'plain');
+    // Only real households should have orders at the fort. Older sandbox history
+    // used plain houses for the off-map restorations that unlock the tower.
+    for (const id of Object.keys(save.restoredHouses)) {
+      if (id.startsWith('sandbox-history-')) delete save.restoredHouses[id];
     }
-    // Build ordinary houses first to unlock the story's restoration cards.
-    for (const house of houses.filter(h => !h._sandboxWreck)) Houses.restoreAs(save, house, 'plain');
-    for (const house of houses.filter(h => !h._sandboxWreck)) {
+    const repaired = houses.filter(h => h.tier === 9 && !h._sandboxWreck);
+    for (const house of repaired) Houses.restoreAs(save, house, 'plain');
+    for (let i = 0; repaired.length && Houses.restoredCount(save) < Houses.STORY_RESTORES.firstTower; i++) {
+      Houses.restoreAs(save, { kind: 'house', id: `sandbox-history-${i}` }, 'workshop');
+    }
+    for (const house of repaired) {
       const pick = house._wizardRole ? 'wizard' : house._sandboxBuild;
       if (!pick || pick === 'plain') continue;
       delete save.restoredHouses[house.id];
@@ -1694,7 +1696,8 @@
   function resetFixtureProgress(scene, entry) {
     const save = scene.save;
     const ids = new Set(['objects', 'creatures', 'wildplants', 'extraTreasures']
-      .flatMap(key => (entry?.[key] || []).flatMap(o => [o.id, `sandbox-L1-${o.id}`])));
+      .flatMap(key => (entry?.[key] || []).flatMap(o => [o.id, `sandbox-L1-${o.id}`, `sandbox-L2-${o.id}`])));
+    if (entry?.treasure) ids.add(entry.treasure.id);
     // Hive offspring inherit their fixture's identity. Reset their defeat
     // ledger too, otherwise serial 1 would still be dead after restarting.
     const hiveIds = (entry?.objects || []).filter(o => o.kind === 'hive' || o.hive).map(o => o.id);
@@ -1751,7 +1754,7 @@
     seedMechanicsState(scene, centreEntry);
 
     if (global.Sandbox.destination?.id === 'first-home') {
-      // Give the opening its starting position. Repairing a wreck establishes Home.
+      // Leave Home unclaimed so the player can repair the west wreck and move in.
       save.starterCratesAt = playerWorldM(scene);
       HomeArea.setOrigin(save.starterCratesAt.x, save.starterCratesAt.y);
     } else {
@@ -1837,7 +1840,7 @@
       const plaza = sceneByName('PLAZA');
       const cellOf = (p) => `${Math.floor((p.x - centreTX * tileEdgeM) / cellM)}_${Math.floor((p.y - centreTY * tileEdgeM) / cellM)}`;
       const taken = new Set([...centreEntry.objects, ...centreEntry.wildplants, ...centreEntry.coinDrops,
-        ...(save.fires || []), ...(centreEntry.treasure ? [centreEntry.treasure] : [])].map(cellOf));
+        ...centreEntry.extraTreasures, ...(save.fires || []), centreEntry.treasure].map(cellOf));
       const free = [];
       for (let dy = plaza.h - 1; dy >= 0; dy--) {
         for (let dx = 0; dx < plaza.w; dx++) {
@@ -1913,7 +1916,7 @@
       const entry = makeTileEntry({ tx: x, ty: y, cellsPerEdge: n, tileEdgeM: edge, cellM: edge / n,
         populate(c) { c.grid.fill(T.CAVE_FLOOR); } });
       entry.depth = depth;
-      // Keep the entrance's exact data cell on both authored floors. L1 has
+      // Keep the entrance's exact data cell on each authored floor. L1 has
       // no down stair: its ordinary descent requires a rope or elevator.
       entry.objects.push(...(surface?.objects || [])
         .filter(o => o._sandboxProbe === 'cave-entrance')
@@ -2088,17 +2091,22 @@
     }
     const yard = sceneByName('HAZARDS');
     const rocks = sceneByName('ROCK');
-    addLabel('L1 MINING · FLINT', originIX + rocks.lx + 3, originIY + rocks.ly + 6, 1);
+    addLabel('L2 MINING · FLINT', originIX + rocks.lx + 3, originIY + rocks.ly + 6, 2);
     const label = (text, x, y, depth, reset = false) => addLabel(text,
       originIX + yard.lx + x, originIY + yard.ly + y, depth, reset);
-    for (const depth of [0, 1, 2]) label('RESET HAZARDS', 2, 4, depth, true);
+    for (const depth of [0, 1, 2, 3]) {
+      label('RESET HAZARDS', 2, 4, depth, true);
+      EnvironmentHazards.ventKinds(depth).forEach((kind, i) => label(kind.toUpperCase(), 3 + i * 4, 3, depth));
+      if (WorldGen.floorProfile(depth).pressureTraps) {
+        label('BALL → PLATE', 4, 8, depth);
+        label('WALL → PLATE', 14, 8, depth);
+      }
+    }
     label('RESET HAZARDS', 20, 3, 1, true);
+    label('CAVE-IN', 20, 4, 1);
     label('SURFACE ↑ · ROPE ↓', 22, 11, 1);
     label('RETURN TO L1 ↑', 22, 11, 2);
-    [['CONFUSION', 3, 3, 1], ['CAVE-IN', 20, 4, 1],
-      ['POISON', 3, 3, 2], ['FIRE', 7, 3, 2], ['PARALYSIS', 11, 3, 2],
-      ['BALL → PLATE', 4, 8, 2], ['WALL → PLATE', 14, 8, 2]]
-      .forEach(([text, x, y, depth]) => label(text, x, y, depth));
+    label('RETURN TO L2 ↑', 22, 11, 3);
     // Re-position labels from their world coord every frame so they follow the
     // camera. wanderCreatures runs each scene tick and we own the reference, so
     // wrap it (a direct scene.update patch doesn't intercept Phaser's binding).

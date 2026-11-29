@@ -14,7 +14,7 @@
     originPx: { x: 0, y: 0 }, startWorldM: { x: 0, y: 0 },
     _starterTrailerObj: null,
     _placeHome: lift('_placeHome'),
-    _finishHomeRepair: lift('_finishHomeRepair'),
+    _moveIntoHouse: lift('_moveIntoHouse'),
     _nearbyHomeBuilding: lift('_nearbyHomeBuilding'),
     _homeSiteClear: lift('_homeSiteClear'),
     _newHomeSite: lift('_newHomeSite'),
@@ -533,7 +533,7 @@
     }
   });
 
-  test('initial Home: the repaired wreck keeps its exact site and becomes usable across reloads', () => {
+  test('initial Home: moving into a repaired house keeps its exact site and stays usable across reloads', () => {
     for (const mapped of [false, true]) {
       const selected = { kind: 'house', id: 'my-wreck', tier: 9, ...at(32, 30) };
       const other = { kind: 'house', id: NORTH.key, tier: 9, ...at(30, 27) };
@@ -543,8 +543,10 @@
         const s = scene();
         s.playerM = at(30, 28);
         const row = Houses.restoreAs(s.save, selected, 'plain');
-        assert.truthy(row.playerHome);
-        s._finishHomeRepair(selected);
+        assert.eq(row.role, 'plain');
+        assert.falsy(s.save.starterShopId);
+        assert.falsy(s.save.starterTrailer);
+        assert.truthy(s._moveIntoHouse(selected));
         assert.eq(s.save.starterShopId, selected.id);
         assert.eq(s.save.firstHomeId, selected.id);
         assert.truthy(s.homeInside(selected.x, selected.y));
@@ -557,8 +559,8 @@
         assert.eq(reload.homeWorldPos().id, selected.id);
         assert.truthy(reload.homeInside(selected.x, selected.y));
         assert.eq(reload.save.homeFirepit.x, s.save.homeFirepit.x);
-        const second = Houses.restoreAs(reload.save, other, 'plain');
-        assert.falsy(second.playerHome);
+        assert.truthy(Houses.restoreAs(reload.save, other, 'plain'));
+        assert.falsy(reload._moveIntoHouse(other));
         assert.eq(reload.save.starterShopId, selected.id);
       });
     }

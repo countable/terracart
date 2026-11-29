@@ -122,16 +122,21 @@ test('buildOptions: the catalogue unlocks by how many wrecks already stand', () 
   assert.eq(Shops.roleLabel('turret'), 'Turret');
 });
 
-test('first Home: an older save with repairs but no Home claims its next wreck', () => {
-  const save = { restoredHouses: { prior: 'plain', forge: 'blacksmith' } };
+test('first Home: an older save can move into a vacant repaired house and keep its unlocked building options', () => {
+  const save = { restoredHouses: { prior: true, forge: 'blacksmith' } };
   const site = { kind: 'house', tier: 9, id: 'new-site' };
-  const options = Houses.buildOptions(save, site);
-  assert.eq(options.length, 1);
-  assert.truthy(options[0].playerHome);
-  assert.eq(Houses.restoreAs(save, site, 'workshop'), null);
-  assert.truthy(Houses.restoreAs(save, site, options[0].key).playerHome);
-  assert.eq(save.starterShopId, site.id);
-  assert.eq(save.restoredHouses.prior, 'plain');
+  assert.falsy(Houses.moveIn(save, site), 'a wreck cannot be occupied');
+  assert.truthy(Houses.restoreAs(save, site, 'workshop'));
+  assert.falsy(Houses.moveIn(save, site), 'specialty buildings keep their role');
+  const prior = { ...site, id: 'prior' };
+  assert.falsy(Houses.canMoveIn(save, { ...prior, address: 9 }), 'legacy address identifies a smithy');
+  save.npcHomes = { neighbour: { houseId: prior.id } };
+  assert.falsy(Houses.moveIn(save, prior), 'an occupied house keeps its resident');
+  save.npcHomes = {};
+  assert.truthy(Houses.moveIn(save, prior));
+  assert.eq(save.starterShopId, prior.id);
+  assert.eq(save.firstHomeId, prior.id);
+  assert.falsy(Houses.moveIn(save, prior), 'a stale tap cannot establish a second Home');
 });
 
 test('ranks: one card per rank the memory ladder has unlocked — T2 at five memories, a rank every five, T7 at thirty', () => {
@@ -439,7 +444,7 @@ test('workshop restoration persists its role and uses the ordinary wreck price',
   const save = { restoredHouses: {}, discovered: {} };
   const home = { kind: 'house', tier: 9, id: 'home' };
   const workshop = { kind: 'house', tier: 9, id: 'workshop' };
-  assert.eq(Houses.restoreAs(save, workshop, 'workshop'), null, 'first restore remains a home');
+  assert.eq(Houses.restoreAs(save, workshop, 'workshop'), null, 'first restore is a plain house');
   Houses.restoreAs(save, home, 'plain');
   const row = Houses.buildOptions(save, workshop).find(r => r.key === 'workshop');
   assert.truthy(row);
