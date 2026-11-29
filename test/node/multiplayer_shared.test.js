@@ -739,7 +739,8 @@ const sig = (cs) => cs.map((c) => `${c.id}:${c.kind}:${c.x},${c.y}:${!!c.shiny}`
 // A built tile: its creatures, as the spawn pass keeps them.
 function built(tx = 0, ty = 0) {
   const e = orchard();
-  e.creatures = EnemyHabitats.surfaceEncounters(e, tx, ty, new Set());
+  e.creatures = WorldGen.runSteps(HabitatSpawns.populationSteps({ tileEdgeM: e.tileEdgeM, save: {} }, e, tx, ty,
+    { ownerType: 'zone', category: 'enemy', spawnOpts: { ...WorldGen.spawnOptsOf(e), occupied: new Set() } }));
   e._spawned = true;
   return e;
 }

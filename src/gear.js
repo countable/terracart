@@ -15,29 +15,15 @@
   'use strict';
 
   // Exploration relics work while carried and never consume or stack.
-  function hasPerception(save) {
-    return Object.entries(UNIQUE_JEWELRY).some(([id, row]) => row.perception && carriesItem(save, id));
-  }
+  const hasPerception = save => carriedAny(save, UNIQUE_JEWELRY, 'perception');
   // The X-Ray Ring (UNIQUE_JEWELRY.xray): Visibility.hidden sees past partial cover.
-  function hasXRay(save) {
-    return Object.entries(UNIQUE_JEWELRY).some(([id, row]) => row.xray && carriesItem(save, id));
-  }
+  const hasXRay = save => carriedAny(save, UNIQUE_JEWELRY, 'xray');
   // The Engineer's Ring (UNIQUE_JEWELRY.roadAutoRepair): streets restore by
   // dwell and lamps relight by walking past. Without it, both happen only on
   // a tap (scene_streets.js _tapRoadSection).
-  function roadAutoRepair(save) {
-    return Object.entries(UNIQUE_JEWELRY).some(([id, row]) => row.roadAutoRepair && carriesItem(save, id));
-  }
-  function hasCompass(save) {
-    return Object.entries(CARRIED_ITEM_SPEC).some(([id, row]) => row.treasureCompass && carriesItem(save, id));
-  }
-  function coinMagnetCells(save) {
-    let cells = 0;
-    for (const [id, row] of Object.entries(UNIQUE_JEWELRY)) {
-      if (row.coinMagnetCells && carriesItem(save, id)) cells = Math.max(cells, row.coinMagnetCells);
-    }
-    return cells;
-  }
+  const roadAutoRepair = save => carriedAny(save, UNIQUE_JEWELRY, 'roadAutoRepair');
+  const hasCompass = save => carriedAny(save, CARRIED_ITEM_SPEC, 'treasureCompass');
+  const coinMagnetCells = save => carriedBest(save, UNIQUE_JEWELRY, 'coinMagnetCells', 0);
 
   // The combat weapons — the ONLY slots `save.activeWeapon` ever holds.
   // Shared with app.js (inventory tap-to-activate) and combat.js (what
@@ -175,11 +161,10 @@
         candidates.push({ kind, slot, tier: t.tier, rank: t.tier - next });
       }
     };
-    for (const slot of Object.keys(RELIC_DEFS)) {
-      if (RELIC_DEFS[slot].chestOnly) continue;
-      consider('relic', slot, save.relics?.[slot]?.tier ?? 0);
+    for (const { kind, slot } of allSlots()) {
+      if (kind === 'relic' && RELIC_DEFS[slot].chestOnly) continue;
+      consider(kind, slot, gearTier(save, kind, slot));
     }
-    for (const slot of Object.keys(ARMOR_DEFS)) consider('armor', slot, save.armor?.[slot]?.tier ?? 0);
     if (!candidates.length) return null;
     // A themed relic shop sells up to its own tier (opts.maxTier) — and, when
     // the player has outgrown that, the lowest tier still above what they wear.
@@ -282,6 +267,24 @@
     return _uniqueRelics || (_uniqueRelics = ITEMS.filter(item =>
       item.kind === 'unique_relic' && !item.tome && !item.progressionOnly && (item.baseTier | 0) > 0));
   }
+  const ALL_TIERS = [1, 2, 3, 4, 5, 6, 7];
+  let _allSlots = null;
+  function allSlots(filter) {
+    _allSlots ||= [
+      ...Object.keys(RELIC_DEFS).map(slot => ({ kind: 'relic', slot })),
+      ...Object.keys(ARMOR_DEFS).map(slot => ({ kind: 'armor', slot })),
+    ];
+    return filter ? _allSlots.filter(filter) : _allSlots.slice();
+  }
+  function slotTiers(kind, slot) {
+    return gearDef(kind, slot)?.tiers || ALL_TIERS;
+  }
+  function clampSlotTier(kind, slot, tier, minTier = 1, maxTier = 7) {
+    const tiers = slotTiers(kind, slot);
+    const eligible = tiers.filter(t => t >= Math.min(maxTier, minTier) && t <= maxTier);
+    const available = eligible.length ? eligible : tiers.filter(t => t <= maxTier);
+    return available.filter(t => t <= tier).pop() || available[0];
+  }
   // The tier worn in a slot (0: bare), and whether `tier` would be an
   // upgrade a real piece can fill — the one downgrade guard equip, the
   // trader's swap, the smithy and the relic stall all read.
@@ -295,13 +298,9 @@
   }
   function traderGivablePieces(save) {
     const out = [];
-    for (const slot of Object.keys(RELIC_DEFS)) {
-      const tier = gearTier(save, 'relic', slot);
-      if (tier > 0 && slot !== 'bag') out.push({ kind: 'relic', slot, tier });
-    }
-    for (const slot of Object.keys(ARMOR_DEFS)) {
-      const tier = gearTier(save, 'armor', slot);
-      if (tier > 0) out.push({ kind: 'armor', slot, tier });
+    for (const { kind, slot } of allSlots()) {
+      const tier = gearTier(save, kind, slot);
+      if (tier > 0 && !(kind === 'relic' && slot === 'bag')) out.push({ kind, slot, tier });
     }
     for (const item of uniqueRelics()) {
       if (Inventory.ownedCount(save, item.id) > 0) out.push({ kind: 'item', id: item.id, qty: 1, tier: item.baseTier });
@@ -310,8 +309,7 @@
   }
   function traderTakeablePieces(save, tier, give) {
     const out = [];
-    for (const slot of Object.keys(RELIC_DEFS)) if (canUpgrade(save, 'relic', slot, tier)) out.push({ kind: 'relic', slot, tier });
-    for (const slot of Object.keys(ARMOR_DEFS)) if (canUpgrade(save, 'armor', slot, tier)) out.push({ kind: 'armor', slot, tier });
+    for (const { kind, slot } of allSlots()) if (canUpgrade(save, kind, slot, tier)) out.push({ kind, slot, tier });
     for (const item of uniqueRelics()) {
       if (item.baseTier === tier && item.id !== give?.id && !carriesItem(save, item.id)) {
         out.push({ kind: 'item', id: item.id, qty: 1, tier });
@@ -348,7 +346,7 @@
     if (save.activeWeapon === piece.slot) unequipWeapon(save);
   }
 
-  root.Gear = { hasPerception, hasXRay, roadAutoRepair, hasCompass, coinMagnetCells, effectiveRelics, spellSlots, activeWeapon, meleeActive, selectWeapon, unequipWeapon, wearJewelry, workDurationMs, equip, gearTier, canUpgrade, buildRelicOffer, relicOfferWeights, SMITHY_NEXT_RUNG_BIAS, SMITHY_OWN_TIER_BIAS,
+  root.Gear = { hasPerception, hasXRay, roadAutoRepair, hasCompass, coinMagnetCells, effectiveRelics, spellSlots, activeWeapon, meleeActive, selectWeapon, unequipWeapon, wearJewelry, workDurationMs, equip, allSlots, slotTiers, clampSlotTier, gearTier, canUpgrade, buildRelicOffer, relicOfferWeights, SMITHY_NEXT_RUNG_BIAS, SMITHY_OWN_TIER_BIAS,
                 blacksmithRecipe, smeltingRecipe, smeltUnlockedBars, WEAPON_SLOTS,
                 TRADER_GEAR_CHANCE, uniqueRelics, traderGearSwap, traderSwapValid, surrenderPiece };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

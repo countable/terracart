@@ -1426,51 +1426,97 @@
       "name": "Mushroom Grove",
       "weight": 1,
       "background": {
-        "type": "procedural_layout",
-        "repeat": true,
-        "generator": {
-          "layout": "hilbert",
-          "width": 29,
-          "height": 29,
-          "seed": 2718,
-          "order": 4,
-          "skip": [
-            50,
-            0,
-            0
-          ],
-          "bias": 0,
-          "side": 2,
-          "inverted": true,
-          "selection": "density",
-          "affinity": 30,
-          "variation": 35,
-          "clusterSize": false
-        },
-        "materials": [
+        "type": "repeat_motif",
+        "repeatCells": [
+          6,
+          6
+        ],
+        "slots": [
           {
-            "material": "giant_mushroom",
-            "share": 60
+            "at": [
+              1,
+              0
+            ],
+            "material": "giant_mushroom"
           },
           {
-            "material": "mushroom",
-            "share": 40
+            "at": [
+              2,
+              0
+            ],
+            "material": "mushroom"
+          },
+          {
+            "at": [
+              4,
+              1
+            ],
+            "material": "giant_mushroom"
+          },
+          {
+            "at": [
+              0,
+              2
+            ],
+            "material": "mushroom"
+          },
+          {
+            "at": [
+              5,
+              2
+            ],
+            "material": "giant_mushroom"
+          },
+          {
+            "at": [
+              1,
+              3
+            ],
+            "material": "giant_mushroom"
+          },
+          {
+            "at": [
+              2,
+              4
+            ],
+            "material": "mushroom"
+          },
+          {
+            "at": [
+              5,
+              4
+            ],
+            "material": "mushroom"
+          },
+          {
+            "at": [
+              0,
+              5
+            ],
+            "material": "giant_mushroom"
+          },
+          {
+            "at": [
+              3,
+              5
+            ],
+            "material": "giant_mushroom"
           }
         ],
         "densityFalloff": "none",
         "phaseOrigin": "settled_poi_at_declared_motif_cell",
         "orientation": "quarter_turn_toward_approach",
-        "nominalDensity": 0.26397146254458975,
+        "nominalDensity": 0.2777777777777778,
         "materialDensity": {
-          "giant_mushroom": 0.1581450653983353,
-          "mushroom": 0.10582639714625446
+          "giant_mushroom": 0.16666666666666666,
+          "mushroom": 0.1111111111111111
         },
         "poiOrigin": {
           "cell": [
-            14,
-            14
+            3,
+            3
           ],
-          "role": "hilbert_grove_center"
+          "role": "mushroom_grove_center"
         }
       },
       "poi": {
@@ -3851,15 +3897,7 @@
         "orientation": "quarter_turn_toward_approach",
         "densityFalloff": "none",
         "extentPolicy": "fixed_concentric_composition_clipped_to_coverage_union",
-        "densityBasis": "finite_21_by_21_footprint_before_poi_decoration",
-        "fitToGround": {
-          "compactRadiusCells": 2,
-          "narrowBed": {
-            "minStones": 3,
-            "maxStones": 8,
-            "spacingCells": 2
-          }
-        }
+        "densityBasis": "finite_21_by_21_footprint_before_poi_decoration"
       },
       "poi": {
         "id": "four_stones",

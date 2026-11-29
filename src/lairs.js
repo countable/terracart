@@ -263,27 +263,14 @@
   //
   // A ROW: `tiers` (the one building tier that holds it), `minT` (the
   // strength below which it is not offered — a horde or an elite is a strong
-  // ruin's), `coastal` (only a structure by the shore — the gulls), and
-  // `members` in ORDER (easy wakes only the first lairGuardMax of a garrison,
-  // so what matters most comes first: the decoy before its orcs, the elite
-  // before its minions). `modeCap: false` preserves an authored full group
-  // in both modes. A member: its `kind` (a registered enemy), `n` or inclusive
-  // `nRange` (one seeded count draw), its
-  // `place` (seatPolar — where in the formation), and what it is told:
-  //   `aggroCells`      its own notice ring past the ruin's knot (guardState;
-  //                     the decoy sees you from six cells, the orcs at the
-  //                     back wall from two — so the one runs out at you and
-  //                     the rest come once you are committed);
-  //   `proximityCells`  a GHOST's dormancy (creature_ai.js ghostTick — the
-  //                     Nexus variants' memorial-guard lane): it hovers on its
-  //                     seat until you are this close, then the whole burst
-  //                     rushes at once and burns, touches or fades (its
-  //                     lifetime starts at the wake, not at the tile load);
-  //   `elite`           stamped shiny — Combat.isElite's double pool and
-  //                     blow, the elite's drop (the kind must be eliteEligible);
-  //   `band`            a ring placement's radius band (× the ring);
-  //   `ambush`          it hides in the nearest bush or hedge to its seat
-  //                     and springs within hearing (creature_ai.js lurkSeat).
+  // ruin's), and `members` in ORDER (easy wakes only the first lairGuardMax of
+  // a garrison, so what matters most comes first: the decoy before its orcs,
+  // the elite before its minions). A member: its `kind` (a registered enemy),
+  // `n` or inclusive `nRange` (one seeded count draw), its `place` (seatPolar
+  // — where in the formation), and optional fields:
+  //   `aggroCells`  its own notice ring past the ruin's knot (guardState);
+  //   `elite`       stamped shiny — double pool and blow, elite drop;
+  //   `band`        a ring placement's radius band (× the ring).
   // PLACES (seatPolar): 'ring' round the footprint outside the walls (a
   // wreck's seating); inside the keep: 'core' the tight knot at the centre
   // (an elite), 'floor' anywhere on the floor (a horde), 'front' the inside
@@ -368,12 +355,10 @@
     return root.CreatureSpawns.frequencyCount({ count }, rng || (() => 0));
   }
   // The groups a structure of `tier` at strength `t` may take, in table order.
-  function groupRows(tier, t, coastal) {
+  function groupRows(tier, t) {
     const out = [];
     for (const [name, g] of Object.entries(GROUPS)) {
-      if (!g.tiers.includes(tier)) continue;
-      if (t < (g.minT || 0)) continue;
-      if (g.coastal && !coastal) continue;
+      if (!g.tiers.includes(tier) || t < (g.minT || 0)) continue;
       out.push(name);
     }
     return out;
@@ -381,8 +366,8 @@
   // ONE draw selects explicit fixed shares first. The remaining ticket is
   // normalized before GROUP_RATE selects among ordinary eligible rows. A tier
   // with no rows still takes the draw so its existing seat stream is stable.
-  function groupFor(tier, t, rng, coastal) {
-    const rows = groupRows(tier, t, coastal);
+  function groupFor(tier, t, rng) {
+    const rows = groupRows(tier, t);
     let ticket = rng(), remaining = 1;
     for (const name of rows) {
       const chance = GROUPS[name].chance;
@@ -455,20 +440,6 @@
     const p = root.EnemyRoster?.get?.(kind)?.movement?.pattern;
     return p === 'orbit_swoop' || p === 'ghost_glide';
   }
-  // Is this structure BY THE SHORE (the gulls' condition)? Any shore-sand cell
-  // (scenic.js's mask) within NEAR_SHORE_CELLS of its footprint.
-  const NEAR_SHORE_CELLS = 6;
-  function nearShore(entry, cand, N, cellM) {
-    const mask = entry && entry.scenic && entry.scenic.shore && entry.scenic.shore.mask;
-    if (!mask || !(N > 0)) return false;
-    const r = Math.ceil(Math.max(cand.halfW || 0, cand.halfH || 0) / cellM) + NEAR_SHORE_CELLS;
-    for (let y = Math.max(0, cand.iy - r); y <= Math.min(N - 1, cand.iy + r); y++) {
-      for (let x = Math.max(0, cand.ix - r); x <= Math.min(N - 1, cand.ix + r); x++) {
-        if (mask[y * N + x]) return true;
-      }
-    }
-    return false;
-  }
   // THE PREVIEW'S LAYOUT (tools/guard_groups_sheet.js): a group seated about a
   // square footprint on open ground by the SAME seatPolar and seat tries the
   // game uses, so the design sheet shows the arrangement the player meets.
@@ -492,7 +463,7 @@
         seat = { x, y };
       }
       if (seat) out.push({ kind: spec.kind, x: seat.x, y: seat.y, place: spec.place, elite: !!spec.elite,
-        aggroCells: spec.aggroCells, proximityCells: spec.proximityCells });
+        aggroCells: spec.aggroCells });
     }
     return { facing, coreR: radii.core, ringR: radii.ring, floorR: radii.floor, seats: out };
   }
@@ -524,27 +495,17 @@
   };
 
 
-  // Focus adapters expose their authored group references and existing
-  // frequency/lifecycle data to the common spawn registry. Strength/count,
-  // thinning and seats remain this geometry provider's deterministic stream.
+  const FOCUS_SOURCE = {
+    cafe: 'road-lairs', tar: 'tar-guards', gate: 'gate-guards',
+    habitat_marsh: 'habitat-lairs', habitat_stronghold: 'habitat-lairs', starter_thief: 'starter',
+  };
   const FOCUS_RULES = Object.fromEntries(Object.keys(TIER_GUARDS).map(key => {
     const tier = /^\d+$/.test(key) ? Number(key) : key;
     return [key, {
-      id: `lair_focus_${key}`, scope: 'focus',
-      source: Object.hasOwn(STARTER_TIER_GUARDS, tier) ? 'starter'
-        : Object.hasOwn(STREET_TIER_GUARDS, tier) ? 'road-lairs'
-        : Object.hasOwn(ZONE_TIER_GUARDS, tier) ? 'tar-guards'
-        : Object.hasOwn(HABITAT_TIER_GUARDS, tier) ? 'habitat-lairs'
-        : DAILY_TIERS.has(tier) ? 'gate-guards' : 'building-garrisons',
-      focus: tier === 9 ? 'house' : TIERS.includes(tier) ? 'building'
-        : Object.hasOwn(STREET_TIER_GUARDS, tier) ? 'street'
-        : Object.hasOwn(ZONE_TIER_GUARDS, tier) ? 'nexus'
-        : Object.hasOwn(HABITAT_TIER_GUARDS, tier) ? 'habitat' : 'gate',
+      id: `lair_focus_${key}`, scope: 'focus', source: FOCUS_SOURCE[tier] || 'building-garrisons',
       groups: Object.fromEntries(Object.entries(GROUPS).filter(([, row]) => row.tiers.includes(tier))),
-      frequency: { chance: OCCUPANCY[key]?.rate || 0, baseCount: TIER_GUARDS[key],
-        groupRate: GROUP_RATE[key] || 0, thinned: !!OCCUPANCY[key]?.thinned },
-      lifecycle: { residency: true, ownerOnly: true, daily: DAILY_TIERS.has(tier),
-        modeCap: true, alwaysAwake: ALWAYS_AWAKE_TIERS.has(tier) },
+      frequency: { chance: OCCUPANCY[key]?.rate || 0, baseCount: TIER_GUARDS[key] },
+      lifecycle: { daily: DAILY_TIERS.has(tier) },
     }];
   }));
 
@@ -817,24 +778,6 @@
     return (n > 0 && tileEdgeM > 0) ? tileEdgeM / n : cellM;
   }
 
-  // The bounding box of a buildingShapes ring (tile-local metres), or null.
-  // The same read _houseBlastGeometry does — a building's SOURCE polygon is
-  // the real outline, where the object's own x/y is only its icon's cell.
-  function ringBox(ring) {
-    if (!ring || ring.length < 6) return null;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < ring.length; i += 2) {
-      const rx = ring[i], ry = ring[i + 1];
-      if (rx < x0) x0 = rx;
-      if (rx > x1) x1 = rx;
-      if (ry < y0) y0 = ry;
-      if (ry > y1) y1 = ry;
-    }
-    if (!Number.isFinite(x0) || !Number.isFinite(y0)) return null;
-    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
-             halfW: (x1 - x0) / 2, halfH: (y1 - y0) / 2 };
-  }
-
   // ── The index ────────────────────────────────────────────────────────────
   // One record per lair-eligible footprint on the tile, bucketed on a coarse
   // grid. No rng, no creatures, no save read — just where the structures are,
@@ -1075,7 +1018,7 @@
     // one FACING draw (front / behind placements turn on it). Both are taken
     // on every path so the plain garrison's seat draws start at the same
     // point of the stream whether or not the tier offers any group at all.
-    const group = TIERS.includes(cand.tier) ? groupFor(cand.tier, t, rng, nearShore(entry, cand, N, cellM))
+    const group = TIERS.includes(cand.tier) ? groupFor(cand.tier, t, rng)
       : (TIER_GROUP[cand.tier] || null);
     const facing = rng() * TAU;
     const plan = group ? expandGroup(group, cand.tier, rng) : null;
@@ -1087,9 +1030,9 @@
     // same for everyone and easy simply wakes the first `lairGuardMax` of it:
     // guard i's id, kind and seat draws in the loop below are the same in
     // both modes, hard just keeps going. Never a second roll, never a
-    // different pair. An authored modeCap:false row keeps its full formation.
+    // different pair.
     const modeMax = root.Difficulty?.get?.().lairGuardMax;
-    const n = modeMax > 0 && GROUPS[group]?.modeCap !== false ? Math.min(nWorld, modeMax) : nWorld;
+    const n = modeMax > 0 ? Math.min(nWorld, modeMax) : nWorld;
     // A BUILDING's garrison comes out after you, so its themed family drops
     // the rooted kinds (EnemyRoster.isRooted — the plants); a road variant's
     // stretch (a street tier) keeps them. The kind is picked off the filtered
@@ -1264,11 +1207,9 @@
         // 'core' at any tier): it may cross its own floor to come out
         // (inOwnKeep), and it notices only a player who comes near the knot.
         ...((core || inKeep) ? { keepHW: cand.halfW, keepHH: cand.halfH, aggroCells: LAIR_CORE_AGGRO_CELLS } : {}),
-        // What the group tells this member (GROUPS): its own notice ring, a
-        // ghost's dormancy, and the group it belongs to (tests, the sheet).
+        // What the group tells this member (GROUPS): its own notice ring and
+        // the group it belongs to (tests, the sheet).
         ...(spec.aggroCells != null ? { aggroCells: spec.aggroCells } : {}),
-        ...(spec.proximityCells != null ? { proximityCells: spec.proximityCells } : {}),
-        ...(spec.ambush ? { ambush: true } : {}),
         ...(plan ? { group } : {}),
       });
       // A guard the player wounded and walked away from comes back wounded.
@@ -1590,8 +1531,8 @@
     TIER_GUARDS, TIERS, MAX_TIER_GUARDS, STREET_TIER_GUARDS, ZONE_TIER_GUARDS, GATE_TIER_GUARDS, HABITAT_TIER_GUARDS, STARTER_TIER_GUARDS, DAILY_TIERS, dailyGuardDay, FIXED_GUARD_TIERS, ALWAYS_AWAKE_TIERS, FAR_MUL, KIND_ORDER, KIND_LADDER,
     TIER_GROUP, GARRISON_INHERIT,
     capFor, countFor, kindsAt, kindFor, structureKey, tileCellM,
-    GROUPS, GROUP_RATE, FOCUS_RULES, NEAR_SHORE_CELLS, memberCount, groupRows, groupFor, expandGroup, seatPolar, seatRadii, flies, nearShore, groupLayout,
-    hashKey, ringBox,
+    GROUPS, GROUP_RATE, FOCUS_RULES, memberCount, groupRows, groupFor, expandGroup, seatPolar, seatRadii, flies, groupLayout,
+    hashKey,
     bucketKey,
     newIndex, indexChunk, buildIndex, indexFor, garrisonFor, liveOccupiedFor, stepResidency, claimClearedCitadels, resetCitadel,
     assertRingsClear,

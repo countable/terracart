@@ -139,7 +139,7 @@
 
 
 
-  test('fauna overlap: static interactables permit animals while blocking enemies and traps', () => {
+  test('fauna overlap: static interactables permit creatures while blocking traps', () => {
     const N = 32, scene = Object.assign(new SceneCreatures(), {
       tileEdgeM: N * 10, save: { caught: [] }, startWorldM: { x: -5000, y: 0 },
       _pestFreeZone: () => null,
@@ -153,9 +153,8 @@
     window.__TEST_MODE = false;
     try { spawn.call(scene, entry, 0, 0); } finally { window.__TEST_MODE = prior; }
     assert.gt(entry.creatures.filter(c => c.kind === 'crow').length, 0);
-    assert.falsy(entry.creatures.some(c => Combat.isEnemy(c)));
     assert.eq(entry.traps.length, 0);
-    assert.eq(entry._spawnOpts.occupied.size, N * N, 'animals do not alter static occupancy');
+    assert.eq(entry._spawnOpts.occupied.size, N * N, 'creatures do not alter static occupancy');
   });
 
   test('fauna overlap: habitat populations share interactables but retain Excluded and private gates', () => {

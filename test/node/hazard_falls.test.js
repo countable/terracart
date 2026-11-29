@@ -66,7 +66,7 @@
     assert.eq(modal.art, collapsing ? 'fall_cave_in' : 'fall_open_pit');
     const dims = webpDims(`assets/art/${modal.art}.webp`);
     assert.truthy(dims && Math.abs(dims.w / dims.h - 4 / 3) < .01, 'fall event has its own 4:3 painting');
-    assert.truthy(ART_THUMBS_SRC.includes(`  ${modal.art}: 'data:image/webp;base64,`), 'fall painting has an inline thumbnail');
+    assert.truthy(new RegExp(`^  ${modal.art}: '#[0-9a-f]{6}',$`, 'm').test(ART_THUMBS_SRC), 'fall painting has an inline tone');
     assert.eq(modal.title, collapsing ? 'The ground gives way' : 'Into the pit');
     assert.truthy(modal.mustAcknowledge);
     assert.eq(f.scene.depth, 1); assert.eq(f.scene.save.energy, 50);

@@ -1,3 +1,8 @@
+const zoneEncounterSteps = (entry, tx, ty, occupied = new Set()) => HabitatSpawns.populationSteps(
+  { tileEdgeM: entry.tileEdgeM, save: {} }, entry, tx, ty,
+  { ownerType: 'zone', category: 'enemy', spawnOpts: { ...WorldGen.spawnOptsOf(entry), occupied } });
+const zoneEncounters = (entry, tx, ty, occupied = new Set()) => WorldGen.runSteps(zoneEncounterSteps(entry, tx, ty, occupied));
+
 (() => {
   const entry = (N = 64) => ({ cellsPerEdge: N, tileEdgeM: 640,
     baseGrid: new Array(N * N).fill(WorldGen.T.CAVE_FLOOR), genObjects: [] });
@@ -97,7 +102,7 @@ test('enemy habitats: reef and shellwater Nexus cannot override Excluded water',
     const entry = { cellsPerEdge: N, tileEdgeM: N * 7, grid,
       spawnWhy: Uint16Array.from(grid, t => t === WorldGen.T.WATER ? WorldGen.SPAWN_WHY.TERRAIN : 0),
       zone: { coverage: new Uint8Array(N * N).fill(1), anchors: [{ variant }] } };
-    const creatures = EnemyHabitats.surfaceEncounters(entry, 0, 0, new Set());
+    const creatures = zoneEncounters(entry, 0, 0, new Set());
     assert.falsy(creatures.some(c => c.kind === 'jellyfish'));
     for (const c of creatures) {
       assert.includes(['giant_crab', 'jellyfish'], c.kind);
@@ -165,36 +170,37 @@ test('enemy habitats: every selected cave theme has an eligible family through d
   test('surface encounters: Horned Sheep inhabit Strip Mines without leaking into other quarries', () => {
     const e = entry('quarry-strip-mine');
     e.grid.fill(WorldGen.T.ROCK);
-    const creatures = EnemyHabitats.surfaceEncounters(e, 0, 0, new Set());
+    const creatures = zoneEncounters(e, 0, 0, new Set());
     const sheep = creatures.filter(c => c.kind === 'horned_sheep');
     assert.gt(sheep.length, 0, 'live density populates the quarry with Horned Sheep');
     assert.truthy(creatures.every(c => ['horned_sheep', 'goblin'].includes(c.kind)), 'existing goblin resident remains');
-    assert.eq(signature(creatures), signature(EnemyHabitats.surfaceEncounters(e, 0, 0, new Set())));
+    assert.eq(signature(creatures), signature(zoneEncounters(e, 0, 0, new Set())));
     assert.eq(EnemyRoster.get('horned_sheep').cave, null);
-    for (const name of Object.keys(HabitatSpawns.LAND_FAUNA)) {
-      assert.falsy(HabitatSpawns.enemyRows(HabitatSpawns.landProfile(name), WorldGen.T[name])
+    for (const key of Object.keys(HabitatSpawns.DENSITY_ROWS).filter(k => k.startsWith('Terrain:'))) {
+      const name = key.slice(8), profile = HabitatSpawns.landProfile(name);
+      if (profile) assert.falsy(HabitatSpawns.enemyRows(profile, WorldGen.T[name])
         .some(row => row.id === 'horned_sheep'), 'no ordinary ' + name + ' spawn');
     }
     const mixed = entry('quarry-strip-mine');
     mixed.grid.fill(WorldGen.T.ROCK);
     mixed.zone.anchors.push({ variant: 'quarry-abandoned' });
     for (let y = 0; y < N; y++) for (let x = N / 2; x < N; x++) mixed.zone.coverage[y * N + x] = 2;
-    for (const c of EnemyHabitats.surfaceEncounters(mixed, 0, 0, new Set())) {
+    for (const c of zoneEncounters(mixed, 0, 0, new Set())) {
       if (c.kind === 'horned_sheep') assert.lt(c._surfaceSpawn.cx, N / 2, 'resident stays in Strip Mine coverage');
     }
     for (const theme of ['quarry-abandoned', 'quarry-crater', 'quarry-stronghold']) {
-      assert.falsy(EnemyHabitats.surfaceEncounters(entry(theme), 0, 0, new Set()).some(c => c.kind === 'horned_sheep'));
+      assert.falsy(zoneEncounters(entry(theme), 0, 0, new Set()).some(c => c.kind === 'horned_sheep'));
     }
     e.spawnWhy = new Uint16Array(N * N).fill(WorldGen.SPAWN_WHY.RESTRICTED);
-    assert.eq(EnemyHabitats.surfaceEncounters(e, 0, 0, new Set()).length, 0, 'shared placement exclusions still apply');
+    assert.eq(zoneEncounters(e, 0, 0, new Set()).length, 0, 'shared placement exclusions still apply');
   });
   test('surface encounters: mushroom groves scatter stable solitary mushrooms across the grove', () => {
     const e = entry('mushroom_grove'), occupied = new Set();
-    const cs = EnemyHabitats.surfaceEncounters(e, 0, 0, occupied);
+    const cs = zoneEncounters(e, 0, 0, occupied);
     const rate = HabitatSpawns.DENSITY_ROWS['Nexus:mushroom_grove'].find(r => r.kind === 'mushroom_monster').per1000 / 1000;
     const mean = N * N * rate, spread = 5 * Math.sqrt(mean * (1 - rate));
     assert.inRange(cs.length, mean - spread, mean + spread, 'mushroom scatter follows its declared density');
-    assert.eq(signature(cs), signature(EnemyHabitats.surfaceEncounters(e, 0, 0, new Set())));
+    assert.eq(signature(cs), signature(zoneEncounters(e, 0, 0, new Set())));
     const patches = new Set(), quadrants = new Set();
     for (const c of cs) {
       const { cx, cy } = c._surfaceSpawn;
@@ -208,7 +214,7 @@ test('enemy habitats: every selected cave theme has an eligible family through d
     assert.eq(occupied.size, cs.length);
     e.zone.anchors.push({ variant: 'orchard' });
     for (let y = 0; y < N; y++) for (let x = N / 2; x < N; x++) e.zone.coverage[y * N + x] = 2;
-    const mixed = EnemyHabitats.surfaceEncounters(e, 0, 0, new Set());
+    const mixed = zoneEncounters(e, 0, 0, new Set());
     assert.eq(new Set(mixed.map(c => c.id)).size, mixed.length, 'profiles cannot reuse defeat IDs');
     for (const c of mixed) {
       if (c.kind === 'mushroom_monster') assert.lt(c._surfaceSpawn.cx, N / 2, 'mushrooms stay in grove coverage');
@@ -216,7 +222,7 @@ test('enemy habitats: every selected cave theme has an eligible family through d
     }
   });
   test('surface encounters: Work Yard has no ranged roaming enemies', () => {
-    const creatures = EnemyHabitats.surfaceEncounters(entry('work_yard'), 0, 0, new Set());
+    const creatures = zoneEncounters(entry('work_yard'), 0, 0, new Set());
     assert.gt(creatures.length, 0, 'the calm melee habitat remains populated');
     for (const creature of creatures) assert.eq(EnemyRoster.get(creature.kind).attackType, 'melee');
   });
@@ -229,12 +235,12 @@ test('enemy habitats: every selected cave theme has an eligible family through d
         return e;
       };
       const occupied = new Set(), directOccupied = new Set();
-      const it = EnemyHabitats.surfaceEncountersSteps(fixture(), 0, 0, occupied);
+      const it = zoneEncounterSteps(fixture(), 0, 0, occupied);
       let r = it.next(), yields = 0;
       while (!r.done) { yields++; r = it.next(); }
       assert.gte(yields, 2, 'owner and cell scans yield even without candidates');
       assert.gt(r.value.length, 0, theme + ' fixture exercises actual encounters');
-      const direct = EnemyHabitats.surfaceEncounters(fixture(), 0, 0, directOccupied);
+      const direct = zoneEncounters(fixture(), 0, 0, directOccupied);
       assert.eq(JSON.stringify(r.value), JSON.stringify(direct), theme + ' keeps every generated field');
       assert.eq(JSON.stringify([...occupied]), JSON.stringify([...directOccupied]), theme + ' keeps reservation order');
       assert.eq(occupied.size, r.value.length);
@@ -244,7 +250,7 @@ test('enemy habitats: every selected cave theme has an eligible family through d
   test('surface encounters: empty coverage still yields between unsuccessful block searches', () => {
     const e = entry();
     e.zone.coverage.fill(0);
-    const occupied = new Set(), it = EnemyHabitats.surfaceEncountersSteps(e, 0, 0, occupied);
+    const occupied = new Set(), it = zoneEncounterSteps(e, 0, 0, occupied);
     let r = it.next(), yields = 0;
     while (!r.done) { yields++; r = it.next(); }
     assert.gte(yields, 2, 'owner and cell scans yield even without candidates');
@@ -253,9 +259,9 @@ test('enemy habitats: every selected cave theme has an eligible family through d
   });
   test('surface encounters: themed singles and small groups are stable and occupy distinct seats', () => {
     const e = entry(), occupied = new Set();
-    const cs = EnemyHabitats.surfaceEncounters(e, 0, 0, occupied);
+    const cs = zoneEncounters(e, 0, 0, occupied);
     assert.inRange(cs.length, 15, 50, 'a fully themed tile has regular encounters');
-    assert.eq(signature(cs), signature(EnemyHabitats.surfaceEncounters(entry(), 0, 0, new Set())));
+    assert.eq(signature(cs), signature(zoneEncounters(entry(), 0, 0, new Set())));
     const groups = new Map();
     for (const c of cs) {
       assert.includes(EnemyHabitats.SURFACE_FAMILIES.orchard, c.kind);
@@ -279,23 +285,23 @@ test('enemy habitats: every selected cave theme has an eligible family through d
       if (block === 'occupied') for (let i = 0; i < N * N; i++) occupied.add(i);
       if (block === 'restricted') e.spawnWhy = new Uint32Array(N * N).fill(WorldGen.SPAWN_WHY.RESTRICTED);
       if (block === 'coverage') e.zone.coverage.fill(0);
-      const found = EnemyHabitats.surfaceEncounters(e, 0, 0, occupied);
+      const found = zoneEncounters(e, 0, 0, occupied);
       if (block === 'occupied') assert.gt(found.length, 0, 'passable prop reservations allow enemies');
       else assert.eq(found.length, 0, block);
     }
   });
   test('surface encounters: excluded ground removes Nexus candidates without rerolling other cells', () => {
-    const full = entry(), before = EnemyHabitats.surfaceEncounters(full, 0, 0, new Set());
+    const full = entry(), before = zoneEncounters(full, 0, 0, new Set());
     const excluded = entry();
     excluded.spawnWhy = new Uint32Array(N * N);
     // Leave ample capacity in a quarter of the same owning Nexus.
     for (let i = 0; i < N * N; i++) if (i % N < 48)
       excluded.spawnWhy[i] = WorldGen.SPAWN_WHY.RESTRICTED;
-    const after = EnemyHabitats.surfaceEncounters(excluded, 0, 0, new Set());
+    const after = zoneEncounters(excluded, 0, 0, new Set());
     assert.eq(signature(after), signature(before.filter(c => c._surfaceSpawn.cx >= 48)), 'excluded area removes only its own candidates');
     for (const c of after) assert.gte(c._surfaceSpawn.cx, 48);
     assert.eq(new Set(after.map(c => `${c.x},${c.y}`)).size, after.length);
-    assert.eq(signature(after), signature(EnemyHabitats.surfaceEncounters(excluded, 0, 0, new Set())));
+    assert.eq(signature(after), signature(zoneEncounters(excluded, 0, 0, new Set())));
   });
   test('surface encounters: exhausted owners cannot borrow a neighbouring Nexus seats', () => {
     const e = entry();
@@ -305,7 +311,7 @@ test('enemy habitats: every selected cave theme has an eligible family through d
       if (x >= 36) e.zone.coverage[y * N + x] = 2;
       else e.spawnWhy[y * N + x] = WorldGen.SPAWN_WHY.RESTRICTED;
     }
-    const out = EnemyHabitats.surfaceEncounters(e, 0, 0, new Set());
+    const out = zoneEncounters(e, 0, 0, new Set());
     assert.gt(out.length, 0);
     for (const c of out) {
       assert.gte(c._surfaceSpawn.cx, 36);
@@ -326,7 +332,7 @@ test('enemy habitats: every selected cave theme has an eligible family through d
     assert.truthy(run([], true).some(c => c._surfaceInactive), 'strong foes remain hidden near Home');
   });
   test('surface encounters: rebuild admits new zone enemies without moving or healing survivors', () => {
-    const creatures = EnemyHabitats.surfaceEncounters(entry(), 0, 0, new Set());
+    const creatures = zoneEncounters(entry(), 0, 0, new Set());
     const survivor = { ...creatures[0], x: -1, _hp: 2 };
     const rebuilt = { creatures: [survivor] };
     const begin = SPAWN_IN_TILE_SRC.indexOf('    entry.creatures = entry.creatures || creatures;');
@@ -350,7 +356,7 @@ test('new monsters: jellyfish use shoreline candidates and graveyard zombies sta
     const N = 64;
     const entry = { cellsPerEdge: N, tileEdgeM: N * 7, grid: new Array(N * N).fill(WorldGen.T.PARK),
       objects: [], zone: { coverage: new Uint8Array(N * N).fill(1), anchors: [{ variant }] } };
-    const creatures = EnemyHabitats.surfaceEncounters(entry, 0, 0, new Set());
+    const creatures = zoneEncounters(entry, 0, 0, new Set());
     const zombies = creatures.filter(c => c.kind === 'zombie');
     assert.gt(zombies.length, 0, variant + ' has zombies');
     for (const c of zombies) { assert.truthy(c.emergeFromGround); assert.truthy(c._burrowed); }

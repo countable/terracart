@@ -119,39 +119,37 @@ const BIOME_TEX = {
   // Water animates: `animPhases` pre-baked frames per variant, stepped every
   // `animMs` (see the "Animated biome textures" note above makeBiomeTextures).
   3:  { variants: 2, draw: drawWaterTex, animPhases: WATER_ANIM_PHASES, animMs: WATER_ANIM_MS },
-  4:  { variants: 2, patternOpacity: 0.9, draw: drawFarmlandTex },     // farmland: muddy pasture + grass
-  5:  { variants: 1, draw: drawResidentialTex },  // residential: concrete
-  6:  { variants: 2, draw: drawParkTex },         // park: grass + flowers
-  8:  { variants: 2, draw: drawPathTex },         // path: pebble grain
-  9:  { variants: 1, draw: drawBuildingTex },     // selected temple paving; procedural fallback
+  4:  { variants: 2, patternOpacity: 0.9 },       // farmland (GroundMaterials.selectedTerrain)
+  5:  { variants: 1 },                             // residential (GroundMaterials.selectedTerrain)
+  6:  { variants: 2 },                             // park (GroundMaterials.selectedTerrain)
+  8:  { variants: 2 },                             // path (GroundMaterials.selectedTerrain)
+  9:  { variants: 1 },                             // building (GroundMaterials.selectedTerrain)
   11: { variants: 1, draw: drawWoodFloorTex },    // building_med: wooden plank floor
   12: { variants: 2, draw: drawCastleFloorTex }, // selected temple paving; procedural fallback
-  10: { variants: 2, patternOpacity: 0.9, draw: drawRockTex },         // rock: cracks
-  // Subtype splits — each biome gets its own low-res texture so it reads
-  // qualitatively different from the others (see src/biome_profiles.js for the
-  // matching flora/fauna/tint profile).
-  15: { variants: 2, draw: drawSchoolTex },       // SCHOOL — mown grass bands
-  16: { variants: 2, draw: drawCommercialTex },   // COMMERCIAL — grey ceramic floor tile
-  17: { variants: 1, patternOpacity: 0.9, draw: drawIndustrialTex },   // INDUSTRIAL — concrete + gravel
-  27: { variants: 2, patternOpacity: 0.9, draw: drawWastelandTex },    // WASTELAND — dry grit + dead scrub tufts
+  10: { variants: 2, patternOpacity: 0.9 },       // rock (GroundMaterials.selectedTerrain)
+  // Subtype splits (see src/biome_profiles.js for matching flora/fauna/tint).
+  15: { variants: 2 },                             // SCHOOL (GroundMaterials.selectedTerrain)
+  16: { variants: 2 },                             // COMMERCIAL (GroundMaterials.selectedTerrain)
+  17: { variants: 1, patternOpacity: 0.9 },       // INDUSTRIAL (GroundMaterials.selectedTerrain)
+  27: { variants: 2, patternOpacity: 0.9 },       // WASTELAND (GroundMaterials.selectedTerrain)
   // The influence-zone halos (src/zones.js).
   28: { variants: 1, draw: drawGroveTex },        // GROVE — selected native sward; procedural fallback
   29: { variants: 2, draw: drawChurchyardTex },   // CHURCHYARD — worn sward, stone chips
   33: { variants: 4, draw: drawRockyGroundTex }, // flat mountain-coloured rubble
-  32: { variants: 1, draw: drawRockTex }, // flat slate bedrock; collision does not imply elevation
+  32: { variants: 1 },                            // exclusion rock (GroundMaterials.selectedTerrain)
   31: { variants: 2, patternOpacity: 0.9, draw: drawTarYardTex },      // TAR_YARD — oily ground, black pools
-  18: { variants: 2, patternOpacity: 0.9, draw: drawPlaygroundTex },   // PLAYGROUND — bark mulch
-  19: { variants: 2, patternOpacity: 0.94, draw: drawPitchTex },        // PITCH — mown stripes + chalk
+  18: { variants: 2, patternOpacity: 0.9 },       // PLAYGROUND (GroundMaterials.selectedTerrain)
+  19: { variants: 2, patternOpacity: 0.94 },      // PITCH (GroundMaterials.selectedTerrain)
   20: { variants: 2, patternOpacity: 1, draw: drawWetlandTex },      // WETLAND — marsh mottle + glints
-  21: { variants: 2, patternOpacity: 1, draw: drawGolfTex },         // GOLF — fine fairway stripes
-  22: { variants: 2, patternOpacity: 0.9, draw: drawOrchardTex },      // ORCHARD — dappled grass
+  21: { variants: 2, patternOpacity: 1 },         // GOLF (GroundMaterials.selectedTerrain)
+  22: { variants: 2, patternOpacity: 0.9 },       // ORCHARD (GroundMaterials.selectedTerrain)
   // PIER (type 23) — the water ripple as base texture; render.js overlays the
   // plank sprite via the cobblePool. Without it the cell would be bare colour,
   // and it animates in lockstep with WATER so the pier edge doesn't break the
   // "one body of water" read.
   23: { variants: 2, draw: drawWaterTex, animPhases: WATER_ANIM_PHASES, animMs: WATER_ANIM_MS },
   // Underground cave biome
-  24: { variants: 1, patternOpacity: 0.9, draw: drawCaveFloorTex }, // CAVE_FLOOR — selected native cavern floor; procedural fallback
+  24: { variants: 1, patternOpacity: 0.9 },       // CAVE_FLOOR (GroundMaterials.selectedTerrain)
   25: { variants: 3, patternOpacity: 0.9, draw: drawCaveWallTex  }, // CAVE_WALL  — packed boulder faces
   // CAVE_LAVA (26) — the two selected native tiles, chosen by world cell.
   // drawLavaTex remains the fallback when the source atlas is unavailable.
@@ -227,15 +225,6 @@ function grain(ctx, size, rng, n, ink, w = 1, h = 1) {
   for (let i = 0; i < n; i++) {
     ctx.fillStyle = typeof ink === 'function' ? ink(rng) : ink;
     ctx.fillRect(Math.floor(rng() * size), Math.floor(rng() * size), w, h);
-  }
-}
-// Mown stripes every `step` px across the tile, `band` px wide, in
-// `ink(stripeIndex)`; vertical when asked.
-function stripes(ctx, size, step, ink, vertical = false, band = step) {
-  for (let p = 0; p < size; p += step) {
-    ctx.fillStyle = ink(Math.floor(p / step));
-    if (vertical) ctx.fillRect(p, 0, band, size);
-    else ctx.fillRect(0, p, size, band);
   }
 }
 // The canvas-texture shell every baked art shares: skip a key the scene
@@ -329,7 +318,7 @@ function drawSandTex(ctx, size, rng) {
   grain(ctx, size, rng, 10, (rng) => rng() < 0.5 ? 'rgba(90,82,68,0.14)' : 'rgba(235,232,222,0.12)');
 }
 
-// Toroidally-wrapped primitives for tileable textures: draw the feature at
+// Toroidally-wrapped primitive for tileable textures: draw the feature at
 // every ±size offset where it would be visible, so anything crossing a tile
 // edge re-enters on the opposite side instead of being clipped flat.
 function wrapArc(ctx, size, x, y, r, style) {
@@ -342,20 +331,10 @@ function wrapArc(ctx, size, x, y, r, style) {
     }
   }
 }
-function wrapRect(ctx, size, x, y, w, h, style) {
-  ctx.fillStyle = style;
-  for (const ox of [-size, 0, size]) {
-    for (const oy of [-size, 0, size]) {
-      if (x + ox + w <= 0 || x + ox >= size) continue;
-      if (y + oy + h <= 0 || y + oy >= size) continue;
-      ctx.fillRect(x + ox, y + oy, w, h);
-    }
-  }
-}
 
 // Hash-picked variants need identical boundary features, not merely a wrap
 // within each individual tile. Keep variable blobs clear of the border and
-// share wrapped edge blobs, as farmland does, so mixed neighbours join too.
+// share wrapped edge blobs so mixed neighbours join too.
 function drawGroundMottle(ctx, size, rng, edgeSeed, count, minR, radiusSpan, style) {
   const edge = seededRand(edgeSeed);
   const edgeCount = Math.ceil(count / 3);
@@ -375,88 +354,6 @@ function drawGroundMottle(ctx, size, rng, edgeSeed, count, minR, radiusSpan, sty
     const y = margin + rng() * (size - 2 * margin);
     dot(ctx, x, y, r);
   }
-}
-
-function drawFarmlandTex(ctx, size, rng) {
-  // Muddy pasture — churned brown mud patches with tufts of grass poking
-  // through, plus a few hoof/churn marks.
-  //
-  // Tileability: cells hash-pick a variant, so any edge can abut any other
-  // edge. Clipping blobs flat at the canvas edge read as a light grid at
-  // every cell boundary, so features that may
-  // touch an edge come from a FIXED seed shared by all variants and are drawn
-  // toroidally wrapped; per-variant features stay fully inside the tile. All
-  // variants therefore have pixel-identical borders and tile seamlessly in
-  // any arrangement.
-  ctx.clearRect(0, 0, size, size);
-
-  // ── Seam pass: fixed seed, identical across variants, wrapped ──
-  // Features sit ON the tile edges (alternating top/left; the toroidal wrap
-  // gives the bottom/right halves) so borders carry the interior's mud density.
-  const edge = seededRand(0xFA47);
-  // Mud blobs straddling the edges.
-  for (let i = 0; i < 2; i++) {
-    const style = edge() < 0.5 ? 'rgba(70,50,25,0.22)' : 'rgba(95,70,35,0.18)';
-    const along = edge() * size;                  // position along the edge
-    const across = (edge() - 0.5) * 4;            // small offset across it
-    const horiz = edge() < 0.5;                   // top edge vs left edge
-    const x = horiz ? along : (across + size) % size;
-    const y = horiz ? (across + size) % size : along;
-    wrapArc(ctx, size, x, y, 3 + edge() * 4, style);
-  }
-  // Grass tufts scattered over the edges.
-  for (let i = 0; i < 5; i++) {
-    const r = edge();
-    const style = r < 0.5 ? 'rgba(88,100,58,0.30)'
-                : r < 0.8 ? 'rgba(52,62,38,0.28)'
-                          : 'rgba(150,150,105,0.22)';
-    const along = Math.floor(edge() * size);
-    const across = Math.floor(edge() * 3) - 1;
-    const horiz = edge() < 0.5;
-    const x = horiz ? along : (across + size) % size;
-    const y = horiz ? (across + size) % size : along;
-    wrapRect(ctx, size, x, y, 1, edge() < 0.4 ? 2 : 1, style);
-  }
-  // Edge hoof marks.
-  for (let i = 0; i < 1; i++) {
-    const along = Math.floor(edge() * size);
-    const across = Math.floor(edge() * 3) - 1;
-    const horiz = edge() < 0.5;
-    const x = horiz ? along : (across + size) % size;
-    const y = horiz ? (across + size) % size : along;
-    wrapRect(ctx, size, x, y, 2, 1, 'rgba(40,25,12,0.30)');
-  }
-
-  // ── Interior pass: per-variant rng, kept clear of the edges ──
-  // Soft mud patches — irregular brown blobs, fully contained in the tile.
-  for (let i = 0; i < 2; i++) {
-    const r = 3 + rng() * 4;
-    const style = rng() < 0.5 ? 'rgba(70,50,25,0.22)' : 'rgba(95,70,35,0.18)';
-    dot(ctx, r + rng() * (size - 2 * r), r + rng() * (size - 2 * r), r, style);
-  }
-  // Grass tufts poking through — green specks, some 2px tall.
-  for (let i = 0; i < 8; i++) {
-    const r = rng();
-    ctx.fillStyle = r < 0.5 ? 'rgba(88,100,58,0.30)'
-                  : r < 0.8 ? 'rgba(52,62,38,0.28)'
-                            : 'rgba(150,150,105,0.22)';
-    const h = rng() < 0.4 ? 2 : 1;
-    ctx.fillRect(Math.floor(rng() * size), Math.floor(rng() * (size - h + 1)), 1, h);
-  }
-  // A few dark churned / hoof marks.
-  for (let i = 0; i < 1; i++) {
-    ctx.fillStyle = 'rgba(40,25,12,0.30)';
-    ctx.fillRect(Math.floor(rng() * (size - 1)), Math.floor(rng() * size), 2, 1);
-  }
-}
-
-function drawParkTex(ctx, size, rng) {
-  // Park = grass + occasional tiny flower.
-  drawGrassTex(ctx, size, rng);
-  // No yellow bloom: yellow is the interaction colour, and a yellow speck
-  // reads as something to tap. Faded pink / rust / mauve instead.
-  const colors = ['rgba(216,150,165,0.55)', 'rgba(190,120,95,0.55)', 'rgba(178,150,195,0.55)'];
-  speckle(ctx, size, rng, 3, (rng) => [colors[Math.floor(rng() * colors.length)]]);
 }
 
 function drawTilledTex(ctx, size, rng) {
@@ -582,48 +479,6 @@ function drawUnmappedTex(ctx, size, rng, phaseFrac = 0) {
   grain(ctx, size, rng, 6, 'rgba(0,0,0,0.20)', 2, 1);
 }
 
-function drawResidentialTex(ctx, size, rng) {
-  // Concrete — subtle, infrequent aggregate flecks on transparent bg.
-  ctx.clearRect(0, 0, size, size);
-  speckle(ctx, size, rng, 14, (rng) => [rng() < 0.5
-    ? 'rgba(0,0,0,0.18)'
-    : 'rgba(255,255,255,0.10)']);
-  for (let i = 0; i < 3; i++) {
-    const x = 2 + Math.floor(rng() * (size - 4));
-    const y = 2 + Math.floor(rng() * (size - 4));
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.fillRect(x, y, 2, 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fillRect(x, y, 1, 1);
-  }
-}
-
-function drawPathTex(ctx, size, rng) {
-  // Scattered pebbles — small darker and lighter dots.
-  ctx.clearRect(0, 0, size, size);
-  speckle(ctx, size, rng, 18, (rng) => {
-    const dark = rng() < 0.6;
-    const w = rng() < 0.3 ? 2 : 1;
-    return [dark ? 'rgba(38,32,24,0.4)' : 'rgba(226,222,212,0.25)', w, w];
-  });
-}
-
-function drawBuildingTex(ctx, size, rng) {
-  // Small rounded cobbles packed across the cell.
-  ctx.clearRect(0, 0, size, size);
-  const step = 6;
-  for (let row = 0; row * step < size + step; row++) {
-    const offset = (row % 2) * (step / 2);
-    for (let col = 0; col * step < size + step; col++) {
-      const cx = col * step + offset + (rng() - 0.5) * 1.5;
-      const cy = row * step + step / 2 + (rng() - 0.5) * 1.5;
-      const r = 2 + rng() * 0.6;
-      dot(ctx, cx, cy, r, 'rgba(0,0,0,0.35)');
-      dot(ctx, cx - 0.6, cy - 0.6, r - 1.2, 'rgba(255,255,255,0.18)');
-    }
-  }
-}
-
 function drawCastleFloorTex(ctx, size, rng) {
   // The court is cell-tiled. Half of the sixteen baked variants are one full
   // cell slab; the rest split as courts always have: four quarter variants and
@@ -703,28 +558,6 @@ function drawWoodFloorTex(ctx, size, rng) {
   if (rng() < 0.5) dot(ctx, rng() * size, rng() * size, 1.4 + rng() * 0.6, 'rgba(62,48,30,0.55)');
 }
 
-function drawRockTex(ctx, size, rng) {
-  // A few jagged dark cracks plus a couple highlights.
-  ctx.clearRect(0, 0, size, size);
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 1;
-  const cracks = 2 + Math.floor(rng() * 2);
-  for (let c = 0; c < cracks; c++) {
-    let x = rng() * size;
-    let y = rng() * size;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    const segs = 3 + Math.floor(rng() * 3);
-    for (let i = 0; i < segs; i++) {
-      x += (rng() - 0.5) * (size / 2);
-      y += (rng() - 0.5) * (size / 2);
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  grain(ctx, size, rng, 4, 'rgba(255,255,255,0.12)', 2, 1);
-}
-
 // Flat rubble uses the mountain-edge olive-grey ramp, with broad pixel clusters
 // and shallow chips rather than raised cliff faces. Baked once at startup.
 function drawRockyGroundTex(ctx, size, rng) {
@@ -763,156 +596,6 @@ function drawCaveWallTex(ctx, size, rng) {
   ctx.lineTo(x + 5.5, y + 2.5); ctx.lineTo(x + 8.5, y + 7.5); ctx.stroke();
   if (rng() < .3) {
     ctx.fillStyle = 'rgba(200,190,160,0.12)'; ctx.fillRect(x + 2, y + 1, 1, 1);
-  }
-}
-
-function drawCaveFloorTex(ctx, size, rng) {
-  // Worn stone floor: recessed tile joints with quiet grit on the broad faces.
-  ctx.clearRect(0, 0, size, size);
-  // A slight neutral lift on the tile face only. The north/west one-pixel
-  // joints retain their existing colour and opacity, including faded breaks.
-  ctx.fillStyle = 'rgba(155,155,155,0.055)';
-  ctx.fillRect(1, 1, size - 1, size - 1);
-  // Each north/west joint has a worn fade, rather than a uniform grid line.
-  for (let side = 0; side < 2; side++) {
-    const gapA = size * (.18 + rng() * .15), gapB = size * (.66 + rng() * .15);
-    for (let i = 0; i < size; i++) {
-      const fade = Math.min(1, Math.max(0, Math.abs(i - gapA) - 3) / 3,
-        Math.max(0, Math.abs(i - gapB) - 3) / 3);
-      ctx.fillStyle = `rgba(0,0,0,${.12 * fade})`;
-      ctx.fillRect(side ? 0 : i, side ? i : 0, 1, 1);
-      ctx.fillStyle = `rgba(0,0,0,${.009 * fade})`;
-      ctx.fillRect(side ? 1 : i, side ? i : 1, 1, 1);
-      ctx.fillStyle = `rgba(215,190,155,${.008 * fade})`;
-      ctx.fillRect(side ? 2 : i, side ? i : 2, 1, 1);
-    }
-  }
-  // Fine grit — dark and light specks
-  for (let i = 0; i < 22; i++) {
-    const x = Math.floor(rng() * size);
-    const y = Math.floor(rng() * size);
-    ctx.fillStyle = rng() < 0.6
-      ? 'rgba(0,0,0,0.10)'
-      : 'rgba(255,215,170,0.045)';
-    ctx.fillRect(x, y, 1, 1);
-  }
-  // Small pebbles (2×1 or 1×2)
-  const pebbles = 2 + Math.floor(rng() * 3);
-  for (let i = 0; i < pebbles; i++) {
-    const x = 1 + Math.floor(rng() * (size - 3));
-    const y = 1 + Math.floor(rng() * (size - 3));
-    const horiz = rng() < 0.5;
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
-    ctx.fillRect(x, y, horiz ? 2 : 1, horiz ? 1 : 2);
-    ctx.fillStyle = 'rgba(255,210,160,0.065)';
-    ctx.fillRect(x, y, 1, 1);
-  }
-  // Occasional shallow groove
-  if (rng() < 0.4) {
-    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-    ctx.lineWidth = 1;
-    const gx = rng() * size, gy = rng() * size;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy);
-    ctx.lineTo(gx + (rng() - 0.5) * 8, gy + (rng() - 0.5) * 4);
-    ctx.stroke();
-  }
-}
-
-// ── Subtype-biome textures ─────────────────────────────────────────────────
-// Each builds on grass or concrete to give the biome its own read at a glance.
-
-function drawSchoolTex(ctx, size, rng) {
-  // Schoolyard turf — grass with faint horizontal mown bands.
-  drawGrassTex(ctx, size, rng);
-  stripes(ctx, size, 8, () => 'rgba(255,255,255,0.05)', false, 4);
-}
-
-function drawPitchTex(ctx, size, rng) {
-  // Sports pitch — bold alternating mown stripes + the odd chalk sideline.
-  drawGrassTex(ctx, size, rng);
-  stripes(ctx, size, 8, (i) => (i % 2) ? 'rgba(255,255,255,0.06)' : 'rgba(0,30,0,0.08)');
-  if (rng() < 0.25) {
-    ctx.fillStyle = 'rgba(235,235,225,0.22)';
-    ctx.fillRect(rng() < 0.5 ? 2 : size - 3, 0, 1, size);
-  }
-}
-
-function drawGolfTex(ctx, size, rng) {
-  // Fairway — fine vertical mowing stripes on bright turf.
-  drawGrassTex(ctx, size, rng);
-  stripes(ctx, size, 4, (i) => (i % 2) ? 'rgba(255,255,255,0.03)' : 'rgba(0,30,0,0.04)', true);
-}
-
-function drawPlaygroundTex(ctx, size, rng) {
-  // Bark / rubber mulch — warm brown chips, no green.
-  ctx.clearRect(0, 0, size, size);
-  speckle(ctx, size, rng, 40, (rng) => {
-    const r = rng();
-    const style = r < 0.5 ? 'rgba(96,84,62,0.30)'
-                : r < 0.8 ? 'rgba(128,116,92,0.25)'
-                          : 'rgba(72,62,44,0.30)';
-    return [style, rng() < 0.3 ? 2 : 1, 1];
-  });
-}
-
-function drawCommercialTex(ctx, size, rng) {
-  // Grey anti-slip matte ceramic floor tile (one big tile per cell). Drawn over
-  // the flat grey COMMERCIAL fill: a fine matte speckle for the anti-slip
-  // finish, a faint ceramic mottle, and a recessed grout seam on the top + left
-  // edges so adjacent cells read as a continuous large-format tile grid.
-  ctx.clearRect(0, 0, size, size);
-  // Anti-slip matte speckle — many very-low-contrast dots, evenly spread.
-  speckle(ctx, size, rng, 70, (rng) => [rng() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)']);
-  // Faint ceramic mottle — a couple of soft tonal patches.
-  for (let i = 0; i < 3; i++) dot(ctx, rng() * size, rng() * size, 5 + rng() * 5, 'rgba(0,0,0,0.04)');
-  // Grout seam (top + left) with a soft inner highlight = a subtle bevel.
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  ctx.fillRect(0, 0, size, 1);
-  ctx.fillRect(0, 0, 1, size);
-  ctx.fillStyle = 'rgba(255,255,255,0.10)';
-  ctx.fillRect(0, 1, size, 1);
-  ctx.fillRect(1, 0, 1, size);
-}
-
-function drawIndustrialTex(ctx, size, rng) {
-  // Industrial yard — rough concrete with scattered gravel + the odd oil stain.
-  ctx.clearRect(0, 0, size, size);
-  speckle(ctx, size, rng, 22, (rng) => {
-    const style = rng() < 0.55 ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.10)';
-    const w = rng() < 0.25 ? 2 : 1;
-    return [style, w, w];
-  });
-  if (rng() < 0.5) dot(ctx, rng() * size, rng() * size, 2 + rng() * 2, 'rgba(0,0,0,0.16)');
-}
-
-function drawWastelandTex(ctx, size, rng) {
-  // Wasteland — abandoned lot gone to scrub: dry grit, a hairline crack or
-  // two, and a few pale dead-grass ticks. Same family as residential's
-  // concrete flecks, but looser and dustier, so a vacant lot reads as
-  // neglected ground rather than a yard.
-  ctx.clearRect(0, 0, size, size);
-  speckle(ctx, size, rng, 16, (rng) => {
-    const style = rng() < 0.6 ? 'rgba(52,42,26,0.22)' : 'rgba(236,224,190,0.12)';
-    return [style, rng() < 0.3 ? 2 : 1, 1];
-  });
-  ctx.strokeStyle = 'rgba(40,32,20,0.20)';
-  ctx.lineWidth = 1;
-  for (let c = 0; c < 2; c++) {
-    let x = rng() * size, y = rng() * size;
-    ctx.beginPath(); ctx.moveTo(x, y);
-    for (let k = 0; k < 3; k++) {
-      x += (rng() - 0.5) * 8; y += (rng() - 0.5) * 8;
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  for (let t = 0; t < 4; t++) {
-    const x = 2 + Math.floor(rng() * (size - 4)), y = 3 + Math.floor(rng() * (size - 5));
-    ctx.fillStyle = 'rgba(214,196,140,0.28)';
-    ctx.fillRect(x, y - 2, 1, 2);
-    ctx.fillRect(x + 1, y - 1, 1, 1);
-    ctx.fillRect(x - 1, y - 1, 1, 1);
   }
 }
 
@@ -979,12 +662,6 @@ function drawWetlandTex(ctx, size, rng) {
     const h = 2 + Math.floor(rng() * 2);
     ctx.fillRect(Math.floor(rng() * size), Math.floor(rng() * (size - h + 1)), 1, h);
   }
-}
-
-function drawOrchardTex(ctx, size, rng) {
-  // Orchard understory — grass dappled with soft tree-shade pools.
-  drawGrassTex(ctx, size, rng);
-  for (let i = 0; i < 3; i++) dot(ctx, rng() * size, rng() * size, 4 + rng() * 3, 'rgba(0,30,0,0.10)');
 }
 
 // (longgrass uses frame 0 of the 'props' sheet via CROP_SPRITE, not a
@@ -1086,62 +763,8 @@ function makeRoadSignTextures(scene) {
   });
 }
 
-// Procedural "pot of gold" — a little cast-iron cauldron brimming with gold
-// (the ATM's look before ATMs became bank booths).
-// Single-frame canvas texture keyed 'potofgold'; the render spec leaves `frame`
-// undefined for it, exactly like the themed-house sprites.
-function makePotOfGoldTexture(scene) {
-  const W = 24, H = 22;
-  bakeCanvas(scene, 'potofgold', W, H, (ctx) => {
-  ctx.clearRect(0, 0, W, H);
-  const cx = 12;
-
-  // ── Cast-iron cauldron body ─────────────────────────────────────────
-  // A dark rounded pot drawn as an ellipse, with a belly highlight/shadow
-  // and three stubby feet so it reads as a pot rather than a blob.
-  const bodyCY = 14, bodyRX = 9, bodyRY = 7;
-  blob(ctx, cx, bodyCY, bodyRX, bodyRY, '#2b2b32');
-  blob(ctx, cx - 3, bodyCY + 1, 3, 5, 'rgba(255,255,255,0.12)');   // left-belly highlight
-  blob(ctx, cx + 4, bodyCY + 1, 3, 5, 'rgba(0,0,0,0.30)');          // right-belly shadow
-
-  // Rim band + dark inner mouth (so the gold reads as overflowing the pot).
-  blob(ctx, cx, 8, 9, 3, '#3b3b44');
-  blob(ctx, cx, 8, 7, 2, '#1a1a1e');
-
-  // Three little feet.
-  ctx.fillStyle = '#1f1f24';
-  ctx.fillRect(cx - 7, 19, 3, 2);
-  ctx.fillRect(cx - 1, 20, 3, 2);
-  ctx.fillRect(cx + 4, 19, 3, 2);
-
-  // ── Green coin pile overflowing the mouth ───────────────────────────
-  const gold = '#45c878', goldHi = '#b2f5ba', goldLo = '#21894f';
-  blob(ctx, cx, 7, 8, 4, gold);                // base mound
-  // Rounded coin bumps on top — each is a low-shadow + body + highlight dot.
-  const coins = [
-    [cx - 4, 5, 2.4], [cx + 1, 4, 2.6], [cx + 5, 6, 2.2],
-    [cx - 1, 7, 2.2], [cx + 3, 8, 1.8],
-  ];
-  for (const [x, y, r] of coins) {
-    blob(ctx, x, y + 0.6, r, r * 0.7, goldLo);
-    blob(ctx, x, y, r, r * 0.7, gold);
-    blob(ctx, x - r * 0.3, y - r * 0.25, r * 0.4, r * 0.3, goldHi);
-  }
-  // A couple of coins spilling down each side of the pot.
-  for (const [x, y] of [[cx - 8, 11], [cx + 9, 12]]) {
-    blob(ctx, x, y, 2, 1.5, gold);
-    blob(ctx, x - 0.4, y - 0.4, 0.8, 0.6, goldHi);
-  }
-
-  // Crisp dark outline along the lower belly for pixel-art pop (the top is
-  // hidden behind the gold, so only stroke the visible bottom arc).
-  ctx.strokeStyle = '#15151a';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.ellipse(cx, bodyCY, bodyRX, bodyRY, 0, Math.PI * 0.12, Math.PI * 0.88);
-  ctx.stroke();
-  });
-}
+// ASSETS.potofgold owns this texture; no-op kept while scene_create.js still calls it.
+function makePotOfGoldTexture() {}
 
 // === Traps ===============================================================
 // Each texture is one cell (TRAP_PX) square, so the renderer centres a trap
@@ -1308,7 +931,7 @@ function drawBiomeTexture(ctx, size, type, variant = 0, phase = 0) {
   if (drawSelectedTerrain(ctx, size, type, variant, phase)) return;
   const spec = BIOME_TEX[type];
   ctx.save();
-  spec.draw(ctx, size, seededRand((Number(type) + 1) * 1000 + variant + 1), phase);
+  spec.draw?.(ctx, size, seededRand((Number(type) + 1) * 1000 + variant + 1), phase);
   if (spec.patternOpacity != null && spec.patternOpacity !== 1) {
     // Scale the finished alpha, including overlaps, exactly as the proposal
     // composites its complete texture layer over the base colour.
@@ -1650,26 +1273,24 @@ function roundRectPath(ctx, x, y, w, h, r) {
 
 // The rounded single-cell pad. The canvas is PAD_OVERSIZE × PAD_CELL on a side
 // so that, anchored at its centre on the chest's ground point, the slab spills
-// evenly past the cell into its neighbours.
+// evenly past the cell into its neighbours. Shrines share this plinth drawer
+// with their own footprint, front face height, bevel and front-face joint.
 const POI_PAD_INKS = { top: '#dce4da', side: '#cbd2c9' };
-function makeRoundPadTexture(scene, key, inks = POI_PAD_INKS) {
-  const size = Math.round(PAD_CELL * PAD_OVERSIZE);
+const SHRINE_PAD_SPEC = {
+  size: SHRINE_PAD.sizePx, depth: SHRINE_PAD.facePx, radius: 5,
+  sheen: 'rgba(255,255,255,0.25)', shadow: 'rgba(74,87,76,0.22)', bevelPx: 1,
+  joint: 'rgba(55,68,58,0.28)',
+};
+function makeRoundPadTexture(scene, key, inks = POI_PAD_INKS, spec = null) {
+  const size = spec ? spec.size : Math.round(PAD_CELL * PAD_OVERSIZE);
   const tex = scene.textures.createCanvas(key, size, size);
   const ctx = tex.getContext();
   ctx.clearRect(0, 0, size, size);
   const inset = 2;                          // keeps the slab off the texture edge
-  // Pedestal: the slab top sits `depth` px above the silhouette's bottom; the
-  // exposed band below it is drawn as a darker side face, so the pad reads as
-  // a raised plinth the chest stands on rather than a flat painted disc.
-  const depth = 4;
+  const depth = spec ? spec.depth : 4;
   const x = inset, y = inset, w = size - inset * 2, h = size - inset * 2 - depth;
-  const radius = w * 0.32;                  // generously rounded corners
-  // BORDERLESS: the pad is a backdrop, so it carries no perimeter outline —
-  // just the two stone fills, so the eye goes to the POI standing on it. The
-  // darker side face is the only thing separating plinth from top slab.
-  // Warm ivory distinguishes this sacred/reward surface from rustic ground.
-  // The same-hue side is about 8% darker, preserving the raised slab's depth
-  // at the low alpha used by the renderer.
+  const radius = spec ? spec.radius : w * 0.32;
+  const bevelPx = spec ? spec.bevelPx : 2;
   // Side face first: the same rounded rect shifted down by `depth`.
   roundRectPath(ctx, x, y + depth, w, h, radius);
   ctx.fillStyle = inks.side;
@@ -1678,17 +1299,20 @@ function makeRoundPadTexture(scene, key, inks = POI_PAD_INKS) {
   roundRectPath(ctx, x, y, w, h, radius);
   ctx.fillStyle = inks.top;
   ctx.fill();
-  // Subtle top sheen + bottom shadow, clipped to the top slab, for the same
-  // faint "beveled flagstone" feel.
+  // Subtle top sheen + bottom shadow, clipped to the top slab.
   ctx.save();
   roundRectPath(ctx, x, y, w, h, radius);
   ctx.clip();
   drawSelectedMaterial(ctx, size, 'F03');
-  ctx.fillStyle = 'rgba(255,255,255,0.07)';
-  ctx.fillRect(x, y, w, 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.10)';
-  ctx.fillRect(x, y + h - 2, w, 2);
+  ctx.fillStyle = spec ? spec.sheen : 'rgba(255,255,255,0.07)';
+  ctx.fillRect(x, y, w, bevelPx);
+  ctx.fillStyle = spec ? spec.shadow : 'rgba(0,0,0,0.10)';
+  ctx.fillRect(x, y + h - bevelPx, w, bevelPx);
   ctx.restore();
+  if (spec?.joint) {
+    ctx.fillStyle = spec.joint;
+    ctx.fillRect(size / 2, y + h + 1, 1, depth - 2);
+  }
   tex.refresh();
 }
 
@@ -1702,39 +1326,10 @@ function makePadShapeTexture(scene, shapeKey) {
   makeRoundPadTexture(scene, key);
 }
 
-// A shrine gets a full-height stone plinth inside its existing one-cell
-// footprint. Its top centre is (16, 13), three pixels above ground centre;
-// render at origin (0.5, 0.5). SHRINE_PAD.seatLiftPx seats its feet on the
-// inner top plane, leaving visible stone in front of the shrine.
+// A shrine gets a full-height stone plinth inside its existing one-cell footprint.
 function makeShrinePadTexture(scene) {
-  const key = 'pad_shrine';
-  if (scene.textures.exists(key)) return;
-  const size = SHRINE_PAD.sizePx;
-  const tex = scene.textures.createCanvas(key, size, size);
-  const ctx = tex.getContext();
-  ctx.clearRect(0, 0, size, size);
-  const x = 2, y = 2, w = size - 4, depth = SHRINE_PAD.facePx;
-  const h = size - 4 - depth, radius = 5;
-  // Darker front masonry remains distinct at the renderer's pad opacity.
-  roundRectPath(ctx, x, y + depth, w, h, radius);
-  ctx.fillStyle = '#74766e';
-  ctx.fill();
-  roundRectPath(ctx, x, y, w, h, radius);
-  ctx.fillStyle = '#aaa7a4';
-  ctx.fill();
-  ctx.save();
-  roundRectPath(ctx, x, y, w, h, radius);
-  ctx.clip();
-  drawSelectedMaterial(ctx, size, 'F03');
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.fillRect(x, y, w, 1);
-  ctx.fillStyle = 'rgba(74,87,76,0.22)';
-  ctx.fillRect(x, y + h - 1, w, 1);
-  ctx.restore();
-  // One front-face joint reinforces the vertical face without adding steps.
-  ctx.fillStyle = 'rgba(55,68,58,0.28)';
-  ctx.fillRect(size / 2, y + h + 1, 1, depth - 2);
-  tex.refresh();
+  if (scene.textures.exists('pad_shrine')) return;
+  makeRoundPadTexture(scene, 'pad_shrine', { top: '#aaa7a4', side: '#74766e' }, SHRINE_PAD_SPEC);
 }
 
 function makeAllPadShapes(scene) {

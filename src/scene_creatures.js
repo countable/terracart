@@ -110,29 +110,28 @@ class SceneCreatures {
     return WorldGen.runSteps(this.spawnInTileSteps(entry, tx, ty));
   }
 
-  // The spawn pass SLICED on the tile builder's heavy chain (WorldGen
-  // runStepsSliced): 20-70 ms per ring tile (160 ms the first) used to run
-  // unbroken as the tail of that tile's build. One pass per entry — a second
-  // ask (a newer ensureTilesAround reaching the same tile mid-pass) gets the
-  // pass in flight, never a rival. Aborted, between slices, once the entry is
-  // no longer the surface cache's (evicted, or replaced by a rebuild — which
-  // runs its own pass): its half-dressed state is then nobody's. Resolves true
-  // when the pass ran to the end.
-  _spawnInTileSliced(entry, tx, ty) {
+  _runSpawnSliced(entry, passField, label, gone, makeSteps) {
     if (entry._spawned) return Promise.resolve(true);
-    if (entry._spawnPass) return entry._spawnPass;
-    const key = WorldGen.tileKey(tx, ty);
-    const gone = () => WorldGen.tileCacheFor(0).get(key) !== entry;
-    const stats = {};
-    const endSpawn = window.__boot?.begin(`tile ${key} spawn`);
-    const pass = WorldGen.runStepsSliced(() => this.spawnInTileSteps(entry, tx, ty), { abort: gone, stats })
+    if (entry[passField]) return entry[passField];
+    const stats = {}, endSpawn = window.__boot?.begin(label);
+    const pass = WorldGen.runStepsSliced(makeSteps, { abort: gone, stats })
       .then((r) => r !== WorldGen.STEPS_ABORTED && !!entry._spawned)
       .finally(() => {
         endSpawn?.(`${stats.slices || 0} slices, worst block ${Math.round(stats.worstMs || 0)}ms in ${stats.worstAt || 'not started'}`);
-        if (entry._spawnPass === pass) entry._spawnPass = null;
+        if (entry[passField] === pass) entry[passField] = null;
       });
-    entry._spawnPass = pass;
+    entry[passField] = pass;
     return pass;
+  }
+
+  // The spawn pass SLICED on the tile builder's heavy chain (WorldGen
+  // runStepsSliced): one pass per entry, aborted between slices if evicted
+  // or replaced by a rebuild. Resolves true when the pass ran to the end.
+  _spawnInTileSliced(entry, tx, ty) {
+    const key = WorldGen.tileKey(tx, ty);
+    return this._runSpawnSliced(entry, '_spawnPass', `tile ${key} spawn`,
+      () => WorldGen.tileCacheFor(0).get(key) !== entry,
+      () => this.spawnInTileSteps(entry, tx, ty));
   }
 
   // Yields between its phases (and inside the tile-wide loops), and only
@@ -148,7 +147,6 @@ class SceneCreatures {
     try {
     // Read once: a sliced pass must not change its mind between slices.
     const testMode = !!window.__TEST_MODE;
-    const rng = WorldGen.makeRng(tx * 0x1f1f1f1f ^ ty * 0x12345);
     const creatures = [];
     // Keep generated enemy provenance before applying the defeat ledger.
     // Temples distinguish a cleared park from one that never had enemies,
@@ -221,17 +219,22 @@ class SceneCreatures {
     entry.streetLairs = [];
     entry.slowCells = null;
     entry.streetMarks = null;
+    const cellIdx = (p) => {
+      const ix = Math.floor((p.x - tx * this.tileEdgeM) / cellM);
+      const iy = Math.floor((p.y - ty * this.tileEdgeM) / cellM);
+      return (ix >= 0 && iy >= 0 && ix < N && iy < N) ? iy * N + ix : -1;
+    };
+    const lay = (p, cls = 'minor') => {
+      cls = GameplayTiers.classForRecord(p, cls);
+      const cells = SpawnOwnership.tileCells(this, entry, p, tx, ty);
+      const structural = cls === 'minor' && (isBuilding(p.kind) || p.kind === 'temple');
+      if (!cells.length || cells.some(i => _occupiedIdx.has(i) || !structural
+        && !WorldGen.isSpawnCell(genGrid, N, N, i % N, Math.floor(i / N), _spawnOpts, cls))) return false;
+      for (const i of cells) _occupiedIdx.add(i);
+      return true;
+    };
     const sDress = entry.scenicDress;
     if (sDress && !testMode) {
-      const lay = (p, cls = 'minor') => {
-        cls = GameplayTiers.classForRecord(p, cls);
-        const cells = SpawnOwnership.tileCells(this, entry, p, tx, ty);
-        const structural = cls === 'minor' && (isBuilding(p.kind) || p.kind === 'temple');
-        if (!cells.length || cells.some(i => _occupiedIdx.has(i) || !structural
-          && !WorldGen.isSpawnCell(genGrid, N, N, i % N, Math.floor(i / N), _spawnOpts, cls))) return false;
-        for (const i of cells) _occupiedIdx.add(i);
-        return true;
-      };
       entry.objects = entry.objects || [];
       for (const o of sDress.objects) if (lay(o)) entry.objects.push(o);
       entry.wildplants = entry.wildplants || [];
@@ -257,20 +260,6 @@ class SceneCreatures {
       return cells.length && cells.every(i => WorldGen.isSpawnCell(genGrid, N, N, i % N, Math.floor(i / N), _spawnOpts, 'minor'));
     }).map(o => ({ ...o, kind: 'reef_coral' })) : [];
     if (zDress && !testMode) {
-      const cellIdx = (p) => {
-        const ix = Math.floor((p.x - tx * this.tileEdgeM) / cellM);
-        const iy = Math.floor((p.y - ty * this.tileEdgeM) / cellM);
-        return (ix >= 0 && iy >= 0 && ix < N && iy < N) ? iy * N + ix : -1;
-      };
-      const lay = (p, cls = 'minor') => {
-        cls = GameplayTiers.classForRecord(p, cls);
-        const cells = SpawnOwnership.tileCells(this, entry, p, tx, ty);
-        const structural = cls === 'minor' && (isBuilding(p.kind) || p.kind === 'temple');
-        if (!cells.length || cells.some(i => _occupiedIdx.has(i) || !structural
-          && !WorldGen.isSpawnCell(genGrid, N, N, i % N, Math.floor(i / N), _spawnOpts, cls))) return false;
-        for (const i of cells) _occupiedIdx.add(i);
-        return true;
-      };
       entry.objects = entry.objects || [];
       const slow = entry.slowCells || new Map();
       const placedZoneObjects = new Set();
@@ -302,20 +291,6 @@ class SceneCreatures {
     const dressing = entry.streetDress;
     entry.streetCreatureRequests = [];
     if (dressing && typeof StreetVariants !== 'undefined' && !testMode) {
-      const cellIdx = (p) => {
-        const ix = Math.floor((p.x - tx * this.tileEdgeM) / cellM);
-        const iy = Math.floor((p.y - ty * this.tileEdgeM) / cellM);
-        return (ix >= 0 && iy >= 0 && ix < N && iy < N) ? iy * N + ix : -1;
-      };
-      const lay = (p, cls = 'minor') => {
-        cls = GameplayTiers.classForRecord(p, cls);
-        const cells = SpawnOwnership.tileCells(this, entry, p, tx, ty);
-        const structural = cls === 'minor' && (isBuilding(p.kind) || p.kind === 'temple');
-        if (!cells.length || cells.some(i => _occupiedIdx.has(i) || !structural
-          && !WorldGen.isSpawnCell(genGrid, N, N, i % N, Math.floor(i / N), _spawnOpts, cls))) return false;
-        for (const i of cells) _occupiedIdx.add(i);
-        return true;
-      };
       entry.objects = entry.objects || [];
       const slow = entry.slowCells || new Map();
       for (const o of dressing.objects) {
@@ -395,12 +370,11 @@ class SceneCreatures {
     const ambientSpawnOpts = { ..._spawnOpts, occupied: ambientOccupied };
     entry._ambientSpawnOpts = ambientSpawnOpts;
     const faunaSpawnOpts = { ..._spawnOpts, occupied: null };
-    const legacyEnemies = yield* this._replayLegacyCreatureDraws(entry, tx, ty, N, cellM, genGrid, _spawnOpts, rng);
     const guardCells = WorldGen.occupiedIndexSet(WorldGen.tileFrame(entry, tx, ty, this.tileEdgeM), zoneGuards);
     entry._spawnOpts = _spawnOpts;
     MushroomGas.prepare(entry, tx, ty);
     const population = yield* HabitatSpawns.populationSteps(this, entry, tx, ty,
-      { N, cellM, grid: genGrid, spawnOpts: _spawnOpts, guardCells, legacyEnemies, authoredCreatures: zoneGuards });
+      { N, cellM, grid: genGrid, spawnOpts: _spawnOpts, guardCells, authoredCreatures: zoneGuards });
     for (const creature of population) {
       if (creature._surfaceSpawn) {
         // The shared elite roll (EnemySpawns.rollsElite) keeps the stair-clear
@@ -691,41 +665,10 @@ class SceneCreatures {
     window.__boot?.tick?.('spawn commit home finalization', performance.now() - finalAt);
   }
 
-  // Keep unrelated tile RNG and existing enemy-defeat aliases stable while
-  // replacing the historical fauna pass. This replay emits no live creatures.
-  *_replayLegacyCreatureDraws(entry, tx, ty, N, cellM, grid, spawnOpts, rng) {
-    const aliases = [], faunaOpts = { ...spawnOpts, occupied: null };
-    for (const kind of FAUNA_ORDER) {
-      const row = BIOME_FAUNA[kind];
-      if (!row) continue;
-      const count = row.base + (row.range ? Math.floor(rng() * row.range) : 0);
-      const primaryCount = Math.round(count * (row.share ?? .8));
-      const enemyTerrain = kind === 'slime' ? LEGACY_ENEMY_TERRAINS : null;
-      const primary = new Set(enemyTerrain || row.primary), fallback = new Set(enemyTerrain || row.fallback || row.primary);
-      const spClass = creatureSpawnClass(kind);
-      const opts = spClass === 'fauna' || spClass === 'fastFauna' ? faunaOpts : spawnOpts;
-      for (let n = 0; n < count; n++) {
-        const ground = n < primaryCount ? primary : fallback;
-        for (let attempt = 0; attempt < 12; attempt++) {
-          const cx = Math.floor(rng() * N), cy = Math.floor(rng() * N), index = cy * N + cx;
-          if (!ground.has(grid[index]) || !BiomeProfiles.faunaAllows(kind, grid[index])) continue;
-          if (!WorldGen.isSpawnCell(grid, N, N, cx, cy, opts, 'minor')) continue;
-          if ((entry.zone?.coverage || entry.zone?.idx)?.[index]) break;
-          if (!WorldGen.isSpawnCell(grid, N, N, cx, cy, opts, spClass)) break;
-          if (kind === 'slime') aliases.push({ id: EnemySpawns.surfaceId(tx, ty, cx, cy), key: HabitatSpawns.resolve(entry, index).key });
-          break;
-        }
-      }
-      yield 'spawn compatibility draws';
-    }
-    return aliases;
-  }
-
   _habitatPopulationVisible(creature, caughtSet, pestFree) {
     if (caughtSet.has(creature.id) || creature._legacyDefeatIds?.some(id => caughtSet.has(id))) return false;
     const kindStr = creature.kind, at = creature._habitatSpawn;
     if ((kindStr === 'crow' || kindStr === 'raven') && pestFree && pestFree.has(at.cx, at.cy)) return false;
-    if (!HabitatSpawns.reserveVisible(creature, Difficulty.get())) return false;
     if (!StreetVariants.gangVisible(creature, Difficulty.get())) return false;
     return kindStr !== 'crow' || EnemySpawns.roll(creature.id + ':mode') < Difficulty.get().crowCountMul;
   }
@@ -826,19 +769,10 @@ class SceneCreatures {
   }
 
   _spawnCaveCreaturesSliced(entry, tx, ty, depth) {
-    if (entry._spawned) return Promise.resolve(true);
-    if (entry._caveSpawnPass) return entry._caveSpawnPass;
     const key = WorldGen.tileKey(tx, ty), originDepth = this.depth;
-    const gone = () => WorldGen.tileCacheFor(depth).get(key) !== entry || this.depth !== originDepth;
-    const stats = {}, endSpawn = window.__boot?.begin(`tile ${depth}/${key} cave spawn`);
-    const pass = WorldGen.runStepsSliced(() => this.spawnCaveCreaturesSteps(entry, tx, ty, depth), { abort: gone, stats })
-      .then(result => result !== WorldGen.STEPS_ABORTED && !!entry._spawned)
-      .finally(() => {
-        endSpawn?.(`${stats.slices || 0} slices, worst block ${Math.round(stats.worstMs || 0)}ms in ${stats.worstAt || 'not started'}`);
-        if (entry._caveSpawnPass === pass) entry._caveSpawnPass = null;
-      });
-    entry._caveSpawnPass = pass;
-    return pass;
+    return this._runSpawnSliced(entry, '_caveSpawnPass', `tile ${depth}/${key} cave spawn`,
+      () => WorldGen.tileCacheFor(depth).get(key) !== entry || this.depth !== originDepth,
+      () => this.spawnCaveCreaturesSteps(entry, tx, ty, depth));
   }
 
   *spawnCaveCreaturesSteps(entry, tx, ty, depth) {
@@ -847,13 +781,11 @@ class SceneCreatures {
     try {
     PlacedFloor.restoreBarricades(this, entry, tx, ty, depth);
     PlacedFloor.restoreFurniture(this, entry, tx, ty, depth);
-    const rng = WorldGen.makeRng((tx * 0x2c1b3a5f ^ ty * 0x9e3779b1 ^ depth * 0x85ebca77) >>> 0);
     const N = entry.cellsPerEdge;
     const creatures = [];
     // Memoised Set, not an Array.includes: called up to ~3500 times per tile build.
     const caughtSet = setOf(this.save.caught);
     const eligible = EnemySpawns.caveRows(depth);
-    const legacyDefeats = EnemySpawns.legacyCaveDefeats(caughtSet, depth, tx, ty);
     const monsterSeats = new Set();
     if (!eligible.length) { entry._spawned = true; entry.creatures = entry.creatures || creatures; completed = true; return; }
     // Anchor spawns near the up-staircases so monsters are visible rather than
@@ -950,229 +882,6 @@ class SceneCreatures {
       occupiedIdx.add(cy * N + cx);
       if (!caughtSet.has(dragon.id)) creatures.push(dragon);
     }
-    // This old occupancy is used only to map historical defeat IDs; it does
-    // not place live creatures and must retain the old prop-based geometry.
-    const legacyOccupied = new Set(occupiedIdx);
-    const legacyPopulation = function* () {
-      const creatures = [], monsterSeats = new Set(), caughtSet = new Set(), heldByPlayer = new Set();
-      const legacyDefeats = { pack: new Set(), cells: new Set() }, occupiedIdx = new Set(legacyOccupied);
-    const SPAWN_R = 25; // cells — fills 2–3 screens worth around each entry point
-    const randCell = (draw = rng) => {
-      const a = anchors[Math.floor(draw() * anchors.length)];
-      return {
-        cx: a.lix + Math.round((draw() - 0.5) * 2 * SPAWN_R),
-        cy: a.liy + Math.round((draw() - 0.5) * 2 * SPAWN_R),
-      };
-    };
-    // TOTAL population is fixed regardless of how many up-staircases the tile has:
-    // anchors.length only widens WHERE spawns land. The 160 cap is a safety net
-    // at today's depths.
-    // Both modes share this population; Hard applies only at the recipient.
-    const count = Math.min(160, Math.round((50 + depth * 10) * Difficulty.get().monsterCountMul));
-    // Safety and generated occupancy remove seats without reducing these
-    // budgets. Keep ordinary random draws first; exhausted searches use all
-    // legal ground inside the same geographic cave pocket. Generated seats
-    // are reserved before saved defeats/live edits filter the visible bodies.
-    let creatureCells = new Set(occupiedIdx), canonicalPass = false;
-    const canonicalAliases = new Map(), aliasOwners = new Map();
-    // Compatibility identities use a parallel population on raw floor. Safety
-    // holes change actual seats, never which old defeat belongs to a request.
-    const canonicalOccupied = new Set([...occupiedIdx].filter(i =>
-      WorldGen.spawnTierAt(entry.baseGrid || entry.grid, i, entry) !== 4));
-    for (const o of [...genObjects, ...genWildplants]) {
-      const cx = Math.floor((o.x - tx * entry.tileEdgeM) / cellSizeM);
-      const cy = Math.floor((o.y - ty * entry.tileEdgeM) / cellSizeM);
-      if (cx >= 0 && cy >= 0 && cx < N && cy < N) canonicalOccupied.add(cy * N + cx);
-    }
-    for (const i of entry.undergroundReserved || []) canonicalOccupied.add(i);
-    const caveContexts = new Map();
-    const contextAt = (cx, cy) => {
-      const at = cy * N + cx;
-      if (!caveContexts.has(at)) caveContexts.set(at, EnemySpawns.caveContextAt(entry, tx, ty, cx, cy, depth));
-      return caveContexts.get(at);
-    };
-    const rawFloor = (cx, cy) => cx >= 0 && cy >= 0 && cx < N && cy < N
-      && genGrid[cy * N + cx] === WorldGen.T.CAVE_FLOOR
-      && !WorldGen.variantOwnerAt(entry, cy * N + cx);
-    const legalSeat = (cx, cy, kind) => rawFloor(cx, cy)
-      && (canonicalPass ? !creatureCells.has(cy * N + cx)
-        : WorldGen.isSpawnCell(genGrid, N, N, cx, cy,
-          { ...entry._spawnOpts, occupied: creatureCells }, creatureSpawnClass(kind)));
-    const nearEntrance = (cx, cy) => anchors.some(a => Math.abs(cx - a.lix) <= SPAWN_R && Math.abs(cy - a.liy) <= SPAWN_R);
-    let floors;
-    const floorCells = function* () {
-      if (!floors) {
-        floors = [];
-        for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) {
-          if (((cy * N + cx) & 255) === 0) yield 'cave legacy floor cells';
-          if (rawFloor(cx, cy)) floors.push({ cx, cy });
-        }
-      }
-      return floors;
-    };
-    const rawAreaPools = new Map(), eligibleClassPools = new Map(), eligibleAreaPools = new Map();
-    const rawArea = function* (key, within) {
-      if (rawAreaPools.has(key)) return rawAreaPools.get(key);
-      let cells;
-      if (key.startsWith('block:')) {
-        const [, bx, by] = key.split(':').map(Number);
-        cells = [];
-        for (let cy = by; cy < Math.min(N, by + 12); cy++)
-          for (let cx = bx; cx < Math.min(N, bx + 12); cx++)
-            if (rawFloor(cx, cy)) cells.push({ cx, cy });
-      } else {
-        cells = [];
-        let scanned = 0;
-        for (const p of yield* floorCells()) {
-          if ((scanned++ & 255) === 0) yield 'cave legacy area';
-          if (key === 'all' || within(p.cx, p.cy)) cells.push(p);
-        }
-      }
-      rawAreaPools.set(key, cells); return cells;
-    };
-    const eligibleClass = function* (kind) {
-      const cls = creatureSpawnClass(kind), key = `${canonicalPass}:${cls}`;
-      if (eligibleClassPools.has(key)) return eligibleClassPools.get(key);
-      const cells = new Set(), habitats = new Map();
-      let scanned = 0;
-      for (const p of yield* floorCells()) {
-        if ((scanned++ & 255) === 0) yield 'cave legacy eligibility';
-        if (!legalSeat(p.cx, p.cy, kind)) continue;
-        const index = p.cy * N + p.cx, habitat = contextAt(p.cx, p.cy).id;
-        cells.add(index);
-        if (!habitats.has(habitat)) habitats.set(habitat, []);
-        habitats.get(habitat).push(p);
-      }
-      const pool = { key, cells, habitats };
-      eligibleClassPools.set(key, pool); return pool;
-    };
-    const fallbackSeat = function* (key, habitat, kindFor, within, areaKey) {
-      const cells = yield* rawArea(areaKey, within);
-      if (!cells.length) return null;
-      const start = fnv1a(key) % cells.length;
-      // Resolve the requested habitat and species on raw floor, independently
-      // of the cached legal ground. Empty safety pools cost one scan per class.
-      habitat ||= contextAt(cells[start].cx, cells[start].cy);
-      const kind = kindFor(habitat);
-      if (!kind) return null;
-      const available = yield* eligibleClass(kind);
-      if (!available.cells.size) return null;
-      const cacheKey = `${available.key}:${areaKey}:${habitat.id}`;
-      if (!eligibleAreaPools.has(cacheKey)) {
-        const pool = areaKey === 'all' ? available.habitats.get(habitat.id) || [] : [];
-        if (areaKey !== 'all') for (let n = 0; n < cells.length; n++) {
-          if ((n & 255) === 0) yield 'cave legacy owner seats';
-          const p = cells[n];
-          if (available.cells.has(p.cy * N + p.cx) && contextAt(p.cx, p.cy).id === habitat.id) pool.push(p);
-        }
-        eligibleAreaPools.set(cacheKey, pool);
-      }
-      const pool = eligibleAreaPools.get(cacheKey);
-      // Preserve the original cyclic raw-cell search order, even though only
-      // legal seats remain in the cached pool. Reservations never free seats.
-      const origin = cells[start].cy * N + cells[start].cx;
-      let lo = 0, hi = pool.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1, index = pool[mid].cy * N + pool[mid].cx;
-        if (index < origin) lo = mid + 1; else hi = mid;
-      }
-      for (let k = 0; k < pool.length; k++) {
-        if ((k & 255) === 0) yield 'cave legacy seat search';
-        const p = pool[(lo + k) % pool.length];
-        if (!legalSeat(p.cx, p.cy, kind)) continue;
-        return { ...p, kind, habitat };
-      }
-      return null;
-    };
-    const addEnemy = (seat, legacyPackIndex, id) => {
-      const { cx, cy, kind, habitat } = seat, at = cy * N + cx;
-      const cellId = EnemySpawns.caveId(depth, tx, ty, cx, cy);
-      creatureCells.add(at);
-      if (canonicalPass) {
-        canonicalAliases.set(id, cellId); aliasOwners.set(cellId, id);
-        return;
-      }
-      monsterSeats.add(id);
-      const aliases = [], canonical = canonicalAliases.get(id);
-      if (canonical) aliases.push(canonical);
-      // Honour older saves on the current geometry as well, without allowing
-      // one historical cell defeat to consume two population requests.
-      if (!aliasOwners.has(cellId)) aliasOwners.set(cellId, id);
-      if (aliasOwners.get(cellId) === id && !aliases.includes(cellId)) aliases.push(cellId);
-      if (caughtSet.has(id) || aliases.some(alias => caughtSet.has(alias))
-          || (legacyPackIndex != null && legacyDefeats.pack.has(legacyPackIndex))
-          || aliases.some(alias => legacyDefeats.cells.has(alias.split('_').slice(-2).join('_')))
-          || heldByPlayer.has(at)) return;
-      const { x: wmx, y: wmy } = tileCellCentre(this.tileEdgeM, tx, ty, cellSizeM, cx, cy);
-      creatures.push(WorldGen.makeCreature(kind, wmx, wmy, id,
-        { shiny: EnemySpawns.rollsElite(entry, kind, id, wmx, wmy, cellSizeM), habitat: habitat.theme,
-          ...(aliases.length ? { _legacyDefeatIds: aliases } : {}) }));
-    };
-    const populate = function* () {
-      for (let i = 0; i < count; i++) {
-        if ((i & 7) === 0) yield 'cave legacy pack aliases';
-        const draw = WorldGen.makeRng(fnv1a(`cave_pack_${depth}_${tx}_${ty}_${i}:draw`));
-        const kindRoll = draw();
-        let seat = null, habitat = null;
-        for (let attempt = 0; attempt < 20; attempt++) {
-          const { cx, cy } = randCell(draw);
-          if (!rawFloor(cx, cy)) continue;
-          const candidateHabitat = contextAt(cx, cy);
-          habitat ||= candidateHabitat;
-          if (candidateHabitat.id !== habitat.id) continue;
-          const kind = EnemySpawns.caveKind(depth, kindRoll, habitat);
-          if (!kind || !legalSeat(cx, cy, kind)) continue;
-          seat = { cx, cy, kind, habitat }; break;
-        }
-        seat ||= yield* fallbackSeat(`cave_pack_${depth}_${tx}_${ty}_${i}`, habitat,
-          h => EnemySpawns.caveKind(depth, kindRoll, h), nearEntrance, 'entrance');
-        if (seat) addEnemy(seat, i, `enemy_cave_${depth}_${tx}_${ty}_pack_${i}`);
-      }
-      // Roamers retain their own stream and one request per present floor block.
-      const ROAM_PIVOT = 12, ROAM_TRIES = 6;
-      const roamP = Math.min(0.6, 0.4 * Difficulty.get().monsterCountMul);
-      for (let py = 0; py < N; py += ROAM_PIVOT) {
-        for (let px = 0; px < N; px += ROAM_PIVOT) {
-          yield 'cave legacy roamer aliases';
-          const draw = WorldGen.makeRng(fnv1a(`cave_roam_${depth}_${tx}_${ty}_${px}_${py}:draw`));
-          if (draw() >= roamP) continue;
-          const kindRoll = draw();
-          let seat = null, habitat = null;
-          for (let attempt = 0; attempt < ROAM_TRIES; attempt++) {
-            const cx = px + Math.floor(draw() * ROAM_PIVOT);
-            const cy = py + Math.floor(draw() * ROAM_PIVOT);
-            if (!rawFloor(cx, cy)) continue;
-            const candidateHabitat = contextAt(cx, cy);
-            habitat ||= candidateHabitat;
-            if (candidateHabitat.id !== habitat.id) continue;
-            const kind = EnemySpawns.caveKind(depth, kindRoll, habitat);
-            if (!kind || !legalSeat(cx, cy, kind)) continue;
-            seat = { cx, cy, kind, habitat }; break;
-          }
-          const inBlock = (cx, cy) => cx >= px && cy >= py && cx < px + ROAM_PIVOT && cy < py + ROAM_PIVOT;
-          seat ||= yield* fallbackSeat(`cave_roam_${depth}_${tx}_${ty}_${px}_${py}`, habitat,
-            h => EnemySpawns.caveKind(depth, kindRoll, h), inBlock, `block:${px}:${py}`);
-          if (!seat && habitat) seat = yield* fallbackSeat(`cave_roam_${depth}_${tx}_${ty}_${px}_${py}:pocket`, habitat,
-            h => EnemySpawns.caveKind(depth, kindRoll, h), () => true, 'all');
-          if (seat) addEnemy(seat, null, `enemy_cave_${depth}_${tx}_${ty}_roam_${px}_${py}`);
-        }
-      }
-    };
-    canonicalPass = true; creatureCells = canonicalOccupied;
-    yield* populate();
-    canonicalPass = false; creatureCells = new Set(occupiedIdx);
-    // Minor is the permissive placement class: if it has no floor seat,
-    // every actual creature request is a shortfall. Keep the identity pass
-    // above, but avoid searching the same wholly excluded cave repeatedly.
-    let anyFloor = false, scanned = 0;
-    for (const p of yield* floorCells()) {
-      if ((scanned++ & 255) === 0) yield 'cave legacy free floor';
-      if (WorldGen.isSpawnCell(genGrid, N, N, p.cx, p.cy,
-          { ...entry._spawnOpts, occupied: creatureCells }, 'minor')) { anyFloor = true; break; }
-    }
-    if (anyFloor) yield* populate();
-      return creatures;
-    };
     // Cave habitats provide per-species cell rates. Entrances no longer add
     // fixed packs, and twelve-cell blocks no longer add a second population.
     const density = [], contexts = new Map(), rowsByHabitat = new Map();
@@ -1227,36 +936,6 @@ class SceneCreatures {
         },
       }));
       yield 'cave creature pack';
-    }
-    // Migration only: old pack/block IDs are translated to same-kind,
-    // same-habitat density candidates. This never creates live inhabitants.
-    if ([...caughtSet].some(id => String(id).startsWith(`enemy_cave_${depth}_${tx}_${ty}_`)
-        && !String(id).includes('_density_'))) {
-      const oldPopulation = yield* legacyPopulation.call(this);
-      const assigned = new Map(), aliasTargets = new Map();
-      for (const c of generated) for (const alias of c._legacyDefeatIds) aliasTargets.set(alias, c.id);
-      let aliasIndex = 0;
-      for (const old of oldPopulation.sort((a, b) => a.id.localeCompare(b.id))) {
-        if ((aliasIndex++ & 7) === 0) yield 'cave saved identity aliases';
-        const oldIndex = Math.floor((old.y - ty * entry.tileEdgeM) / cellSizeM) * N
-          + Math.floor((old.x - tx * entry.tileEdgeM) / cellSizeM);
-        const oldHabitat = contexts.get(oldIndex) || EnemySpawns.caveContextAt(entry, tx, ty, oldIndex % N, Math.floor(oldIndex / N), depth);
-        const pool = generated.filter(c => c.kind === old.kind && c._spawnOwner === `Underground:${depth}:${oldHabitat.id}`);
-        if (!pool.length) continue;
-        const bucket = `${old.kind}|${oldHabitat.id}`;
-        if (!assigned.has(bucket)) assigned.set(bucket, new Set());
-        const used = assigned.get(bucket);
-        if (used.size === pool.length) used.clear();
-        const target = pool.filter(c => !used.has(c.id)).reduce((best, c) => {
-          const d = (c.x-old.x)**2 + (c.y-old.y)**2;
-          return !best || d < best.d || d === best.d && c.id < best.c.id ? { c, d } : best;
-        }, null).c;
-        used.add(target.id);
-        for (const id of [old.id, ...old._legacyDefeatIds || []]) {
-          if (aliasTargets.has(id)) continue;
-          aliasTargets.set(id, target.id); target._legacyDefeatIds.push(id);
-        }
-      }
     }
     for (const c of generated) {
       if (!caughtSet.has(c.id) && !c._legacyDefeatIds.some(id => caughtSet.has(id))) creatures.push(c);

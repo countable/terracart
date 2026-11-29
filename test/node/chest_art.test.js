@@ -10,8 +10,8 @@
       const dims = webpDims('assets/art/' + art + '.webp');
       assert.truthy(dims && Math.abs(dims.w / dims.h - 4 / 3) < 0.01,
         art + ' exists at the story panel aspect ratio');
-      assert.truthy(ART_THUMBS_SRC.includes(art + ": 'data:image/webp;base64,"),
-        art + ' has a loading thumbnail');
+      assert.truthy(new RegExp(`^  ${art}: '#[0-9a-f]{6}',$`, 'm').test(ART_THUMBS_SRC),
+        art + ' has a loading tone');
     }
     for (const [depth, cap] of [[0, 5], [2, 5], [3, 5], [4, 6], [6, 6], [7, 7], [20, 7]]) {
       assert.eq(chestOpeningArt(chest({ tierSeed: 7, depth })), 'chest_t' + cap);
@@ -37,7 +37,7 @@
     assert.eq(art, 'treasure_pot');
     const dims = webpDims('assets/art/' + art + '.webp');
     assert.truthy(dims && Math.abs(dims.w / dims.h - 4 / 3) < .01);
-    assert.truthy(ART_THUMBS_SRC.includes(art + ": 'data:image/webp;base64,"));
+    assert.truthy(new RegExp(`^  ${art}: '#[0-9a-f]{6}',$`, 'm').test(ART_THUMBS_SRC));
   });
 
   test('barrel art: new items open one card in barrels and pots', () => {

@@ -526,22 +526,30 @@ function furnitureTierFrames(row) {
 // planter offsets all read it), leaving floor around each piece.
 const FURNITURE_SCALE = 0.7;
 const FURNITURE = {
-  bed_quilted: { frame: 1, tierSheetFrame: furnitureTierFrames(0), flip: true, height: "mid", ability: "sleep", light: null, luxury: null },
-  washtub: { seatFoot: 2 / 3, frame: 2, tierSheetFrame: furnitureTierFrames(1), flip: true, height: "basin", ability: "wash", light: null, luxury: null },
-  mirror_brass: { seatFoot: 2 / 3, frame: 3, tierSheetFrame: furnitureTierFrames(5), flip: false, height: "mid", ability: "reflect", light: null, luxury: null },
-  table_oak: { seatFoot: 2 / 3, frame: 4, tierSheetFrame: furnitureTierFrames(2), flip: true, height: "mid", ability: null, light: null, luxury: null },
-  dresser_oak: { seatFoot: 2 / 3, frame: 5, tierSheetFrame: furnitureTierFrames(3), flip: true, height: "mid", ability: null, light: null, luxury: null },
-  planter_clay: { seatFoot: 2 / 3, frame: 6, tierSheetFrame: furnitureTierFrames(6), flip: true, height: "mid", ability: "plant", light: null, luxury: null },
-  rug_burgundy: { frame: 7, tierSheetFrame: furnitureTierFrames(7), flip: false, height: "flat", ability: null, light: null, luxury: null },
-  bookshelf_frontier: { frame: 8, tierSheetFrame: furnitureTierFrames(4), flip: true, height: "mid", ability: null, light: null, luxury: null },
-  lamp_floor: { seatFoot: 2 / 3, frame: 9, tierSheetFrame: furnitureTierFrames(8), flip: true, height: "mid", ability: null, light: "furniture_lamp", lightFrameY: 14, luxury: null },
-  clock_grandfather: { seatFoot: 2 / 3, frame: 10, tierSheetFrame: furnitureTierFrames(9), flip: false, height: "mid", ability: null, light: null, luxury: null },
-  statue_pedestal: { seatFoot: 2 / 3, frame: 11, tierSheetFrame: furnitureTierFrames(10), flip: true, height: "mid", ability: null, light: null, luxury: null },
-  planter_copper: { seatFoot: 2 / 3, frame: 12, tierSheetFrame: furnitureTierFrames(6), flip: true, height: "mid", ability: "plant", light: null, luxury: null },
-  candelabra_floor: { frame: 13, tierSheetFrame: null, flip: true, height: "mid", ability: null, light: "furniture_candle", lightFrameY: 36, luxury: null },
-  globe_brass: { seatFoot: 2 / 3, frame: 14, tierSheetFrame: furnitureTierFrames(11), flip: false, height: "mid", ability: null, light: null, luxury: null },
-  telescope_brass: { seatFoot: 2 / 3, frame: 15, tierSheetFrame: furnitureTierFrames(12), flip: true, height: "mid", ability: null, light: null, luxury: null },
+  bed_quilted: { frame: 1, tierSheetFrame: furnitureTierFrames(0), ability: "sleep" },
+  washtub: { seatFoot: 2 / 3, frame: 2, tierSheetFrame: furnitureTierFrames(1), height: "basin", ability: "wash" },
+  mirror_brass: { seatFoot: 2 / 3, frame: 3, tierSheetFrame: furnitureTierFrames(5), flip: false, ability: "reflect" },
+  table_oak: { seatFoot: 2 / 3, frame: 4, tierSheetFrame: furnitureTierFrames(2) },
+  dresser_oak: { seatFoot: 2 / 3, frame: 5, tierSheetFrame: furnitureTierFrames(3) },
+  planter_clay: { seatFoot: 2 / 3, frame: 6, tierSheetFrame: furnitureTierFrames(6), ability: "plant" },
+  rug_burgundy: { frame: 7, tierSheetFrame: furnitureTierFrames(7), flip: false, height: "flat" },
+  bookshelf_frontier: { frame: 8, tierSheetFrame: furnitureTierFrames(4) },
+  lamp_floor: { seatFoot: 2 / 3, frame: 9, tierSheetFrame: furnitureTierFrames(8), light: "furniture_lamp", lightFrameY: 14 },
+  clock_grandfather: { seatFoot: 2 / 3, frame: 10, tierSheetFrame: furnitureTierFrames(9), flip: false },
+  statue_pedestal: { seatFoot: 2 / 3, frame: 11, tierSheetFrame: furnitureTierFrames(10) },
+  planter_copper: { seatFoot: 2 / 3, frame: 12, tierSheetFrame: furnitureTierFrames(6), ability: "plant" },
+  candelabra_floor: { frame: 13, light: "furniture_candle", lightFrameY: 36 },
+  globe_brass: { seatFoot: 2 / 3, frame: 14, tierSheetFrame: furnitureTierFrames(11), flip: false },
+  telescope_brass: { seatFoot: 2 / 3, frame: 15, tierSheetFrame: furnitureTierFrames(12) },
 };
+for (const spec of Object.values(FURNITURE)) {
+  spec.flip ??= true;
+  spec.height ??= 'mid';
+  spec.ability ??= null;
+  spec.light ??= null;
+  spec.luxury ??= null;
+  spec.tierSheetFrame ??= null;
+}
 function furnitureSpec(itemOrId) {
   const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.itemId || itemOrId?.id;
   return FURNITURE[id] || null;
@@ -1583,30 +1591,27 @@ const CONSUMABLE_SPEC = {
   },
   fireball_scroll: {
     damage: 40, blastRadiusCells: 2, projectileRadiusCells: 0.45, dotPx: 6, immediate: true,
-    verb: 'Cast', method: 'useFireballScroll', title: 'Cast the Fireball Scroll?',
+    verb: 'Cast', method: 'useFireballScroll',
     get: 'A spark leaps from the parchment and blossoms into roaring flame.',
   },
   explosive_flask: {
     damage: 30, fireRadiusCells: 1, projectileRadiusCells: 0.25, dotPx: 4, immediate: true,
-    verb: 'Throw', method: 'useExplosiveFlask', title: 'Throw the Explosive Flask?',
+    verb: 'Throw', method: 'useExplosiveFlask',
     get: 'The flask shatters against a foe and flame takes hold.',
   },
   fear_scroll: {
-    durationMs: 30 * 1000,
-    verb: 'Read', title: 'Read the Scroll of Fear?',
+    durationMs: 30 * 1000, verb: 'Read',
     get: 'The words send a shiver through every watching foe.',
   },
   // THE SCROLL OF WIND (T1, owner Oct 2026): every foe in reach takes
   // `damage` and is blown `pushCells` straight away from the reader
   // (Whirlwinds.impulse — the one knockback — on any walkable ground).
   wind_scroll: {
-    damage: 5, pushCells: 2,
-    verb: 'Read', title: 'Read the Scroll of Wind?',
+    damage: 5, pushCells: 2, verb: 'Read',
     get: 'A gust tears off the page and hurls every foe nearby away from you.',
   },
   treasure_map: {
-    durationMs: 15 * _CONSUMABLE_MINUTE_MS,
-    verb: 'Read', method: 'useTreasureMap', title: 'Read the Treasure Map?',
+    durationMs: 15 * _CONSUMABLE_MINUTE_MS, verb: 'Read', method: 'useTreasureMap',
     get: 'A glimmer points toward a rich chest along this level.',
   },
   sleep_powder: {
@@ -1629,28 +1634,22 @@ const CONSUMABLE_SPEC = {
   // durationMs, pulled through the same lever (Shrines.extend), so a potion
   // on top of the shrine's visit extends the one countdown and never stacks.
   hardworking_potion: {
-    durationMs: 5 * _CONSUMABLE_MINUTE_MS, buff: 'work',
-    verb: 'Drink', title: 'Drink the Potion of Hardworking?',
+    durationMs: 5 * _CONSUMABLE_MINUTE_MS, buff: 'work', verb: 'Drink',
     get: 'Your weariness lifts, and your hands move swiftly through their work.',
-    used: { title: 'You drink the Potion of Hardworking', body: (scene, spec) => spec.get },
   },
   // Potion of Grip: the Rust totem's boon (shrines.js `melee` lever — the
   // melee and archery drill bonus, Combat.trainingBonus) for durationMs,
   // pulled through the same lever, so a bottle on top of a totem visit
   // extends the one "Grip" countdown and never stacks.
   grip_potion: {
-    durationMs: 2 * _CONSUMABLE_MINUTE_MS, buff: 'melee',
-    verb: 'Drink', title: 'Drink the Potion of Grip?',
+    durationMs: 2 * _CONSUMABLE_MINUTE_MS, buff: 'melee', verb: 'Drink',
     get: 'Your hands close hard as iron around your weapon.',
-    used: { title: 'You drink the Potion of Grip',
-      body: (scene, spec) => `+${Combat.TRAINING_KINDS.melee.drill} melee and archery damage for ${shortDuration(spec.durationMs)}.` },
+    used: { body: (scene, spec) => `+${Combat.TRAINING_KINDS.melee.drill} melee and archery damage for ${shortDuration(spec.durationMs)}.` },
   },
   stoneskin_potion: {
-    durationMs: 2 * _CONSUMABLE_MINUTE_MS, buff: 'stoneskin', armorBonus: 5,
-    verb: 'Drink', title: 'Drink the Potion of Stoneskin?',
+    durationMs: 2 * _CONSUMABLE_MINUTE_MS, buff: 'stoneskin', armorBonus: 5, verb: 'Drink',
     get: 'Your skin hardens like stone, lending armour against incoming blows.',
-    used: { title: 'You drink the Potion of Stoneskin',
-      body: (scene, spec) => `+${spec.armorBonus} armour for ${shortDuration(spec.durationMs)}.` },
+    used: { body: (scene, spec) => `+${spec.armorBonus} armour for ${shortDuration(spec.durationMs)}.` },
   },
   // Poison Flask: whoever it touches carries the `poison` row of
   // Conditions.DEFINITIONS for its minute — a struck creature through
@@ -1658,7 +1657,7 @@ const CONSUMABLE_SPEC = {
   // _applyCondition. The duration IS the row's; no number of its own.
   poison_flask: {
     get durationMs() { return Conditions.DEFINITIONS.poison.durationMs; },
-    verb: 'Drink', method: 'drinkPoisonFlask', title: 'Drink the Poison Flask?',
+    verb: 'Drink', method: 'drinkPoisonFlask',
     get: 'A purple chill creeps down your throat.',
   },
   // Foods with an extra effect use the Eat button, so they own mechanics but
@@ -1691,44 +1690,25 @@ const CONSUMABLE_SPEC = {
     usable: scene => EggHatch.ready(scene.save, 'shiny_egg'),
   },
   book: { verb: 'Read', method: 'readBook', title: 'Read the book?', get: 'An elder has left a few words for you.' },
-  tome_reach: { verb: 'Read', title: 'Read the Tome of Reach?',
-    usable: scene => scene.tomeUsable('tome_reach'),
-    tome: { of: 'reach_potion', mul: TOME_MUL, flash: '✨ The sight tome opens' },
+  tome_reach: { tome: { of: 'reach_potion', flash: '✨ The sight tome opens' },
     get: 'The far edge of the world leans closer with every page.' },
-  tome_raven: { verb: 'Read', title: 'Read the Tome of the Raven?',
-    usable: scene => scene.tomeUsable('tome_raven'),
-    tome: { of: 'raven_scroll', mul: TOME_MUL, flash: '✨ A raven leaves the page' },
+  tome_raven: { tome: { of: 'raven_scroll', flash: '✨ A raven leaves the page' },
     get: 'A raven of smoke and starlight waits between the lines.' },
-  tome_thunder: { verb: 'Read', title: 'Read the Tome of Thunder?',
-    usable: scene => scene.tomeUsable('tome_thunder'),
-    tome: { of: 'thunder_scroll', mul: TOME_MUL, flash: '⚡ The storm tome speaks' },
+  tome_thunder: { tome: { of: 'thunder_scroll', flash: '⚡ The storm tome speaks' },
     get: 'Storm writings. The sky leans in to listen.' },
-  tome_speed: { verb: 'Read', title: 'Read the Tome of Speed?',
-    usable: scene => scene.tomeUsable('tome_speed'),
-    tome: { of: 'speed_potion', mul: TOME_MUL, flash: '✨ The speed tome opens' },
+  tome_speed: { tome: { of: 'speed_potion', flash: '✨ The speed tome opens' },
     get: 'Every line quickens. The road unwinds faster beneath you.' },
-  tome_shielding: { verb: 'Read', title: 'Read the Tome of Shielding?',
-    usable: scene => scene.tomeUsable('tome_shielding'),
-    tome: { of: 'shielding_potion', mul: TOME_MUL, flash: '✨ The shield tome opens' },
+  tome_shielding: { tome: { of: 'shielding_potion', flash: '✨ The shield tome opens' },
     get: 'The words settle around you like layered plates.' },
-  tome_healing: { verb: 'Read', title: 'Read the Tome of Healing?',
-    usable: scene => scene.tomeUsable('tome_healing'),
-    tome: { of: 'healing_potion', mul: TOME_MUL, flash: '✨ The healing tome opens' },
+  tome_healing: { tome: { of: 'healing_potion', flash: '✨ The healing tome opens' },
     get: 'A warmth gathers where the page is worn softest.' },
-  tome_blight: { verb: 'Read', title: 'Read the Tome of Blight?',
-    usable: scene => scene.tomeUsable('tome_blight'),
-    tome: { of: 'blight_potion', mul: TOME_MUL, flash: '✨ The blight tome opens' },
+  tome_blight: { tome: { of: 'blight_potion', flash: '✨ The blight tome opens' },
     get: 'The margin ink crawls. What it touches sickens.' },
   // An aura-only tome has its own timed buff; no corresponding potion.
-  tome_frost_aura: { verb: 'Read', title: 'Read the Tome of Frost Aura?',
-    usable: scene => scene.tomeUsable('tome_frost_aura'),
-    buff: 'frostAura', durationMs: _CONSUMABLE_MINUTE_MS * TOME_MUL,
-    aura: { texture: 'aura_frost' },
-    tome: { flash: '❄ Cold gathers around you' },
+  tome_frost_aura: { buff: 'frostAura', durationMs: _CONSUMABLE_MINUTE_MS * TOME_MUL,
+    aura: { texture: 'aura_frost' }, tome: { flash: '❄ Cold gathers around you' },
     get: 'Cold spills from the pages, sparing the hands that hold them.' },
-  tome_fire_wall: { lengthCells: 5,
-    verb: 'Read', method: 'readTomeFirewall', title: 'Read the Wall of Fire Tome?',
-    usable: scene => scene.tomeUsable('tome_fire_wall'),
+  tome_fire_wall: { lengthCells: 5, method: 'readTomeFirewall',
     get: 'A wall of flame rises across the ground ahead.' },
   // THE SUGAR POTION (T2, two berries at a workshop): an ANIMAL it reaches stays
   // put for durationMs — the `calm` status (Combat.calm): it does not bolt
@@ -1747,118 +1727,94 @@ const CONSUMABLE_SPEC = {
     get: 'A creature’s whole heart turns toward you.',
   },
   reach_potion: {
-    durationMs: _CONSUMABLE_MINUTE_MS, buff: 'reach',
-    verb: 'Drink', title: 'Drink the Potion of Reach?',
+    durationMs: _CONSUMABLE_MINUTE_MS, buff: 'reach', verb: 'Drink',
     get: 'The far edges of the world draw close enough to touch.',
     used: { title: '✨ You drink the Potion of Reach',
       body: 'A shiver runs through your fingers. Even the far edge of the world feels close enough to touch.' },
   },
   antidote: {
-    verb: 'Drink', method: 'drinkAntidote', title: 'Drink the Antidote?',
+    verb: 'Drink', method: 'drinkAntidote',
     get: 'The bitter draught clears every affliction.',
     usable: scene => Conditions.hasDebuffs(scene.save),
   },
   elixir: {
-    verb: 'Drink', method: 'drinkElixir', title: 'Drink the Elixir?',
+    verb: 'Drink', method: 'drinkElixir',
     get: 'Warmth fills your body, washing every affliction away.',
     usable: scene => scene.save.energy > 0
       && (scene.save.energy < scene.getMaxEnergy() || Conditions.hasDebuffs(scene.save)),
   },
   healing_potion: {
-    energy: 65,
-    verb: 'Drink', method: 'drinkHealingPotion', title: 'Drink the Potion of Healing?',
+    energy: 65, verb: 'Drink', method: 'drinkHealingPotion',
     get: 'A little strength returns to your limbs.',
   },
   speed_potion: {
-    durationMs: _CONSUMABLE_MINUTE_MS, movementTier: 9, buff: 'speed',
-    verb: 'Drink', title: 'Drink the Potion of Speed?',
+    durationMs: _CONSUMABLE_MINUTE_MS, movementTier: 9, buff: 'speed', verb: 'Drink',
     get: 'Warmth rushes into your legs. For a little while, your steps are light and swift.',
     used: { title: '✨ You drink the Potion of Speed',
       body: 'Warmth races down to your toes. The road slips beneath your feet.' },
   },
   protection_potion: {
-    durationMs: _CONSUMABLE_MINUTE_MS, damageMul: 0.75, buff: 'protection',
-    verb: 'Drink', title: 'Drink the Potion of Protection?',
+    durationMs: _CONSUMABLE_MINUTE_MS, damageMul: 0.75, buff: 'protection', verb: 'Drink',
     get: 'A pale ward softens the blows that reach you.',
-    used: { title: 'You drink the Potion of Protection', body: (scene, spec) => spec.get },
   },
   immortal_potion: {
-    durationMs: _CONSUMABLE_MINUTE_MS, buff: 'immortal',
-    verb: 'Drink', title: 'Drink the Potion of Immortal?',
+    durationMs: _CONSUMABLE_MINUTE_MS, buff: 'immortal', verb: 'Drink',
     get: 'For a brief while, no wound can reach you.',
-    used: { title: 'You drink the Potion of Immortal',
-      body: (scene, spec) => `Immune to all damage for ${shortDuration(spec.durationMs)}.` },
+    used: { body: (scene, spec) => `Immune to all damage for ${shortDuration(spec.durationMs)}.` },
   },
   time_potion: {
-    verb: 'Drink', method: 'drinkTimePotion', title: 'Drink the Potion of Time?',
+    verb: 'Drink', method: 'drinkTimePotion',
     get: 'Every spell falls away. Your rested belongings are ready once more.',
   },
   fire_resistance_potion: {
-    durationMs: 3 * _CONSUMABLE_MINUTE_MS, buff: 'fireResistance',
-    verb: 'Drink', title: 'Drink the Potion of Fire Resistance?',
+    durationMs: 3 * _CONSUMABLE_MINUTE_MS, buff: 'fireResistance', verb: 'Drink',
     get: 'Flames curl harmlessly around your skin.',
-    used: { title: 'You drink the Potion of Fire Resistance',
-      body: (scene, spec) => `Immune to fire for ${shortDuration(spec.durationMs)}.` },
+    used: { body: (scene, spec) => `Immune to fire for ${shortDuration(spec.durationMs)}.` },
   },
   flight_potion: {
-    durationMs: _CONSUMABLE_MINUTE_MS, liftPx: 8, buff: 'flight',
-    verb: 'Drink', title: 'Drink the Potion of Flight?',
+    durationMs: _CONSUMABLE_MINUTE_MS, liftPx: 8, buff: 'flight', verb: 'Drink',
     get: 'Float above harmful floors, holes and fire. Gases still reach you.',
-    used: { title: 'You drink the Potion of Flight',
-      body: (scene, spec) => `${spec.get} Lasts ${shortDuration(spec.durationMs)}.` },
+    used: { body: (scene, spec) => `${spec.get} Lasts ${shortDuration(spec.durationMs)}.` },
   },
   shrinking_potion: {
-    durationMs: 3 * _CONSUMABLE_MINUTE_MS, scaleMul: 0.5, maxHpMul: 0.5, meleeDamageMul: 0.5, visionCells: 1, buff: 'shrinking',
-    verb: 'Drink', title: 'Drink the Potion of Shrinking?',
+    durationMs: 3 * _CONSUMABLE_MINUTE_MS, scaleMul: 0.5, maxHpMul: 0.5, meleeDamageMul: 0.5, visionCells: 1, buff: 'shrinking', verb: 'Drink',
     get: 'You dwindle beneath the grass, small and easily overlooked.',
-    used: { title: 'You drink the Potion of Shrinking',
-      body: (scene, spec) => `Half size, maximum HP and melee damage; +${spec.visionCells} stealth for ${shortDuration(spec.durationMs)}.` },
+    used: { body: (scene, spec) => `Half size, maximum HP and melee damage; +${spec.visionCells} stealth for ${shortDuration(spec.durationMs)}.` },
   },
   giant_potion: {
-    durationMs: 3 * _CONSUMABLE_MINUTE_MS, damageBonus: 5, maxHpBonus: 100, scaleMul: 1.5, buff: 'giant',
-    verb: 'Drink', title: 'Drink the Potion of Giant?',
+    durationMs: 3 * _CONSUMABLE_MINUTE_MS, damageBonus: 5, maxHpBonus: 100, scaleMul: 1.5, buff: 'giant', verb: 'Drink',
     get: 'Your body rises tall, and strength swells through your limbs.',
-    used: { title: 'You drink the Potion of Giant',
-      body: (scene, spec) => `+${spec.maxHpBonus} maximum HP and +${spec.damageBonus} melee damage for ${shortDuration(spec.durationMs)}.` },
+    used: { body: (scene, spec) => `+${spec.maxHpBonus} maximum HP and +${spec.damageBonus} melee damage for ${shortDuration(spec.durationMs)}.` },
   },
   shielding_potion: {
-    durationMs: _CONSUMABLE_MINUTE_MS, damageMul: 0.5, buff: 'shield',
-    verb: 'Drink', title: 'Drink the Potion of Shielding?',
+    durationMs: _CONSUMABLE_MINUTE_MS, damageMul: 0.5, buff: 'shield', verb: 'Drink',
     get: 'A shimmering veil softens the blows of beasts.',
     used: { title: '✨ You drink the Potion of Shielding',
       body: 'A cool shimmer settles over your skin, taking the sting from claw and fang.' },
   },
   bones_scroll: {
-    durationMs: _CONSUMABLE_MINUTE_MS, summonKind: 'summoned_skeleton', buff: 'skeleton',
-    verb: 'Read', title: 'Read the Scroll of Bones?',
+    durationMs: _CONSUMABLE_MINUTE_MS, summonKind: 'summoned_skeleton', buff: 'skeleton', verb: 'Read',
     get: 'A bone-white guardian rises to fight beside you.',
-    used: { title: 'You read the Scroll of Bones', body: (scene, spec) => spec.get },
   },
   wraith_scroll: {
-    durationMs: _CONSUMABLE_MINUTE_MS, summonKind: 'summoned_wraith', buff: 'wraith',
-    verb: 'Read', title: 'Read the Scroll of the Wraith?',
+    durationMs: _CONSUMABLE_MINUTE_MS, summonKind: 'summoned_wraith', buff: 'wraith', verb: 'Read',
     get: 'A cold shade slips from the ink to hunt your foes.',
-    used: { title: 'You read the Scroll of the Wraith', body: (scene, spec) => spec.get },
   },
   // THE SERPENT IDOLS raise a boss (scene_boss.js, BossEncounters kind
   // 'serpent') of the idol's tier. Raising one does not spend it: a fight
   // that resets leaves the idol in the bag; only the serpent's death consumes
   // it. `method` is handed the idol's id (scene_consumables.js _useConsumable).
   ...Object.fromEntries(SERPENT_IDOLS.map(i => [i.id, {
-    method: '_useSerpentIdol',
-    verb: 'Raise', title: `Raise the ${i.name}?`,
+    method: '_useSerpentIdol', verb: 'Raise',
     get: `The ${i.name.replace(/ Idol$/, '')} coils out of the earth. Cut it down coil by coil before it slips away.`,
   }])),
   raven_scroll: {
-    durationMs: _CONSUMABLE_MINUTE_MS, buff: 'raven',
-    verb: 'Read', title: 'Read the Scroll of the Raven?',
+    durationMs: _CONSUMABLE_MINUTE_MS, buff: 'raven', verb: 'Read',
     get: 'A raven of pale smoke takes wing against your foes.',
-    used: { title: 'You read the Scroll of the Raven',
-      body: 'A raven of smoke and starlight shakes itself out of the parchment. It settles beside you, watching the beasts with hungry eyes.' },
+    used: { body: 'A raven of smoke and starlight shakes itself out of the parchment. It settles beside you, watching the beasts with hungry eyes.' },
   },
   thunder_scroll: {
-    damage: 25,
-    verb: 'Read', title: 'Read the Scroll of Thunder?',
+    damage: 25, verb: 'Read',
     get: 'Thunder breaks over the foes before you.',
   },
   // THE SCROLL OF MOONBEAM (T6): for `durationMs` an instant beam runs
@@ -1867,50 +1823,42 @@ const CONSUMABLE_SPEC = {
   // takes `dps` a second, armour or no, however many stand in the line. The
   // timer is the `moonbeam` Buffs row; a second reading extends it.
   moonbeam_scroll: {
-    durationMs: 8000, dps: 10, rangeCells: 6, widthCells: 0.8,
-    verb: 'Cast', method: 'useMoonbeamScroll', title: 'Cast the Scroll of Moonbeam?',
+    durationMs: 8000, dps: 10, rangeCells: 6, widthCells: 0.8, verb: 'Cast', method: 'useMoonbeamScroll',
     get: 'For eight seconds a beam of moonlight runs from your hand the way you face, burning through every foe in its line.',
   },
   blight_potion: {
-    durationMs: _CONSUMABLE_MINUTE_MS, radiusCells: 1.5, damagePerSecond: 2, buff: 'blight',
-    verb: 'Drink', title: 'Drink the Potion of Blight?',
+    durationMs: _CONSUMABLE_MINUTE_MS, radiusCells: 1.5, damagePerSecond: 2, buff: 'blight', verb: 'Drink',
     get: 'A sickly haze clings to you, withering foes that stray too close.',
     used: { title: '✨ You drink the Potion of Blight',
       body: 'A crimson haze seeps from your skin. Nearby beasts shudder in its wake.' },
   },
   revival_potion: {
-    energyFrac: 0.30,
-    verb: 'Drink', method: 'drinkRevivePotion', title: 'Drink the Potion of Revival?',
+    energyFrac: 0.30, verb: 'Drink', method: 'drinkRevivePotion',
     get: 'A faint pulse calls you back to your feet.',
     usable: scene => Combat.playerDowned(scene.save.energy),
   },
   resurrection_potion: {
-    energyFrac: 0.60,
-    verb: 'Drink', method: 'drinkRevivePotion', title: 'Drink the Potion of Resurrection?',
+    energyFrac: 0.60, verb: 'Drink', method: 'drinkRevivePotion',
     get: 'A deep warmth calls you back to your feet.',
     usable: scene => Combat.playerDowned(scene.save.energy),
   },
   dragon_powder: {
-    durationMs: _CONSUMABLE_MINUTE_MS, movementTier: 8, damageMul: 2, buff: 'dragon',
-    verb: 'Use', title: 'Use the Dragon Powder?',
+    durationMs: _CONSUMABLE_MINUTE_MS, movementTier: 8, damageMul: 2, buff: 'dragon', verb: 'Use',
     get: 'The powder lets you soar in dragon form, for a short time.',
     used: { art: 'event_dragon_powder', title: '🐉 You toss the Dragon Powder',
       body: 'Scales ripple across your skin. Heat swells in your chest, and the ground shakes beneath your claws.' },
   },
   growth_powder: {
-    get radiusM() { return CONSUMABLE_SPEC.rainberry.radiusM; },
-    verb: 'Use', method: 'useGrowthPowder', title: 'Use the Growth Powder?',
+    get radiusM() { return CONSUMABLE_SPEC.rainberry.radiusM; }, verb: 'Use', method: 'useGrowthPowder',
     get: 'Everything growing around you finishes its season of waiting at once.',
   },
   shadow_powder: {
-    durationMs: 3 * _CONSUMABLE_MINUTE_MS, buff: 'shadow',
-    verb: 'Use', title: 'Use the Shadow Powder?',
+    durationMs: 3 * _CONSUMABLE_MINUTE_MS, buff: 'shadow', verb: 'Use',
     get: 'The shadows gather around you, hiding you from hungry eyes — and muffling your own strikes.',
     used: { title: '🌑 You cast the Shadow Powder', body: 'The dark folds around you. Hungry eyes pass you by.' },
   },
   frost_powder: {
-    durationMs: 30 * 1000,
-    verb: 'Use', title: 'Use the Frost Powder?',
+    durationMs: 30 * 1000, verb: 'Use',
     get: 'Frost closes around the foes within your reach.',
   },
   torch: {
@@ -1919,7 +1867,7 @@ const CONSUMABLE_SPEC = {
     // closer by the larger of these: cooldownCutMs, or cooldownCutFrac of
     // what that timer has left (PlayerTime.shortenItemCooldowns).
     cooldownCutMs: 5000, cooldownCutFrac: 0.05,
-    verb: 'Light', title: 'Light the Torch?', art: 'torch_light',
+    verb: 'Light', art: 'torch_light',
     get: scene => scene.isTorchActive()
       ? 'Fresh flame feeds the light already around you.'
       : 'Firelight opens the dark around you.',
@@ -1927,11 +1875,9 @@ const CONSUMABLE_SPEC = {
       body: 'The flame takes with a soft roar. Shadows retreat beyond the reach of your footsteps. Your resting belongings stir sooner.' },
   },
   evertorch: {
-    durationMs: 120 * _CONSUMABLE_MINUTE_MS, radiusMul: 2, buff: 'evertorch',
-    verb: 'Light', title: 'Light the Lantern?',
+    durationMs: 120 * _CONSUMABLE_MINUTE_MS, radiusMul: 2, buff: 'evertorch', verb: 'Light',
     get: 'Light the wick and carry its glow into the dark.',
-    used: { title: 'You light the Lantern',
-      body: 'A steady blue flame takes hold behind the glass. You lift the handle and carry its light into the dark.' },
+    used: { body: 'A steady blue flame takes hold behind the glass. You lift the handle and carry its light into the dark.' },
   },
   // Starflower — the rare glowing bloom, held up like a torch: the Torch's
   // own minutes and reach (DERIVED off its row, never retyped), but a softer,
@@ -1974,35 +1920,11 @@ function charmFeedMs(kind, spec = CONSUMABLE_SPEC.goldenberry.charmsFoe) {
   return Math.max(0, spec.minuteMs - tier * tier * spec.tierSquaredMs);
 }
 
-// The throwables' button (see the rows): one install, read at click time.
-for (const [id, row] of Object.entries(CONSUMABLE_SPEC)) {
-  if (!row.throwable) continue;
-  row.usable = scene => scene.canThrowItem(id);
-  row.disabled = scene => !scene.canThrowItem(id);
-  row.label = scene => scene.throwActionLabel();
-}
-// Every tome rests TOME_COOLDOWN_MS after a reading (owner, Oct 2026) unless
-// its row names its own `cooldownMs`; how many may rest at once is
-// Gear.spellSlots (the amulet).
-const TOME_COOLDOWN_MS = 60 * 60 * 1000;
-for (const [id, row] of Object.entries(CONSUMABLE_SPEC)) {
-  if (id.startsWith('tome_')) row.cooldownMs ??= TOME_COOLDOWN_MS;
-}
-// The tomes' button (a `cooldownMs` row read with the Read verb): a tap reads
-// it outright, no confirm (owner, Oct 2026); while its rest or full spell
-// slots hold (scene._tomeWait) the button greys and counts the wait down in place.
-for (const [id, row] of Object.entries(CONSUMABLE_SPEC)) {
-  if (!(row.cooldownMs > 0 && row.verb === 'Read')) continue;
-  row.immediate = true;
-  row.disabled = scene => !!scene._tomeWait?.(id);
-  row.label = scene => { const w = scene._tomeWait?.(id); return w ? `Read · ${shortDuration(w.ms)}` : 'Read'; };
-}
-
 // The scroll wands' Cast button: a tap casts outright, no confirm, like a
 // tome's Read; while the wand rests the button greys and counts it down.
 for (const [id, w] of Object.entries(WAND_SPEC)) {
   if (!w.of) continue;
-  CONSUMABLE_SPEC[id] = { wand: w.of, verb: 'Cast', title: `Cast the ${w.name}?`, immediate: true,
+  CONSUMABLE_SPEC[id] = { wand: w.of, verb: 'Cast', immediate: true,
     get: w.blurb,
     usable: scene => scene.wandUsable(id),
     disabled: scene => !scene.wandUsable(id),
@@ -2010,6 +1932,36 @@ for (const [id, w] of Object.entries(WAND_SPEC)) {
       const wait = wandReadyIn(scene.save, id);
       return wait > 0 ? `Cast · ${shortDuration(wait)}` : `Cast · ${wandChargesLeft(scene.save, id)}`;
     } };
+}
+
+// Every tome rests TOME_COOLDOWN_MS after a reading (owner, Oct 2026) unless
+// its row names its own `cooldownMs`; how many may rest at once is
+// Gear.spellSlots (the amulet). Install shared throwable/tome/buff defaults once.
+const TOME_COOLDOWN_MS = 60 * 60 * 1000;
+for (const [id, row] of Object.entries(CONSUMABLE_SPEC)) {
+  const name = ITEM_BY_ID[id]?.name;
+  if (row.throwable) {
+    row.usable = scene => scene.canThrowItem(id);
+    row.disabled = scene => !scene.canThrowItem(id);
+    row.label = scene => scene.throwActionLabel();
+  }
+  if (id.startsWith('tome_')) {
+    row.verb ??= 'Read';
+    row.usable ??= scene => scene.tomeUsable(id);
+    row.cooldownMs ??= TOME_COOLDOWN_MS;
+    if (row.tome?.of) row.tome.mul ??= TOME_MUL;
+  }
+  if (row.verb && name) row.title ??= `${row.verb} the ${name}?`;
+  if (row.buff && row.verb && !row.tome) {
+    row.used ??= {};
+    row.used.title ??= `You ${row.verb.toLowerCase()} the ${name}`;
+    row.used.body ??= (scene, spec) => spec.get;
+  }
+  if (row.cooldownMs > 0 && row.verb === 'Read') {
+    row.immediate = true;
+    row.disabled = scene => !!scene._tomeWait?.(id);
+    row.label = scene => { const w = scene._tomeWait?.(id); return w ? `Read · ${shortDuration(w.ms)}` : 'Read'; };
+  }
 }
 
 // Compatibility names keep existing consumers concise while the table remains
@@ -2028,8 +1980,6 @@ function isRiding(save) {
 const PRICES = {
   white_flower: 1, yellow_flower: 1, golden_flower: 10, young_fern: 1, golden_bowl: 75, bone: 1,
   pet_collar: 35, pet_guard_collar: 60, pet_fang_charm: 60, pet_rest_charm: 50,
-  field_scope: 80, compass: 0, orb: 180, goblet: 180, lucky_key: 100,
-  wood_shield: 40, metal_shield: 160, gold_shield: 500,
   // ── Seeds ────────────────────────────────────────────────
   // A seed's price is also its roll-budget divisor (chest_themes.js
   // quantity): ~TIER_VALUE[baseTier] / 5, so a same-tier roll with no
@@ -2096,11 +2046,6 @@ const PRICES = {
   sugar_potion: 8,     // T2 — two berries at a workshop
   taming_potion: 400,  // T7 — every creature's favourite, and a thrown charm
   book:  20,
-  tome_reach: 90,   // T3 — reusable sight on the shared tome cooldown
-  tome_raven: 170,  // T4 — reusable raven on the shared tome cooldown
-  tome_thunder: 300,  // T5 — a T4 thunderclap (the unique-relic curve re-prices all tomes)
-  tome_speed: 100, tome_shielding: 80, tome_healing: 70, tome_blight: 170,
-  tome_fire_wall: 170, // T4 — unique-relic pricing applies
   blank_scroll: 50,
   fireball_scroll: 120,
   explosive_flask: 100,
@@ -2142,8 +2087,6 @@ const PRICES = {
   shadow_powder: 110,  // T2 — 3 min of monsters ignoring you entirely (priced for the
                        //      effect, not the tier: the T2 butterfly is 100 too)
   frost_powder:  100,  // T3 — every enemy in reach chilled (slowed) for 30 s
-  // Initial entries are replaced by fixed-tier equipment values after gearPrice is defined.
-  stealth_ring: 0, perception_ring: 0, coin_ring: 0, invisibility_ring: 0, ember_ring: 0, vampire_ring: 0, xray_ring: 0, meteor_ring: 0, comet_ring: 0, engineer_ring: 0, regeneration_amulet: 0, vigor_amulet: 0,
   rope:          15,   // T2 — one climb up or down a level, in place (cheaper than a sapphire's brief round trip); crafted from 5 long grass, so not a money pump
   trap_disarm_kit:      20,   // T2 — permanently removes a trap; situational, not a staple
   magic_trap:    40,   // T3 — one tier-3 shot and a staff beat's hold on one foe
@@ -2323,7 +2266,6 @@ const ITEM_EFFECTS = {
   field_scope: 'Distant branches sharpen into view through its worn brass tube.',
   compass: 'A red needle turns toward treasure still hidden beneath the ground.',
   ...Object.fromEntries(Object.entries(WAND_SPEC).map(([id, w]) => [id, w.blurb])),
-  orb: CONSUMABLE_SPEC.orb.get,
   goblet: 'A little warmth gathers in its bowl after every sip.',
   lucky_key: 'Fortune seems to turn with this little golden key.',
   wood_shield: 'Old arrowheads sleep in its sturdy wooden face.',
@@ -2412,21 +2354,8 @@ const ITEM_EFFECTS = {
   tome_shielding: 'Old boards, well nailed, between you and the blow.',
   tome_healing: 'It has been read through many fevers.',
   tome_blight: 'Do not read it near the crops.',
-  tome_frost_aura: CONSUMABLE_SPEC.tome_frost_aura.get,
-  tome_fire_wall: CONSUMABLE_SPEC.tome_fire_wall.get,
   blank_scroll: 'At a workshop, remembered scrolls can be written upon this empty page.',
-  fireball_scroll: CONSUMABLE_SPEC.fireball_scroll.get,
-  explosive_flask: CONSUMABLE_SPEC.explosive_flask.get,
-  fear_scroll: CONSUMABLE_SPEC.fear_scroll.get,
-  wind_scroll: CONSUMABLE_SPEC.wind_scroll.get,
-  moonbeam_scroll: CONSUMABLE_SPEC.moonbeam_scroll.get,
-  treasure_map: CONSUMABLE_SPEC.treasure_map.get,
   magic_hammer: 'Masons say a wall raised under this hammer never stops gleaming, and the folk inside deal kindly with whoever swung it.',
-  sleep_powder: CONSUMABLE_SPEC.sleep_powder.get,
-  psychosis_powder: CONSUMABLE_SPEC.psychosis_powder.get,
-  hardworking_potion: CONSUMABLE_SPEC.hardworking_potion.get,
-  grip_potion: CONSUMABLE_SPEC.grip_potion.get,
-  stoneskin_potion: CONSUMABLE_SPEC.stoneskin_potion.get,
   poison_flask: 'Bottled venom. A purple chill creeps into whoever it touches, thrown or drunk.',
   reach_potion: 'The far horizon trembles close to the rim of this bottle.',
   antidote: 'A bitter draught to wash every affliction away.',
@@ -2447,27 +2376,17 @@ const ITEM_EFFECTS = {
   trap_disarm_kit: 'Iron tools loosen snares, barricades and spikes.',
   renovation_permit: 'A guild seal that lets masons raise a shop a rank, once the lane has remembered enough to deserve it.',
   magic_trap: 'A hungry knot of magic waits for a foe’s footfall.',
-  throwing_spear: CONSUMABLE_SPEC.throwing_spear.get,
-  javelin: CONSUMABLE_SPEC.javelin.get,
   barricade: 'Rough timber waits to bar a path. Select it, then tap empty ground to place it.',
   scarecrow: 'An empty coat watches the beds, and hungry mouths turn away.',
   acorn: 'A young timber tree waits beneath this little cap for earth and time.',
   flint_shard: 'A spark wakes a small fire inside its black heart.',
   meat: 'Its rich scent draws a dog from the edge of the path.',
   wood: 'A fire waits beneath the grain of this dry branch.',
-  speed_potion: CONSUMABLE_SPEC.speed_potion.get,
-  protection_potion: CONSUMABLE_SPEC.protection_potion.get,
-  time_potion: CONSUMABLE_SPEC.time_potion.get,
-  immortal_potion: CONSUMABLE_SPEC.immortal_potion.get,
-  fire_resistance_potion: CONSUMABLE_SPEC.fire_resistance_potion.get,
-  flight_potion: CONSUMABLE_SPEC.flight_potion.get,
-  shrinking_potion: CONSUMABLE_SPEC.shrinking_potion.get,
-  giant_potion: CONSUMABLE_SPEC.giant_potion.get,
-  shielding_potion: CONSUMABLE_SPEC.shielding_potion.get,
-  blight_potion: CONSUMABLE_SPEC.blight_potion.get,
-  dragon_powder: CONSUMABLE_SPEC.dragon_powder.get,
-  shadow_powder: CONSUMABLE_SPEC.shadow_powder.get,
 };
+// Consumables whose inventory description is their confirmation line inherit it once.
+for (const [id, row] of Object.entries(CONSUMABLE_SPEC)) {
+  if (typeof row.get === 'string' && !ITEM_EFFECTS[id]) ITEM_EFFECTS[id] = row.get;
+}
 // Raw foods hint at the nourishment a campfire brings out.
 for (const raw of Object.keys(COOKED_FOODS)) {
   ITEM_EFFECTS[raw] = ITEM_EFFECTS[raw] || 'The campfire brings out its rich, nourishing scent.';
@@ -3237,14 +3156,21 @@ function jewelryWorn(save, id) {
   if (!carriesItem(save, id)) return false;
   return !(UNIQUE_JEWELRY[id]?.equippable && save?.wornJewelry?.[id] === false);
 }
+function carriedAny(save, table, key, check = carriesItem) {
+  return Object.entries(table).some(([id, row]) => row[key] && check(save, id));
+}
+function carriedBest(save, table, pick, initial, combine = Math.max, check = carriesItem) {
+  let best = initial;
+  for (const [id, row] of Object.entries(table)) {
+    const val = typeof pick === 'function' ? pick(row) : row[pick];
+    if (val != null && check(save, id)) best = combine(best, val);
+  }
+  return best;
+}
 // The fraction a carried guild badge takes off deals with `role` (a
 // Houses.houseShopRole key), 0 without one. Read from CARRIED_ITEM_SPEC.
 function guildDiscount(save, role) {
-  if (!role) return 0;
-  for (const [id, row] of Object.entries(CARRIED_ITEM_SPEC)) {
-    if (row.guildRole === role && carriesItem(save, id)) return row.guildDiscount || 0;
-  }
-  return 0;
+  return role ? carriedBest(save, CARRIED_ITEM_SPEC, row => row.guildRole === role ? (row.guildDiscount || 0) : null, 0) : 0;
 }
 // A price or material count `n` after the guild discount for `role`. A half
 // unit rounds in the player's favour (5 bars → 4), a sub-half saving rounds
@@ -3255,45 +3181,20 @@ function guildDiscounted(save, role, n) {
   return Math.max(1, n - Math.round(n * d));
 }
 function jewelryVisionReduction(save) {
-  let cells = 0;
-  for (const [id, row] of Object.entries(UNIQUE_JEWELRY)) {
-    if (row.visionCells && carriesItem(save, id)) cells = Math.max(cells, row.visionCells);
-  }
-  if (typeof PotionEffects !== 'undefined') cells += PotionEffects.visionReduction(save);
-  return cells;
+  return carriedBest(save, UNIQUE_JEWELRY, 'visionCells', 0)
+    + (typeof PotionEffects !== 'undefined' ? PotionEffects.visionReduction(save) : 0);
 }
-function jewelryFireDamageMul(save) {
-  let mul = 1;
-  for (const [id, row] of Object.entries(UNIQUE_JEWELRY)) {
-    if (row.fireDamageMul != null && carriesItem(save, id)) mul = Math.min(mul, row.fireDamageMul);
-  }
-  return mul;
-}
+function jewelryFireDamageMul(save) { return carriedBest(save, UNIQUE_JEWELRY, 'fireDamageMul', 1, Math.min); }
 // The strongest carried melee lifesteal (the Vampire Ring), 0 without one.
-function jewelryMeleeLifesteal(save) {
-  let frac = 0;
-  for (const [id, row] of Object.entries(UNIQUE_JEWELRY)) {
-    if (row.meleeLifesteal && carriesItem(save, id)) frac = Math.max(frac, row.meleeLifesteal);
-  }
-  return frac;
-}
+function jewelryMeleeLifesteal(save) { return carriedBest(save, UNIQUE_JEWELRY, 'meleeLifesteal', 0); }
 // The worn Meteor or Comet Ring's aura spec (UNIQUE_JEWELRY `cometAura`),
 // null without one. Both worn, the longer burn (the Comet's) is the fire:
 // one aura, nothing stacks.
 function jewelryCometAura(save) {
-  let best = null;
-  for (const [id, row] of Object.entries(UNIQUE_JEWELRY)) {
-    if (row.cometAura && jewelryWorn(save, id) && (!best || row.cometAura.burnDurationMul > best.burnDurationMul)) best = row.cometAura;
-  }
-  return best;
+  return carriedBest(save, UNIQUE_JEWELRY, 'cometAura', null,
+    (a, b) => (!a || b.burnDurationMul > a.burnDurationMul) ? b : a, jewelryWorn);
 }
-function jewelryRegenIntervalMs(save) {
-  let interval = Infinity;
-  for (const [id, row] of Object.entries(UNIQUE_JEWELRY)) {
-    if (row.regenMs && carriesItem(save, id)) interval = Math.min(interval, row.regenMs);
-  }
-  return interval;
-}
+function jewelryRegenIntervalMs(save) { return carriedBest(save, UNIQUE_JEWELRY, 'regenMs', Infinity, Math.min); }
 // THE SELL RATE: what a listed price is worth when sold, before the trailer's
 // haircut below. ONE FLAT NUMBER (owner's call, Oct 2026): it used to climb
 // with the Sword relic's tier, 0.5 × base bare-handed to 1.0 × at Frost,

@@ -9,17 +9,17 @@
     assert.eq(rows('Nexus:meadow').filter(r=>r.category==='fauna').map(r=>r.kind).sort().join(','),'butterfly,rabbit');
     assert.lt(Math.abs(rows('Terrain:GRASS').find(r=>r.kind==='slime').per1000-.9527777777777778),1e-9);
   });
-  test('density tuning: all geographic signatures resolve to a live species and one declared or owned source', () => {
-    const signatures = HabitatSpawns.SIGNATURE_ENEMIES;
-    assert.eq(Object.keys(signatures).length,83);
-    for(const [key,signature] of Object.entries(signatures)) {
-      const monster=EnemyRoster.get(signature.kind);
-      assert.truthy(monster,key);assert.falsy(monster.retired,key+' cannot silently use a retired kind');
-      assert.truthy(signature.owned || rows(key).some(r=>r.category==='enemy'&&r.kind===signature.kind&&r.signature),key);
-    }
+  test('density tuning: all declared rows resolve to live species with positive rates', () => {
     for(const [key,table] of Object.entries(HabitatSpawns.DENSITY_ROWS)) {
       assert.eq(new Set(table.map(r=>r.category+':'+r.kind)).size,table.length,key+' has one row per species');
-      for(const r of table) assert.gt(r.per1000,0,key);
+      for(const r of table) {
+        assert.gt(r.per1000,0,key);
+        if (r.category === 'enemy') {
+          const monster=EnemyRoster.get(r.kind);
+          assert.truthy(monster,key+':'+r.kind);
+          assert.falsy(monster.retired,key+' cannot silently use a retired kind');
+        }
+      }
     }
   });
   test('density tuning: shoreline additions combine with sand signature without duplicating identities', () => {

@@ -52,7 +52,7 @@ test('elite: the shipping code stamps, scales, heals and pays the elite', () => 
   const app = SCENE_SRC;
   assert.inRange(SHINY_RATE.monster, 0.001, 0.5, 'monsters have a shiny rate');
   const spawn = app.slice(app.indexOf('spawnCaveCreatures(entry, tx, ty, depth) {'));
-  assert.truthy(/creatures\.push\(WorldGen\.makeCreature\(kind, wmx, wmy, id,\s*\{ shiny: EnemySpawns\.rollsElite\(entry, kind, id, wmx, wmy, cellSizeM\), habitat: habitat\.theme,/.test(spawn),
+  assert.truthy(/shiny: EnemySpawns\.rollsElite\(entry, group\.row\.kind, member\.id, seat\.x, seat\.y, cellSizeM\)/.test(spawn),
     'spawnCaveCreatures stamps shiny off the stable id at the monster rate (EnemySpawns.rollsElite)');
   // The melee formula is typed ONCE (Combat.meleeBlow: the row's dmg × powerMul
   // — elite × lair — plus the Giant bonus, times the Shrinking multiplier).
@@ -116,5 +116,5 @@ test('elite: every world enemy spawner asks the shared elite roll, not a hard-co
   assert.eq((scene.match(/depth: 0, shiny: EnemySpawns\.rollsElite\(entry, kind,/g) || []).length, 2, 'revealed and restored container foes');
   assert.truthy(/shiny: enemy && EnemySpawns\.rollsElite\(point\.entry, kind, id,/.test(ai), 'nest foes');
   assert.truthy(/shiny: EnemySpawns\.rollsElite\(entry, 'slime', id,/.test(ai), 'fished slimes');
-  assert.truthy(/shiny: root\.EnemySpawns\.rollsElite\(entry, creature\.kind, childId,/.test(String(EnemyHabitats.registerDensityEncounter)), 'party extras');
+  assert.truthy(/shiny: root\.EnemySpawns\.rollsElite\(entry, creature\.kind, childId,/.test(String(EnemyHabitats.scaleDensityEncounter)), 'party extras');
 });

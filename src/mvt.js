@@ -153,38 +153,17 @@
     return f;
   }
 
-  function decodeLayer(r, end) {
-    const layer = { name: '', extent: 4096, features: [], keys: [], values: [] };
-    // Two-pass: protobuf fields can come in any order, but in practice MVT puts name first.
-    // We'll collect into the layer struct as we go. Tag values reference layer.keys/values,
-    // so we have to be careful — values may appear after features. We handle this by storing
-    // raw feature byte spans and parsing features at the end.
-    const featSpans = [];
-    while (r.pos < end) {
-      const k = r.readVarint(); const tag = k >> 3, wire = k & 7;
-      if (tag === 1) layer.name = r.readString();
-      else if (tag === 2 && wire === 2) {
-        const l = r.readLen(); featSpans.push([r.pos, r.pos + l]); r.pos += l;
-      } else if (tag === 3) layer.keys.push(r.readString());
-      else if (tag === 4) layer.values.push(readValue(r));
-      else if (tag === 5) layer.extent = r.readVarint();
-      else r.skip(wire);
-    }
-    for (const [a, b] of featSpans) {
-      const sub = new Reader(r.buf);
-      sub.pos = a;
-      layer.features.push(decodeFeature(sub, b, layer.keys, layer.values));
-    }
-    return layer;
-  }
-
-  // The same decode, in steps. A real map tile carries 13-14 layers and
+  // Decode a layer in steps. A real map tile carries 13-14 layers and
   // thousands of features between them, and as one call that was measured at
   // 3.4 s of frozen main thread on an iPhone — the single longest block in a
-  // boot trace. Yields between layers and every few hundred features; the
-  // driver below decides when a yield is actually worth taking.
+  // boot trace. Yields between layers and every few hundred features;
+  // decodeTileSliced decides when a yield is worth taking, while decodeTile
+  // drains the same generator synchronously.
   function* decodeLayerSteps(r, end) {
-    const layer = { name: '', extent: 4096, keys: [], values: [], features: [] };
+    const layer = { name: '', extent: 4096, features: [], keys: [], values: [] };
+    // Two-pass: protobuf fields can come in any order, and tag values reference
+    // layer.keys/values which may appear after features. Store raw feature byte
+    // spans and parse features at the end.
     const featSpans = [];
     // Header field count: yield periodically so a layer with huge key/value
     // runs cannot hold the thread. 511 matches the per-feature cadence below.
@@ -195,20 +174,6 @@
       if (tag === 1 && wire === 2) layer.name = r.readString();
       else if (tag === 5) layer.extent = r.readVarint();
       else if (tag === 3 && wire === 2) layer.keys.push(r.readString());
-      // NOT `const l = r.readVarint(); readValue(r, r.pos + l)` — readValue()
-      // reads its OWN length prefix as its first statement (see readValue
-      // above / decodeLayer's tag-4 case, which calls it the same way). Pre-
-      // consuming a length here and then ignoring the unused 2nd arg left
-      // readValue reading the Value submessage's first field-tag byte as if
-      // IT were a length, misaligning `r.pos` for every field after it in
-      // this layer's header — keys/values/extent parsed afterward all came
-      // out wrong (or the layer's own bounds were miscomputed). Confirmed via
-      // scratchpad repro: a value-bearing layer decoded through decodeLayer
-      // (sync) matched by eye; the same bytes through decodeLayerSteps (this
-      // function — the path worldgen.js actually calls, since it prefers
-      // decodeTileSliced whenever it exists) came back with wrong `values`
-      // and every feature defaulted to {id:0,type:0,tags:{},geom:[]}. Pinned
-      // by the decodeTileSliced-vs-decodeTile parity test in mvt.test.js.
       else if (tag === 4 && wire === 2) layer.values.push(readValue(r));
       else if (tag === 2 && wire === 2) { const l = r.readLen(); featSpans.push([r.pos, r.pos + l]); r.pos += l; }
       else r.skip(wire);
@@ -261,16 +226,11 @@
   function decodeTile(bytes) {
     // Raw protobuf only — no gzip sniffing here. The browser's fetch already
     // undoes a Content-Encoding: gzip response before the bytes reach us.
-    const r = new Reader(bytes);
-    const layers = [];
-    while (r.pos < r.len) {
-      const k = r.readVarint(); const tag = k >> 3, wire = k & 7;
-      if (tag === 3 && wire === 2) {
-        const l = r.readLen();
-        layers.push(decodeLayer(r, r.pos + l));
-      } else r.skip(wire);
+    const it = decodeTileSteps(bytes);
+    for (;;) {
+      const res = it.next();
+      if (res.done) return res.value;
     }
-    return layers;
   }
 
   global.MVT = { decodeTile, decodeTileSliced };

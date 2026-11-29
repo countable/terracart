@@ -25,16 +25,10 @@ test('selected item art: every chosen icon resolves to a registered, correctly s
   }
 });
 
-test('selected item art: both approved flask choices survive packing and defaults are stable', () => {
-  for (const [id, ids] of Object.entries({
-    explosive_flask: ['ALT-0758', 'ALT-0276'],
-    poison_flask: ['ALT-0609', 'ALT-0284'],
-  })) {
-    const choices = SelectedItemArt.alternatives[id];
-    assert.eq(choices.map(c => c.alternativeId).join(','), ids.join(','));
-    assert.eq(inventoryIconSource(id).frame, choices[0].frame, `${id}: first choice is default`);
-    assert.falsy(choices[0].frame === choices[1].frame, `${id}: both crops remain available`);
-  }
+test('selected item art: default frames are stable and runtime omits dead alternatives', () => {
+  assert.eq(SelectedItemArt.alternatives, undefined, 'dead alternatives payload is omitted from runtime');
+  assert.falsy(inventoryIconSource('explosive_flask').frame === inventoryIconSource('poison_flask').frame,
+    'flask defaults stay distinct');
   assert.eq(inventoryIconSource('resurrection_potion').frame,
     inventoryIconSource('taming_potion').frame, 'same approved ALT-0603 occupies one frame');
 });

@@ -232,44 +232,27 @@
   function isSurfaceResident(creature) {
     return !!(creature?._surfaceSpawn || creature?._habitatSpawn || creature?.lair);
   }
+  const OVERLAY_FLAGS = ['_homeFaunaInactive', '_busyRoadInactive', '_rareVisibilityInactive'];
   function surfaceActive(scene, creature) {
     if (!creature) return true;
-    if (creature._rareVisibilityInactive) {
-      creature._surfaceInactive = creature._surfaceInactiveBeforeRare;
-      delete creature._surfaceInactiveBeforeRare;
-      delete creature._rareVisibilityInactive;
-    }
     // Remove only this overlay's stamp before recomputing other policies.
     // A pre-existing inactive reason survives leaving Home or entering a cave.
-    if (creature._homeFaunaInactive) {
-      creature._surfaceInactive = creature._surfaceInactiveBeforeHomeFauna;
-      delete creature._surfaceInactiveBeforeHomeFauna;
-      delete creature._homeFaunaInactive;
-    }
-    if (creature._busyRoadInactive) {
-      creature._surfaceInactive = creature._surfaceInactiveBeforeBusyRoad;
-      delete creature._surfaceInactiveBeforeBusyRoad;
-      delete creature._busyRoadInactive;
+    if (OVERLAY_FLAGS.some(flag => creature[flag])) {
+      creature._surfaceInactive = creature._surfaceInactiveBase;
+      delete creature._surfaceInactiveBase;
+      for (const flag of OVERLAY_FLAGS) delete creature[flag];
     }
     const active = surfaceEnemyActive(scene, creature);
-    if (!homeFaunaAllows(scene, creature)) {
-      creature._surfaceInactiveBeforeHomeFauna = creature._surfaceInactive;
-      creature._homeFaunaInactive = true;
+    const hide = flag => {
+      creature._surfaceInactiveBase = creature._surfaceInactive;
+      creature[flag] = true;
       creature._surfaceInactive = true;
       return false;
-    }
-    if (!busyRoadAllows(scene, creature)) {
-      creature._surfaceInactiveBeforeBusyRoad = creature._surfaceInactive;
-      creature._busyRoadInactive = true;
-      creature._surfaceInactive = true;
-      return false;
-    }
-    if (root.RareEncounters?.isEncounter(creature) && !root.RareEncounters.eligible(scene, creature)) {
-      creature._surfaceInactiveBeforeRare = creature._surfaceInactive;
-      creature._rareVisibilityInactive = true;
-      creature._surfaceInactive = true;
-      return false;
-    }
+    };
+    if (!homeFaunaAllows(scene, creature)) return hide('_homeFaunaInactive');
+    if (!busyRoadAllows(scene, creature)) return hide('_busyRoadInactive');
+    if (root.RareEncounters?.isEncounter(creature) && !root.RareEncounters.eligible(scene, creature))
+      return hide('_rareVisibilityInactive');
     return active && !creature._surfaceInactive;
   }
   function surfaceEnemyActive(scene, creature) {
@@ -317,34 +300,21 @@
       && (depth >= root.WorldGen.LAVA_DEPTH || !['red_demon', 'purple_demon', 'armoured_demon', 'fiend', 'succubus', 'hell_brute'].includes(row.id))
       && (row.id !== 'red_dragon' || floorHabitat === 'dragon'));
   }
-  // Giants share at most 5% of the total bag, regardless of how many are added.
   function caveKind(depth, r, context) {
     const eligible = caveRows(depth, context);
-    const habitat = root.WorldGen.floorProfile(depth).enemyHabitat;
-    const weights = root.EnemyHabitats.FAMILY_WEIGHTS[habitat];
-    const giants = eligible.filter(row => row.variantType === 'Giant');
-    const ordinary = eligible.filter(row => row.variantType !== 'Giant');
-    const giantChance = giants.length && ordinary.length ? 0.05 : (giants.length ? 1 : 0);
-    const giant = r < giantChance;
-    const pool = giant ? giants : ordinary;
-    const local = giant ? r / giantChance : (r - giantChance) / (1 - giantChance);
-    return pick(pool.map(row => ({ row, weight: weights?.[row.id] ?? row.cave.weight })), local)?.id || null;
+    const weights = root.EnemyHabitats.FAMILY_WEIGHTS[root.WorldGen.floorProfile(depth).enemyHabitat];
+    return pick(eligible.map(row => ({ row, weight: weights?.[row.id] ?? row.cave.weight })), r)?.id || null;
   }
   // A floor row's own creatureRate (the sewer's teeming vermin) wins over
   // the depth formula.
   const caveDensityRate = depth => root.WorldGen.floorProfile(depth).creatureRate
     ?? Math.min(7.84, 2.94 + .49 * Math.max(0, depth - 1));
   function caveDensityRows(depth, context) {
-    const eligible = caveRows(depth, context), habitat = root.WorldGen.floorProfile(depth).enemyHabitat;
-    const weights = root.EnemyHabitats.FAMILY_WEIGHTS[habitat];
-    const giants = eligible.filter(row => row.variantType === 'Giant');
-    const ordinary = eligible.filter(row => row.variantType !== 'Giant');
-    const giantShare = giants.length && ordinary.length ? .05 : giants.length ? 1 : 0;
-    return [[ordinary, 1 - giantShare], [giants, giantShare]].flatMap(([pool, share]) => {
-      const weight = row => Math.max(0, weights?.[row.id] ?? row.cave.weight);
-      const total = pool.reduce((sum, row) => sum + weight(row), 0);
-      return total ? pool.map(row => ({ kind: row.id, per1000: caveDensityRate(depth) * share * weight(row) / total })) : [];
-    });
+    const eligible = caveRows(depth, context);
+    const weights = root.EnemyHabitats.FAMILY_WEIGHTS[root.WorldGen.floorProfile(depth).enemyHabitat];
+    const weight = row => Math.max(0, weights?.[row.id] ?? row.cave.weight);
+    const total = eligible.reduce((sum, row) => sum + weight(row), 0);
+    return total ? eligible.map(row => ({ kind: row.id, per1000: caveDensityRate(depth) * weight(row) / total })) : [];
   }
   function surfaceId(tx, ty, cx, cy) { return root.WorldGen.cellId('enemy', tx, ty, cx, cy); }
   function caveId(depth, tx, ty, cx, cy) { return root.WorldGen.cellId(`enemy_cave_${depth}`, tx, ty, cx, cy); }
@@ -380,21 +350,6 @@
       && BossEncounters.active(save, root.EnemyRoster.get(c.kind)?.boss, c.boss);
     return !c.castle || (!!save && !!root.Houses?.citadelBattleActive(save, c.castle));
   }
-  // Legacy IDs encode ordinal seats (pack) or cells (roamers). Match either
-  // suffix without tying a persistent defeat to the newly selected species.
-  function legacyCaveDefeats(caught, depth, tx, ty) {
-    const pack = new Set(), cells = new Set();
-    const suffix = `_${depth}_${tx}_${ty}_`;
-    for (const id of caught) {
-      if (!id.startsWith('mon_')) continue;
-      const at = id.lastIndexOf(suffix);
-      if (at < 0) continue;
-      const seat = id.slice(at + suffix.length);
-      if (/^\d+$/.test(seat)) pack.add(Number(seat));
-      else if (/^r\d+_\d+$/.test(seat)) cells.add(seat.slice(1));
-    }
-    return { pack, cells };
-  }
   // AN ELITE, OR NOT: an eligible kind at the world's elite rate (off the
   // stable id), never within ELITE_STAIR_CLEAR_CELLS of one of the tile's
   // GENERATED staircases, so whoever comes up or down a stair meets the
@@ -410,7 +365,7 @@
       && Math.hypot(o.x - x, o.y - y) <= clearM);
   }
   const caveContextAt = (entry, tx, ty, cx, cy, depth) => root.EnemyHabitats.caveAt(entry, tx, ty, cx, cy, depth);
-  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, legacyCaveDefeats, ELITE_STAIR_CLEAR_CELLS, rollsElite };
+  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, ELITE_STAIR_CLEAR_CELLS, rollsElite };
   root.EnemySpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

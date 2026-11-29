@@ -28,7 +28,7 @@ test('scene art: every road and path identity has its own shipped painting and t
     const size = webpDims(`assets/art/${art}.webp`);
     assert.truthy(size, `${row.title} has shipped art`);
     assert.truthy(Math.abs(size.w / size.h - 4 / 3) < .01, `${art} is 4:3`);
-    assert.truthy(ART_THUMBS_SRC.includes(art + ": 'data:image/webp;base64,"), `${art} has a loading thumbnail`);
+    assert.truthy(new RegExp(`^  ${art}: '#[0-9a-f]{6}',$`, 'm').test(ART_THUMBS_SRC), `${art} has a loading tone`);
   }
 });
 
@@ -76,7 +76,7 @@ test('scene art: shared crop above fitted copy without scrolling', () => {
   assert.truthy(region.includes("viewport.className = 'modal-copy'") && region.includes('viewport.appendChild(into)'), 'copy has its own fitted viewport below the art');
   assert.truthy(region.includes('overflow-y:auto;'), 'all overflowing dialog copy scrolls');
   assert.truthy(region.includes("art ? 'margin:0;flex:0 0 auto;'"), 'copy follows the image region, including ceremonies');
-  assert.truthy(region.includes('spacer.append(mosaicLayer, artLayer)'), 'painting and mosaic share the crop above copy');
+  assert.truthy(region.includes('spacer.append(toneLayer, artLayer)'), 'painting and tone backdrop share the crop above copy');
   assert.truthy(shell.includes("backgroundSize = kind === 'story' ? 'cover' : '100% auto'"), 'crop scales uniformly without distortion');
   assert.truthy(shell.includes("backgroundPosition = 'center top'"), 'tall assets lose their bottom, keeping the subject');
   assert.falsy(/ART_BAND_|ART_DETAIL_FRAC|ART_FRAME_ASPECT|readShape/.test(shell), 'no legacy band layout or load-time shape switching');
@@ -119,11 +119,11 @@ test('scene art: reprocessing uses approved masters and never falls back when mi
 });
 
 test('scene art: the hero becomes a bare label chip — no emoji, no sprite', () => {
-  const i = shell.indexOf('if (k && art) {');
+  const i = shell.indexOf('if (kRow && art) {');
   assert.truthy(i > 0, 'the art branch of the kind header');
-  const branch = shell.slice(i, shell.indexOf('} else if (k) {', i));
-  assert.truthy(/kindLabel \?\? k\.label/.test(branch), 'the label');
-  assert.falsy(/k\.icon/.test(branch), 'no emoji glyph');
+  const branch = shell.slice(i, shell.indexOf('} else if (kRow) {', i));
+  assert.truthy(/kindLabel \?\? kRow\.label/.test(branch), 'the label');
+  assert.falsy(/kRow\.icon/.test(branch), 'no emoji glyph');
   assert.falsy(/kindIcon/.test(branch), 'the painting is the picture; no sprite in the corner');
 });
 
@@ -175,9 +175,7 @@ test('cave story: the first descent below the surface tells its story, once', ()
     'only after the descent actually happened (not on a refused one)');
 });
 
-test('pixel resolve: every dialog painting has an inline thumbnail', () => {
-  const keys = new Set([...ART_THUMBS_SRC.matchAll(/^  (\w+): 'data:image\/webp;base64,[A-Za-z0-9+/=]+',$/gm)].map((m) => m[1]));
-  const cutKeys = new Set([...ART_THUMBS_SRC.matchAll(/^  (\w+): \[$/gm)].map((m) => m[1]));
+test('scene art tone: every dialog painting has an inline tone and aspect', () => {
   const tones = new Set([...ART_THUMBS_SRC.matchAll(/^  (\w+): '#[0-9a-f]{6}',$/gm)].map((m) => m[1]));
   const aspects = Object.fromEntries([...ART_THUMBS_SRC.matchAll(/^  (\w+): ([0-9.]+),$/gm)].map(m => [m[1], Number(m[2])]));
   const used = new Set();
@@ -190,31 +188,21 @@ test('pixel resolve: every dialog painting has an inline thumbnail', () => {
   for (const stem of used) {
     const dims = webpDims(`assets/art/${stem}.webp`);
     assert.truthy(Math.abs(aspects[stem] - dims.w / dims.h) < 0.001, `${stem} has current aspect metadata`);
-    assert.truthy(keys.has(stem), `${stem} has a thumbnail (node tools/art_thumbs.js)`);
     assert.truthy(tones.has(stem), `${stem} has a tone`);
-    assert.truthy(cutKeys.has(stem), `${stem} has its baked resolve cuts`);
   }
-  // ~1KB/piece: the 22×28 thumbnail plus its three coarser resolve cuts. The
-  // cuts are baked rather than cut at runtime (toDataURL was ~200 ms), so
-  // they ride here; keep the file this small — it loads with the code. The
-  // cap tracks the piece count rather than a fixed number (about 850 bytes a
-  // piece), so it grows only when paintings are actually added.
-  assert.truthy(ART_THUMBS_SRC.length < keys.size * 950, 'the thumbnails stay small — they load with the code');
+  assert.falsy(/ART_THUMBS|ART_CUTS|data:image\/webp;base64/.test(ART_THUMBS_SRC), 'base64 mosaic payload is removed');
+  assert.truthy(ART_THUMBS_SRC.length < tones.size * 120, 'aspect and tone metadata stay compact');
 });
 
-test('pixel resolve: an uncached painting resolves out of its tone, then fades in', () => {
+test('scene art tone: an uncached painting fades in cleanly over its solid tone', () => {
   const src = MODAL_SHELL_SRC_TEXT;
   assert.truthy(/ART_TONES\[art\]/.test(src), 'it opens on the painting\'s solid tone');
-  assert.truthy(/const ART_CUT_WIDTHS = \[3,6,11,22\];/.test(ART_THUMBS_SRC), 'coarse to fine, ending on the thumbnail');
-  assert.truthy(/const cuts = mosaicCuts\(art\);/.test(src), 'the cuts are the baked ones');
-  assert.falsy(/toDataURL/.test(src), 'nothing is cut at runtime — toDataURL was ~200 ms of main thread');
-  assert.truthy(/modal-art-waiting/.test(src) && /\.modal-art-waiting \{ animation: modal-art-breathe/.test(INDEX_HTML_SRC),
-    'the last cut breathes while it still waits');
+  assert.falsy(/mosaicCuts|RESOLVE_STEP_MS|toDataURL/.test(src), 'no multi-step mosaic timers or runtime readbacks');
   assert.truthy(/if \(img\.complete\) \{\s*artLayer\.style\.opacity = '1';/.test(src), 'a cached painting is simply there');
-  assert.truthy(/img\.onload = \(\) => \{\s*timers\.forEach\(clearTimeout\);/.test(src), 'on load the steps stop');
+  assert.truthy(/img\.onload = \(\) => \{\s*artLayer\.style\.opacity = '1';\s*\};/.test(src), 'an uncached painting fades in on load');
   assert.truthy(/position:relative;z-index:1;/.test(src), 'the copy sits above the art layers');
   assert.truthy(INDEX_HTML_SRC.indexOf('src/art_thumbs.js') < INDEX_HTML_SRC.indexOf('src/modal_shell.js'),
-    'index.html loads the thumbnails before the shell');
+    'index.html loads the tones before the shell');
 });
 
 test('preload: paintings keep their on-demand address without joining the icon warmup', () => {

@@ -99,13 +99,12 @@ def outputs():
     sheet.save(png, format='PNG')
     runtime = {'sheet': 'selected_items', 'url': 'assets/Icons/SelectedItems/items.png',
                'cols': COLS, 'width': width, 'height': height,
-               'icons': {}, 'relics': {}, 'alternatives': {}}
+               'icons': {}, 'relics': {}}
     for selection in selections:
-        target = selection['target']
-        art = {'sheet': 'selected_items', 'frame': selection['frame']}
-        runtime['alternatives'].setdefault(target, []).append({**art, 'alternativeId': selection['alternativeId']})
         if not selection['default']:
             continue
+        target = selection['target']
+        art = {'sheet': 'selected_items', 'frame': selection['frame']}
         if target.startswith('relic:'):
             _, slot, tier = target.split(':')
             runtime['relics'].setdefault(slot, {})[tier] = art

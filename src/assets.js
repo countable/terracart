@@ -36,7 +36,6 @@ const ASSETS = {
   // One native 24px top-down steel snare frame, cropped with provenance in
   // ArtTrials/RogueObjects/manifest.json. textures.js seats it in the 32px cell.
   snare_open: { kind: 'spritesheet', path: 'assets/ArtTrials/RogueObjects/snare_open.png', frameWidth: 24, frameHeight: 24 },
-  selected_rubble: {"kind": "atlas-alias", "path": "assets/Icons/SelectedItems/items.png", "atlasKey": "selected_items", "frameWidth": 16, "frameHeight": 16, "sheetRect": {"x": 48, "y": 64, "width": 16, "height": 16}, "frameRects": {"0": {"x": 48, "y": 64, "width": 16, "height": 16}}},
   selected_mushroom: {"kind": "spritesheet", "path": "assets/ArtTrials/RogueProps/flora-selected_mushroom.png", "frameWidth": 16, "frameHeight": 16},
   selected_longgrass: {"kind": "spritesheet", "path": "assets/ArtTrials/RogueProps/flora-selected_longgrass.png", "frameWidth": 16, "frameHeight": 16},
   selected_grave_pillar: {"kind": "spritesheet", "path": "assets/ArtTrials/RogueProps/fixtures/grave.png", "frameWidth": 16, "frameHeight": 32},
@@ -87,7 +86,6 @@ const ASSETS = {
   // Potion projectiles use the same frames as inventory and shop icons.
   icon_potions: { kind: 'spritesheet', path: 'assets/Icons/Items/Potions.png', frameWidth: 16, frameHeight: 16 },
   icon_potion: { kind: 'spritesheet', path: 'assets/Icons/Items/Potion_light.png', frameWidth: 16, frameHeight: 16 },
-  icon_sugar_potion: {"kind": "atlas-alias", "path": "assets/Icons/SelectedItems/items.png", "atlasKey": "selected_items", "frameWidth": 16, "frameHeight": 16, "sheetRect": {"x": 96, "y": 64, "width": 16, "height": 16}, "frameRects": {"0": {"x": 96, "y": 64, "width": 16, "height": 16}}},
   orrin_idle: { kind: 'spritesheet', path: 'assets/NPC/Orrin_old_man_idle.png', frameWidth: 48, frameHeight: 48 },
   orrin_walk: { kind: 'spritesheet', path: 'assets/NPC/Orrin_old_man_walk.png', frameWidth: 48, frameHeight: 48 },
   npc_0_idle: { kind: 'spritesheet', path: 'assets/NPC/Citizen_woman01_idle.png', frameWidth: 48, frameHeight: 48 },
@@ -138,18 +136,8 @@ const ASSETS = {
   sheep:   { kind: 'spritesheet', path: 'assets/Farm Animals/Sheep.png', frameWidth: 16, frameHeight: 16 },
   green_dragon: {
     kind: 'spritesheet', path: 'assets/Enemy/Dragons/RedDragon.png', frameWidth: 32, frameHeight: 32,
-    onLoad: scene => {
-      const src = scene.textures.get('green_dragon').getSourceImage();
-      const canvas = document.createElement('canvas');
-      canvas.width = src.width; canvas.height = src.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(src, 0, 0);
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      recolorEnemyPixels(image.data, { shadow: '#163c28', mid: '#58a84b', highlight: '#d5ed9b' });
-      ctx.putImageData(image, 0, 0);
-      scene.textures.remove('green_dragon');
-      scene.textures.addSpriteSheet('green_dragon', canvas, { frameWidth: 32, frameHeight: 32 });
-    },
+    onLoad: scene => bakeRecoloredSheet(scene, 'green_dragon', { frameWidth: 32, frameHeight: 32 },
+      data => recolorEnemyPixels(data, { shadow: '#163c28', mid: '#58a84b', highlight: '#d5ed9b' })),
   },
   cow:     { kind: 'spritesheet', path: 'assets/Farm Animals/Female Cow Brown.png',   frameWidth: 32, frameHeight: 32 },
   // Pet body sheets — 32×32 RPG-Maker-style anim grids (4 cols × 12-13 rows).
@@ -172,23 +160,11 @@ const ASSETS = {
   crops:   {
     kind: 'spritesheet', path: 'assets/Objects/Approved/crops.png', frameWidth: 16, frameHeight: 16,
     // Source PNG has a solid white background — alpha-key near-white pixels to transparent.
-    onLoad: (scene) => {
-      const tex = scene.textures.get('crops');
-      const src = tex.getSourceImage();
-      const c = document.createElement('canvas');
-      c.width = src.width; c.height = src.height;
-      const ctx = c.getContext('2d');
-      ctx.drawImage(src, 0, 0);
-      const data = ctx.getImageData(0, 0, c.width, c.height);
-      for (let i = 0; i < data.data.length; i += 4) {
-        if (data.data[i] > 240 && data.data[i+1] > 240 && data.data[i+2] > 240) {
-          data.data[i+3] = 0;
-        }
+    onLoad: scene => bakeRecoloredSheet(scene, 'crops', { frameWidth: 16, frameHeight: 16 }, data => {
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) data[i + 3] = 0;
       }
-      ctx.putImageData(data, 0, 0);
-      scene.textures.remove('crops');
-      scene.textures.addSpriteSheet('crops', c, { frameWidth: 16, frameHeight: 16 });
-    },
+    }),
   },
   // Spring Crops sheet (224x128, 14x8 of 16x16 frames). Used by crops whose
   // art lives here (e.g. potato) — see CROP_SPRITE override below.
@@ -343,28 +319,14 @@ const ASSETS = {
   // Shell collectible uses 24px cells in the same 3×4 layout, with only
   // frame 0 occupied. The approved source is sampled at the new resolution.
   shell_sheet: { kind: 'spritesheet', path: 'assets/Icons/Fish/Sea/Creatures/Shell-24.png', frameWidth: 24, frameHeight: 24 },
-  // The Torch consumable's own 16×16 icon, drawn in the world where one lies
-  // on a cave floor to be picked up (worldgen.js caveFloorTorches →
-  // CROP_SPRITE.torch). Not the wall `torch` stake below, which is a light.
-  icon_torch:  {"kind": "atlas-alias", "path": "assets/Icons/SelectedItems/items.png", "atlasKey": "selected_items", "frameWidth": 16, "frameHeight": 16, "sheetRect": {"x": 48, "y": 80, "width": 16, "height": 16}, "frameRects": {"0": {"x": 48, "y": 80, "width": 16, "height": 16}}},
   // Shared inventory and projectile art: frame 0 faces right, frame 1 down.
   icon_throwing_spear:  { kind: 'spritesheet', path: 'assets/Icons/Items/Spear.png', frameWidth: 16, frameHeight: 16 },
   // The stronger throwing weapon keeps the spear silhouette, in cold steel.
   // Recolour source pixels so Canvas and WebGL, plus baked DOM icons, agree.
   icon_javelin: {
     kind: 'spritesheet', path: 'assets/Icons/Items/Spear.png', frameWidth: 16, frameHeight: 16,
-    onLoad: scene => {
-      const src = scene.textures.get('icon_javelin').getSourceImage();
-      const canvas = document.createElement('canvas');
-      canvas.width = src.width; canvas.height = src.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(src, 0, 0);
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      recolorEnemyPixels(image.data, { shadow: '#25445a', mid: '#70a7bc', highlight: '#e4f7ff' });
-      ctx.putImageData(image, 0, 0);
-      scene.textures.remove('icon_javelin');
-      scene.textures.addSpriteSheet('icon_javelin', canvas, { frameWidth: 16, frameHeight: 16 });
-    },
+    onLoad: scene => bakeRecoloredSheet(scene, 'icon_javelin', { frameWidth: 16, frameHeight: 16 },
+      data => recolorEnemyPixels(data, { shadow: '#25445a', mid: '#70a7bc', highlight: '#e4f7ff' })),
   },
   // Orchard fruit icons — 32×16 each, two 16×16 frames (frame 0 is the whole
   // fruit; frame 1 a slice). These are the inventory icons (items.js
@@ -407,14 +369,6 @@ const ASSETS = {
   // fruits, fish, junk pulls (boot at row 6 col 4), sticks, logs, stars.
   // Used for the fishing-junk boot (88), rare-drop star (115), and memory (116).
   pickup:      { kind: 'spritesheet', path: 'assets/Objects/Pickup_Items.png', frameWidth: 16, frameHeight: 16 },
-  // Wood logs — 48×16 sheet, 3 frames of 16×16 (brown / grey / amber
-  // bark variants with little green sprigs). Sliced out of Sprites/
-  // 7_Pickup_Items_16x16.png row 8 cols 0-2 — the bottom row of the
-  // OBJECTS section. The previous wood.png (4-frame stack-growth pile
-  // from Sprites/unused/Objects/Props/wood.png) had water tinting in it
-  // that read poorly on grass. Renderer picks frame = min(2, qty - 1)
-  // so the variant cycles with stack size. Inventory icon uses frame 2.
-  wood:        {"kind": "spritesheet", "path": "assets/ArtTrials/RogueProps/containers/wood.png", "frameWidth": 16, "frameHeight": 16},
   // Themed-house sprites (sliced top-left out of NPC house sheets in
   // Sprites/unused/Objects/Exterior/Houses/NPCS houses). Each replaces the
   // generic tinted 'house' for a specific role — see render.js' house key
@@ -448,33 +402,33 @@ const ASSETS = {
 // idle sheet has a walk sheet beside it.
 // Bake once at load under the original keys: map animations and dialogue
 // portraits then share the same palette and 32px ground anchor.
-function makeNpcSheet(source, sheet) {
-  if (!sheet.render) return source;
-  const { colors } = sheet.render;
+function bakeCanvasPixels(source, transform) {
   const canvas = document.createElement('canvas');
   canvas.width = source.width; canvas.height = source.height;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(source, 0, 0);
-  const image = ctx.getImageData(0, 0, canvas.width, canvas.height), pixels = image.data;
-  const swaps = new Map(Object.entries(colors).map(([from, to]) => [parseInt(from.slice(1), 16), parseInt(to.slice(1), 16)]));
-  for (let i = 0; i < pixels.length; i += 4) {
-    if (!pixels[i + 3]) continue;
-    const color = swaps.get((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
-    if (color == null) continue;
-    pixels[i] = color >> 16 & 255; pixels[i + 1] = color >> 8 & 255; pixels[i + 2] = color & 255;
-  }
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  transform(image.data);
   ctx.putImageData(image, 0, 0);
   return canvas;
+}
+function bakeRecoloredSheet(scene, key, config, transform) {
+  const canvas = bakeCanvasPixels(scene.textures.get(key).getSourceImage(), transform);
+  scene.textures.remove(key);
+  scene.textures.addSpriteSheet(key, canvas, config);
+}
+function makeNpcSheet(source, sheet) {
+  return sheet.render
+    ? bakeCanvasPixels(source, data => recolorEnemyPixels(data, { colors: sheet.render.colors, preserveUnmapped: true }))
+    : source;
 }
 for (const sheet of SpriteLayout.NPC_SHEETS) {
   if (ASSETS[sheet.idle]) continue;
   ASSETS[sheet.idle] = { kind: 'spritesheet', path: sheet.path, frameWidth: 48, frameHeight: 48 };
   ASSETS[sheet.walk] = { kind: 'spritesheet', path: sheet.path.replace(/_idle\.png$/, '_walk.png'), frameWidth: 48, frameHeight: 48 };
-  if (sheet.render) for (const key of [sheet.idle, sheet.walk]) ASSETS[key].onLoad = scene => {
-    const canvas = makeNpcSheet(scene.textures.get(key).getSourceImage(), sheet);
-    scene.textures.remove(key);
-    scene.textures.addSpriteSheet(key, canvas, ASSETS[key]);
-  };
+  if (sheet.render) for (const key of [sheet.idle, sheet.walk]) ASSETS[key].onLoad = scene =>
+    bakeRecoloredSheet(scene, key, ASSETS[key],
+      data => recolorEnemyPixels(data, { colors: sheet.render.colors, preserveUnmapped: true }));
 }
 
 // Player class and bicycle appearances share their verified layout metadata.
@@ -568,31 +522,6 @@ const PlayerRobeArt = (() => {
   return { bake, resolve, palette };
 })();
 window.PlayerRobeArt = PlayerRobeArt;
-// Muted art keeps its original shading and alpha, with 20% of its saturation.
-function muteSpritePixels(pixels) {
-  for (let i = 0; i < pixels.length; i += 4) {
-    const gray = 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
-    for (let c = 0; c < 3; c++) pixels[i + c] = Math.round(gray + (pixels[i + c] - gray) * 0.2);
-  }
-}
-function makeMutedSprite(source) {
-  const canvas = document.createElement('canvas');
-  canvas.width = source.width; canvas.height = source.height;
-  const ctx = canvas.getContext('2d'); ctx.drawImage(source, 0, 0);
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  muteSpritePixels(pixels.data); ctx.putImageData(pixels, 0, 0);
-  return canvas;
-}
-// The art registry owns which non-chest sprites use the muted treatment.
-for (const [key, asset] of Object.entries(ASSETS)) {
-  if (!asset.desaturated) continue;
-  asset.onLoad = scene => {
-    const canvas = makeMutedSprite(scene.textures.get(key).getSourceImage());
-    scene.textures.remove(key);
-    if (asset.kind === 'spritesheet') scene.textures.addSpriteSheet(key, canvas, asset);
-    else scene.textures.addCanvas(key, canvas);
-  };
-}
 // Fire slimes retain the 32px hop art; ordinary slimes use the roster's
 // 16px full sheet. Register this source directly instead of copying an
 // ordinary-slime entry that the roster later overrides.
@@ -608,18 +537,8 @@ if (typeof EnemyRoster !== 'undefined') {
     // enemies join the loader only when their kind enters the active area.
     const bootPortrait = ['crab', 'slime', 'cave_slime', 'purple_slime', 'fire_slime', 'green_dragon'].includes(row.id);
     ASSETS[row.id] = { deferred: !bootPortrait, kind: 'spritesheet', path, frameWidth, frameHeight };
-    if (row.palette) ASSETS[row.id].onLoad = (scene) => {
-      const src = scene.textures.get(row.id).getSourceImage();
-      const canvas = document.createElement('canvas');
-      canvas.width = src.width; canvas.height = src.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(src, 0, 0);
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      recolorEnemyPixels(image.data, row.palette);
-      ctx.putImageData(image, 0, 0);
-      scene.textures.remove(row.id);
-      scene.textures.addSpriteSheet(row.id, canvas, { frameWidth, frameHeight });
-    };
+    if (row.palette) ASSETS[row.id].onLoad = scene =>
+      bakeRecoloredSheet(scene, row.id, { frameWidth, frameHeight }, data => recolorEnemyPixels(data, row.palette));
   }
 }
 window.recolorEnemyPixels = recolorEnemyPixels;

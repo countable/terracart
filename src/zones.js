@@ -206,47 +206,9 @@
   const R_MAX_M = Math.max(...Object.values(ZONE_KINDS).map((k) => k.R));
   const R_EDGE_MAX_M = R_MAX_M * (1 + EDGE_JITTER);
 
-  // ── The Nexus focal layouts (nexusPattern) ─────────────────────────────────
-  // Picked per anchor off its own key. A church's one pattern, 'graves', lays
-  // no pattern pieces: its headstones are the per-cell GRAVE rule
-  // (groundSteps). (Other faiths' rock squares / rings are gone with their
-  // anchors — Sep 2026: another faith's house of prayer mints nothing.)
-  const NEXUS_PATTERNS = {
-    quarry: ['quarry'],
-    beach: ['tree_ring'],
-    grove: ['rose_rings', 'tree_ring', 'rose_in_trees', 'compass_roses', 'flower_beds', 'diagonal_trees', 'diagonal_shrubs'],
-    stones: ['graves'],
-    tar: ['tar_grid', 'tar_ring_flint', 'tar_cross'],
-  };
-  // A grove picks among the patterns that suit its park's CHARACTER
-  // (BiomeProfiles.PARK_CHARACTERS): woods ring trees, a formal garden keeps
-  // neat rose rings, a meadow its roses, a common a few trees.
-  // [pattern, weight] — weighted so ROSES stay the rarer prize ($35 apiece):
-  // the rose-free figures carry most of the weight, and the COMPASS ROSES
-  // (one rose at each cardinal point) come up about one named park in 6-7.
-  const GROVE_PATTERNS = {
-    meadow: [['rose_rings', 1], ['rose_in_trees', 1], ['flower_beds', 3], ['compass_roses', 1]],
-    wooded: [['tree_ring', 3], ['rose_in_trees', 1], ['diagonal_trees', 2], ['compass_roses', 1]],
-    formal: [['rose_rings', 1], ['flower_beds', 3], ['diagonal_shrubs', 2], ['compass_roses', 1]],
-    common: [['tree_ring', 2], ['rose_rings', 1], ['diagonal_trees', 2], ['flower_beds', 1], ['compass_roses', 1]],
-  };
-  // SYMMETRIC FIGURES: laid about the POI cell as ONE figure — whole or not
-  // at all. The anchor's OWN tile lays them (never a neighbour: it cannot see
-  // the other half's cells), and only when every cell of the figure lies in
-  // its square. A blocked cell moves EVERY piece outward along its ray by the
-  // same step (symmetric rounding, so the mirror images stay mirrored), up to
-  // RESCUE_CELLS; if no step frees them all, the figure is dropped.
-  const SYMMETRIC_PATTERNS = new Set(['compass_roses', 'flower_beds', 'diagonal_trees', 'diagonal_shrubs']);
-  // How far (cells) a blocked pattern piece may walk outward along its ray.
-  const RESCUE_CELLS = 4;
   // The one standing prop per grove: the shrine seats on the first free cell
   // of the rings radius 1..SHRINE_SEAT_R (WorldGen.RING_ORDER: N first, clockwise).
   const SHRINE_SEAT_R = 3;
-  // NO STACKING ON A FULL PARK: a grove piece is skipped when this many of its
-  // eight neighbours already hold something the TILE put there (the park's
-  // own flora clumps, a tree, the pad's greenery) — the rings thin out where
-  // the park is already dense instead of packing it (owner, Sep 2026).
-  const GROVE_CROWD_MAX = 3;
 
   // ── Headstones (Old Stones — a church's invented churchyard only) ────────
   // A tap raises a ghost this often, at any hour (creature_ai.js raiseGhostAt);
@@ -257,14 +219,6 @@
   const HEADSTONE_HOARD_SHARE = 0.2;
   const HEADSTONE_CONTEXT = 'chest:lowtier';
   const HEADSTONE_TIER = 1;
-  // THE GRAVES (every stones anchor): the grave-row lattice over GLOBAL cells
-  // (tile·N + local) — every GRAVE_ROW-th row, every GRAVE_COL-th column —
-  // and the chance a lattice cell holds a stone, × the influence-zone strength s there.
-  const GRAVE_ROW = 2, GRAVE_COL = 2;
-  const HEADSTONE_P = 0.9;
-  // The churchyard's plain rocks (every place of worship): chance per halo
-  // cell × s — denser near the core.
-  const CHURCHYARD_ROCK_P = 0.10;
 
   // ── The park fringe (see the header) ─────────────────────────────────────
   const FRINGE_M = 8;                 // band reach at noise 0.5 (metres)
@@ -273,17 +227,9 @@
   const FRINGE_NOISE_SALT = 3.7;
   const FRINGE_FILL_M = 15;            // the smattering's reach past the edge
   const FRINGE_FILL_P = 0.10;          // its chance at the edge, → 0 at FILL_M
-  const GROVE_FILL_P = 0.06;           // a named grove's halo: chance × s
   // The shrine's daily gift: one roll of this context, once per UTC day per
   // shrine, in the coin-burst ledger (save.coinBurstClaimed[id + dayKey]).
   const SHRINE_CONTEXT = 'treasure:shrine';
-
-  // Salts — one stream per use, off the anchor's key.
-  const SALT_PATTERN = 0x5a0e1a57;
-  const SALT_NEXUS = 0x6e3c05a1;
-  const SALT_GRAVE = 0x6a7e5701;
-  const SALT_CHROCK = 0xc4a2c401;
-  const SALT_FILL = 0xf1a9e501;
 
   // 0..1 off a GLOBAL cell (tile·N + local) and a salt — one per-cell stream
   // per use, the same for every player; a cell belongs to one tile, so each
@@ -403,19 +349,8 @@
         a.key = anchorKey(a.gx, a.gy);
         a.code = ZONE_KINDS[kind].code;
         // A grove wears its park's CHARACTER (the key the park polygon and
-        // its POI pad read) and picks among the patterns that suit it.
+        // its POI pad read).
         if (kind === 'grove' && root.BiomeProfiles) a.character = root.BiomeProfiles.parkCharacterAt(a.gx, a.gy);
-        const u = root.WorldGen.makeRng((a.key ^ SALT_PATTERN) >>> 0)();
-        const wl = kind === 'grove' && a.character && GROVE_PATTERNS[a.character];
-        if (wl) {
-          const tot = wl.reduce((t, e) => t + e[1], 0);
-          let acc = 0;
-          a.nexusPattern = wl[wl.length - 1][0];
-          for (const [pat, wt] of wl) { acc += wt / tot; if (u < acc) { a.nexusPattern = pat; break; } }
-        } else {
-          const list2 = NEXUS_PATTERNS[kind];
-          a.nexusPattern = list2[Math.floor(u * list2.length)];
-        }
         out.push(a);
       }
     }
@@ -453,20 +388,6 @@
     if (!all.length) return null;
     const cellU = EXT / N;
     const ox = tx * EXT, oy = ty * EXT;
-    // THE FOCAL LAYOUT REACH: every anchor whose pattern box can put a piece in this
-    // square — decided off the ANCHOR's own grid (nexusCentre), not off the
-    // field, since a pattern cell may lie past the ragged edge or on a cell
-    // another influence zone won. dressSteps walks this list, not `anchors`.
-    const reach = [];
-    const PR = nexusReachCells();
-    for (let k = 0; k < all.length; k++) {
-      if ((k & 31) === 31) yield 'zone nexus reach';
-      const c = nexusCentre(all[k], ty, N);
-      const u = EXT / c.Na;
-      const gx0 = c.gx0 + (c.ax0 - PR) * u, gx1 = c.gx0 + (c.ax0 + PR + 1) * u;
-      const gy0 = c.gy0 + (c.ay0 - PR) * u, gy1 = c.gy0 + (c.ay0 + PR + 1) * u;
-      if (gx1 > ox && gx0 < ox + EXT && gy1 > oy && gy0 < oy + EXT) reach.push(all[k]);
-    }
     const anchors = [];
     let idx = null, s = null;
     for (let k = 0; k < all.length; k++) {
@@ -509,11 +430,8 @@
       // An anchor none of whose cells won takes no slot (nothing points at it).
       if (touched) anchors.push(a);
     }
-    if (!anchors.length) {
-      if (!reach.length) return null;
-      idx = s = null;                 // a pattern reaches in; no zone ground does
-    }
-    return { anchors, idx, s, reach, allAnchors: all };
+    if (!anchors.length) return null;
+    return { anchors, idx, s, reach: [], allAnchors: all };
   }
   function field(poiLayer, tx, ty, N) { return root.WorldGen.runSteps(fieldSteps(poiLayer, tx, ty, N)); }
 
@@ -730,372 +648,15 @@
     return hash01(String(id) + '#hoard') < HEADSTONE_HOARD_SHARE;
   }
 
-  // ── Pattern geometry ─────────────────────────────────────────────────────
-  // Cell offsets on a ring of radius r, about `spacing` cells apart, from the
-  // top, clockwise; the centre never.
-  function ringOffsets(r, spacing, phase) {
-    const n = Math.max(4, Math.round((2 * Math.PI * r) / spacing));
-    const out = [], seen = new Set();
-    for (let k = 0; k < n; k++) {
-      const ang = -Math.PI / 2 + (phase || 0) + (k * 2 * Math.PI) / n;
-      const dx = Math.round(r * Math.cos(ang)), dy = Math.round(r * Math.sin(ang));
-      const key = dx + ',' + dy;
-      if ((dx === 0 && dy === 0) || seen.has(key)) continue;
-      seen.add(key);
-      out.push([dx, dy]);
-    }
-    return out;
-  }
-  // What each pattern lays: a list of { what, dx, dy } in the fixed order it
-  // is tried (earlier pieces get first claim).
-  function patternPieces(pattern) {
-    const P = [];
-    const add = (what, offs) => { for (const [dx, dy] of offs) P.push({ what, dx, dy }); };
-    switch (pattern) {
-      // Roses are the grove's prize ($35 apiece — items.js PRICES), so the
-      // rings are sparse: 6 + 8 nominal, 4 inside the trees, and the spawn
-      // rule thins them further (the design's value budget, §10).
-      case 'rose_rings':     add('rose', ringOffsets(2, 2.1)); add('rose', ringOffsets(4, 3.15, 0.3)); break;
-      case 'tree_ring':      add('tree', ringOffsets(3, 2.2)); break;
-      case 'rose_in_trees':  add('rose', ringOffsets(2, 3.1, Math.PI / 4)); add('tree', ringOffsets(4, 2.6, 0.3)); break;
-      // The symmetric figures (SYMMETRIC_PATTERNS — laid whole or not at all).
-      case 'compass_roses':  add('rose', [[0, -2], [2, 0], [0, 2], [-2, 0]]); break;
-      case 'flower_beds':
-        add('flowers', [[-3, -1], [3, -1], [-3, 1], [3, 1]]);
-        add('marigold', [[-3, 0], [3, 0]]);
-        break;
-      case 'diagonal_trees':  add('tree', [[-3, -3], [3, -3], [3, 3], [-3, 3]]); break;
-      case 'diagonal_shrubs': add('shrub', [[-2, -2], [2, -2], [2, 2], [-2, 2]]); break;
-      case 'headstone_ring': add('headstone', ringOffsets(2, 1.5)); break;
-      case 'headstone_rows':
-        for (const dy of [-3, 3]) for (const dx of [-4, -2, 0, 2, 4]) P.push({ what: 'headstone', dx, dy });
-        break;
-      case 'tar_grid':
-        for (const dy of [-3, 0, 3]) for (const dx of [-3, 0, 3]) if (dx || dy) P.push({ what: 'tar', dx, dy });
-        break;
-      case 'tar_ring_flint': add('flint', [[-1, -1], [1, -1], [1, 1], [-1, 1]]); add('tar', ringOffsets(3, 1.6)); break;
-      case 'tar_cross':
-        add('flint', [[0, -2], [2, 0], [0, 2], [-2, 0]]);
-        for (let k = 2; k <= 3; k++) add('tar', [[-k, -k], [k, -k], [k, k], [-k, k]]);
-        break;
-      default: break;
-    }
-    return P;
-  }
-
-  // ── Where a Nexus focal layout sits: the ANCHOR's own POI cell, in the ANCHOR's grid ──
-  // A pure function of the anchor (every tile that sees it in its poi buffer
-  // gets the same answer) — never of the chest, which worldgen may slide off
-  // the point (offsetForPlacement) where only the owner can see it.
-  //   Na        the anchor row's grid (cellsPerEdgeForTile(row); the observing
-  //             tile's own N when the anchor sits in its row — resolveAnchors'
-  //             `self` rule, identical in the game)
-  //   ax0, ay0  floor(local point · Na / 4096) in the anchor's tile
-  //   gx0, gy0  the anchor tile's global MVT origin
-  function nexusCentre(a, ty, N) {
-    const txA = Math.floor(a.gx / EXT), tyA = Math.floor(a.gy / EXT);
-    const Na = (tyA === ty && N > 0) ? N : root.WorldGen.cellsPerEdgeForTile(tyA);
-    const gx0 = txA * EXT, gy0 = tyA * EXT;
-    return { Na, gx0, gy0,
-      ax0: Math.floor((a.gx - gx0) * Na / EXT), ay0: Math.floor((a.gy - gy0) * Na / EXT) };
-  }
-  // The observer's cell {ix, iy} that holds pattern offset (dx, dy) — the
-  // anchor-grid cell's centre as a GLOBAL MVT point, then the observer's grid
-  // (a north/south seam may change N) — or null when it lies in another tile.
-  function nexusPieceCell(c, dx, dy, tx, ty, N) {
-    const u = EXT / c.Na;
-    const lx = c.gx0 + (c.ax0 + dx + 0.5) * u - tx * EXT;
-    const ly = c.gy0 + (c.ay0 + dy + 0.5) * u - ty * EXT;
-    const ix = Math.floor(lx * N / EXT), iy = Math.floor(ly * N / EXT);
-    return (ix >= 0 && iy >= 0 && ix < N && iy < N) ? { ix, iy } : null;
-  }
-  // The widest pattern offset (cells), over every pattern.
-  let _nexusReach = 0;
-  function nexusReachCells() {
-    if (!_nexusReach) {
-      for (const list of Object.values(NEXUS_PATTERNS)) {
-        for (const pat of list) {
-          for (const p of patternPieces(pat)) _nexusReach = Math.max(_nexusReach, Math.abs(p.dx), Math.abs(p.dy));
-        }
-      }
-    }
-    return _nexusReach;
-  }
-  // The anchor's whole draw, replayed alike by every tile: the per-anchor
-  // stream (key ^ SALT_NEXUS), the species first, then ONE draw per piece in
-  // pattern order, laid or not — so a piece's variant is the same whichever
-  // tile lays it. Returns { species, pieces: [{ what, dx, dy, v }] }.
-  function nexusPlan(a) {
-    const rng = root.WorldGen.makeRng((a.key ^ SALT_NEXUS) >>> 0);
-    const treeSpecies = root.WorldGen.TREE_SPECIES;
-    const species = treeSpecies[Math.floor(rng() * treeSpecies.length)];
-    const pieces = patternPieces(a.nexusPattern).map((pc) => ({ what: pc.what, dx: pc.dx, dy: pc.dy, v: rng() }));
-    return { species, pieces };
-  }
-
-  // ── The Nexus focal-layout dressing (a generator, the end of rasterizeTileSteps) ──────
-  // ctx: { field, tx, ty, N, tileEdgeM, grid (the finished, haloed grid),
-  //        chests (the tile's deduped objects), spawnOpts { roadMask,
-  //        occupied (GROWS — each piece claims its cell), pois } }
-  // Returns { objects, wildplants, lairs, slowCells (Map cell → 'tar'),
-  //           nexus: [{ zoneKind, nexusPattern, chestId (owner only, else null), pieces }] }.
-  // Walks field.reach (every anchor whose pattern reaches this square, owned
-  // or not) and lays ONLY the pieces whose cell is in this square; the chest
-  // stamp and the grove shrine stay the OWNER's (a.owned — they belong to the
-  // chest). `lairs` stays in the result for its readers, and stays EMPTY: a
-  // Nexus holds no garrison (the tar yard's fire slimes are gone, Sep 2026).
-  function* dressSteps(ctx) {
-    const WG = root.WorldGen;
-    const res = { objects: [], wildplants: [], lairs: [], slowCells: new Map(), nexus: [] };
-    const fld = ctx && ctx.field;
-    if (!fld || !WG) return res;
-    const { tx, ty, N, grid, spawnOpts } = ctx;
-    // The dressing frame (WorldGen.dressFrame): the tile's cells in frame
-    // metres, the occupancy this pass claims into, and the chest each owned
-    // anchor minted (worldgen stamps `_poiAt` with the POI's tile-local point).
-    const { cellM: frameCellM, ox, oy, occ, chestAt, cx, cy } = WG.dressFrame(ctx);
-    // EVERY churchyard rock wears the one look (the frame and the drop follow
-    // the explicit `rockVariant` — SpriteLayout.plainRockVariant reads it first).
-    const rockLook = (root.SpriteLayout && root.SpriteLayout.CHURCHYARD_ROCK_VARIANT != null)
-      ? root.SpriteLayout.CHURCHYARD_ROCK_VARIANT : 1;
-    // THE SPAWN GATE: each piece names its class — a headstone is a
-    // 'headstone' spawn (a tap raises a ghost: never on sensitive ground, but
-    // by the houses round a church is fine), the grove shrine an 'attractor'
-    // (a daily gift and a light), everything else scenery ('minor'). `what`
-    // is a class name or a pattern piece.
-    const classOf = (what) => (typeof what === 'string' ? what
-      : (what && what.what === 'headstone') ? 'headstone' : 'minor');
-    const ok = (ix, iy, what) => ix >= 0 && iy >= 0 && ix < N && iy < N
-      && WG.isSpawnCell(grid, N, N, ix, iy, spawnOpts, classOf(what));
-    for (const a of (fld.reach || fld.anchors)) {
-      yield 'zone nexus';
-      const c = nexusCentre(a, ty, N);
-      // The owner's chest (it may have lost the POI dedup: no chest, no stamp,
-      // no shrine — the pattern is the anchor's and is laid still).
-      let chest = a.owned ? chestAt.get(`${a.lx},${a.ly}`) : null;
-      let ix0 = -1, iy0 = -1;
-      if (chest) {
-        ix0 = Math.floor((chest.x - ox) / frameCellM);
-        iy0 = Math.floor((chest.y - oy) / frameCellM);
-        if (ix0 < 0 || iy0 < 0 || ix0 >= N || iy0 >= N) chest = null;
-      }
-      if (chest) {
-        chest.zoneNexus = a.kind;
-        delete chest._chestLook;
-      }
-      const rec = { zoneKind: a.kind, nexusPattern: a.nexusPattern, chestId: chest ? chest.id : null, pieces: 0 };
-      // The tile's own occupancy before this Nexus focal layout — what "already full" reads.
-      const base = a.kind === 'grove' ? new Set(occ) : null;
-      const crowded = (ix, iy) => {
-        if (!base) return false;
-        let n = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            if ((dx || dy) && base.has((iy + dy) * N + (ix + dx))) n++;
-          }
-        }
-        return n >= GROVE_CROWD_MAX;
-      };
-      const claim = (ix, iy) => { occ.add(iy * N + ix); rec.pieces++; };
-      const zoneKind = a.kind;
-      if (a.kind === 'grove' && chest) {
-        // THE SHRINE first — it takes the best seat beside the chest.
-        let seated = false;
-        for (let r = 1; r <= SHRINE_SEAT_R && !seated; r++) {
-          for (const [ux, uy] of WG.RING_ORDER) {
-            const ix = ix0 + ux * r, iy = iy0 + uy * r;
-            if (!ok(ix, iy, 'attractor')) continue;
-            claim(ix, iy);
-            res.objects.push(WG.makeObject('grove_shrine', cx(ix), cy(iy),
-              WG.cellId('sh', tx, ty, ix, iy), { zoneKind }));
-            seated = true;
-            break;
-          }
-        }
-      }
-      const plan = nexusPlan(a);
-      const species = plan.species;
-      // A symmetric figure: the anchor's own tile lays it whole (every cell
-      // at one common step) or nobody does.
-      let figure = null;
-      if (SYMMETRIC_PATTERNS.has(a.nexusPattern)) {
-        const mine = Math.floor(a.gx / EXT) === tx && Math.floor(a.gy / EXT) === ty;
-        figure = mine ? figureCells(c, plan.pieces, tx, ty, N, ok, crowded) : null;
-        if (!figure) { if (chest) res.nexus.push(rec); continue; }
-      }
-      for (let pi = 0; pi < plan.pieces.length; pi++) {
-        const pc = plan.pieces[pi];
-        const cell = figure ? figure[pi] : nexusPieceCell(c, pc.dx, pc.dy, tx, ty, N);
-        if (!cell) continue;                     // another tile's square lays it
-        let { ix, iy } = cell;
-        const v = pc.v;
-        if (figure) {
-          // (already checked whole)
-        } else if (!ok(ix, iy, pc)) {
-          // BLOCKED (a building, the road, something there): walk outward
-          // along the piece's ray to the first free cell, RESCUE_CELLS at
-          // most, inside this tile's square only.
-          const moved = rescueCell(c, pc.dx, pc.dy, tx, ty, N, (x, y) => ok(x, y, pc), crowded);
-          if (!moved) continue;
-          ix = moved.ix; iy = moved.iy;
-        } else if (crowded(ix, iy)) continue;
-        claim(ix, iy);
-        const x = cx(ix), y = cy(iy);
-        if (pc.what === 'rose') {
-          res.wildplants.push(WG.makeWildplant('wildrose', x, y, WG.cellId('wz', tx, ty, ix, iy), { zoneKind }));
-        } else if (pc.what === 'flowers' || pc.what === 'marigold' || pc.what === 'shrub') {
-          res.wildplants.push(WG.makeWildplant(pc.what, x, y, WG.cellId('wz', tx, ty, ix, iy), { zoneKind }));
-        } else if (pc.what === 'flint') {
-          res.wildplants.push(WG.makeWildplant('flint', x, y, WG.cellId('wz', tx, ty, ix, iy), { zoneKind }));
-        } else if (pc.what === 'tree') {
-          res.objects.push(WG.makeObject('tree', x, y, WG.cellId('ztree', tx, ty, ix, iy),
-            { variant: 1 + Math.floor(v * 4), species, zoneKind }));
-        } else if (pc.what === 'headstone') {
-          res.objects.push(WG.makeObject('headstone', x, y, WG.cellId('hs', tx, ty, ix, iy), { zoneKind }));
-        } else if (pc.what === 'tar') {
-          res.objects.push(WG.makeObject('tar', x, y, WG.cellId('tar', tx, ty, ix, iy), { zoneKind }));
-          res.slowCells.set(iy * N + ix, 'tar');
-        }
-      }
-      if (chest || rec.pieces) res.nexus.push(rec);
-    }
-    yield* groundSteps(ctx, res, ok, rockLook);
-    return res;
-  }
-
-  // Round half AWAY from zero, so a piece and its mirror image land on
-  // mirrored cells (Math.round(-1.5) is -1, Math.round(1.5) is 2).
-  const roundSym = (x) => (x < 0 ? -Math.round(-x) : Math.round(x));
-  // Offset (dx, dy) pushed `k` cells further out along its ray.
-  function rayStep(dx, dy, k) {
-    const r = Math.hypot(dx, dy);
-    if (!k || !(r > 0)) return [dx, dy];
-    const f = (r + k) / r;
-    return [roundSym(dx * f), roundSym(dy * f)];
-  }
-  // A symmetric figure's cells at the first step k = 0..RESCUE_CELLS where
-  // every piece's cell is in THIS square, distinct, passes `ok` and is not
-  // crowded — or null (the figure is dropped whole).
-  function figureCells(c, pieces, tx, ty, N, ok, crowded) {
-    for (let k = 0; k <= RESCUE_CELLS; k++) {
-      const cells = [], seen = new Set();
-      let good = true;
-      for (const pc of pieces) {
-        const [ddx, ddy] = rayStep(pc.dx, pc.dy, k);
-        const cell = nexusPieceCell(c, ddx, ddy, tx, ty, N);
-        if (!cell || seen.has(cell.iy * N + cell.ix)) { good = false; break; }
-        seen.add(cell.iy * N + cell.ix);
-        if (!ok(cell.ix, cell.iy, pc) || crowded(cell.ix, cell.iy)) { good = false; break; }
-        cells.push(cell);
-      }
-      if (good) return cells;
-    }
-    return null;
-  }
-
-  // Walk a blocked pattern piece outward along its ray (centre → (dx, dy))
-  // to the first cell in THIS tile's square that passes `ok` and is not
-  // crowded, at most RESCUE_CELLS on; null when there is none.
-  function rescueCell(c, dx, dy, tx, ty, N, ok, crowded) {
-    if (!(Math.hypot(dx, dy) > 0)) return null;
-    let last = null;
-    for (let k = 1; k <= RESCUE_CELLS; k++) {
-      const [ddx, ddy] = rayStep(dx, dy, k);
-      const cell = nexusPieceCell(c, ddx, ddy, tx, ty, N);
-      if (!cell) continue;
-      if (last && last.ix === cell.ix && last.iy === cell.iy) continue;
-      last = cell;
-      if (ok(cell.ix, cell.iy) && !crowded(cell.ix, cell.iy)) return cell;
-    }
-    return null;
-  }
-
-  // ── The Nexus GROUND: per-cell rules over the square (after the focal layout) ─────
-  // One pass over the tile's cells, each rule off its own per-cell hash of
-  // the GLOBAL cell (cellU01, own salt) — no rng, seam-safe by construction
-  // (every cell belongs to one tile), each piece on the spawn rule (roadMask
-  // + occupied) and claiming its cell:
-  //   THE GRAVES      a church's walkable CHURCHYARD cell on the grave
-  //                   lattice → a headstone with chance HEADSTONE_P · s —
-  //                   never on real grave land nor round a church standing
-  //                   on it (`ok`, an 'enemy' spawn, reads the spawn gate)
-  //   CHURCHYARD ROCKS every stones anchor's CHURCHYARD cell → a plain rock
-  //                   (the one look) with chance CHURCHYARD_ROCK_P · s
-  //   THE FRINGE FILL past a park's edge (fringeSteps' edgeM) the park
-  //                   character's filler with chance FRINGE_FILL_P · (1 − d /
-  //                   FRINGE_FILL_M); on a named grove's halo GROVE_FILL_P · s
-  //                   of its own character's — whichever is likelier
-  function* groundSteps(ctx, res, ok, rockLook) {
-    const WG = root.WorldGen, BP = root.BiomeProfiles;
-    const fld = ctx.field;
-    const fr = ctx.fringe || null;
-    const { tx, ty, N, grid } = ctx;
-    if (!fld.idx && !fr) return;
-    const T = WG.T;
-    const { occ, cx, cy } = WG.dressFrame(ctx);
-    const fillerOf = (id) => (BP && BP.parkCharacter(id) && BP.parkCharacter(id).filler) || 'longgrass';
-    let graves = 0, rocks = 0, fill = 0;
-    for (let iy = 0; iy < N; iy++) {
-      if ((iy & 15) === 15) yield 'zone ground rows';
-      const gy = ty * N + iy;
-      for (let ix = 0; ix < N; ix++) {
-        const i = iy * N + ix;
-        const gx = tx * N + ix;
-        const a = fld.idx && fld.idx[i] ? fld.anchors[fld.idx[i] - 1] : null;
-        const s = a ? fld.s[i] / 255 : 0;
-        const x = cx(ix), y = cy(iy);
-        if (a && a.kind === 'stones' && grid[i] === T.CHURCHYARD) {
-          if (((gy % GRAVE_ROW) + GRAVE_ROW) % GRAVE_ROW === 0 && ((gx % GRAVE_COL) + GRAVE_COL) % GRAVE_COL === 0
-              && cellU01(gx, gy, SALT_GRAVE) < HEADSTONE_P * s && ok(ix, iy, 'headstone')) {
-            occ.add(i); graves++;
-            res.objects.push(WG.makeObject('headstone', x, y, WG.cellId('hs', tx, ty, ix, iy), { zoneKind: 'stones' }));
-            continue;
-          }
-          if (cellU01(gx, gy, SALT_CHROCK) < CHURCHYARD_ROCK_P * s && ok(ix, iy, 'minor')) {
-            occ.add(i); rocks++;
-            res.objects.push(WG.makeObject('mineralrock', x, y, WG.cellId('mrz', tx, ty, ix, iy),
-              { requiredTier: 1, yieldTier: 1, rockVariant: rockLook, zoneKind: 'stones' }));
-            continue;
-          }
-        }
-        let p = 0, crop = null;
-        if (fr) {
-          const d = fr.edgeM[i];
-          if (d > 0 && d <= FRINGE_FILL_M) {
-            p = FRINGE_FILL_P * (1 - d / FRINGE_FILL_M);
-            crop = fillerOf(fr.parks[fr.park[i] - 1].character);
-          }
-        }
-        if (a && a.kind === 'grove' && a.character && grid[i] === T.GROVE && GROVE_FILL_P * s > p) {
-          p = GROVE_FILL_P * s;
-          crop = fillerOf(a.character);
-        }
-        if (!(p > 0) || cellU01(gx, gy, SALT_FILL) >= p || !ok(ix, iy, 'minor')) continue;
-        occ.add(i); fill++;
-        res.wildplants.push(WG.makeWildplant(crop, x, y, WG.cellId('wpf', tx, ty, ix, iy), { fringe: true }));
-      }
-    }
-    // What the balancing page reports: the per-cell tallies, the fringe band
-    // and the park polygons by character.
-    res.ground = { graves, rocks, fill };
-    if (fr) {
-      const chars = {};
-      for (const pk of fr.parks) chars[pk.character] = (chars[pk.character] || 0) + 1;
-      res.fringe = { painted: fr.painted, parks: fr.parks.length, chars };
-    }
-  }
-  function dress(ctx) { return root.WorldGen.runSteps(dressSteps(ctx)); }
-
   root.Zones = {
     POI_BUFFER_UNITS, W_MAX_M, R_MIN_M, R_MAX_M, MERGE_M, WINDOW_MARGIN_M, EDGE_JITTER, edgeJitterFor,
-    NOISE_UNITS, CORE_S, MAX_FIELD_ANCHORS, ZONE_KINDS, NEXUS_PATTERNS,
-    SHRINE_SEAT_R, GROVE_CROWD_MAX, HEADSTONE_GHOST_P, HEADSTONE_HOARD_SHARE, HEADSTONE_CONTEXT, HEADSTONE_TIER,
-    SHRINE_CONTEXT, GROVE_PATTERNS, SYMMETRIC_PATTERNS, RESCUE_CELLS, rayStep, figureCells, GRAVE_ROW, GRAVE_COL, HEADSTONE_P, CHURCHYARD_ROCK_P,
-    FRINGE_M, FRINGE_JITTER, FRINGE_NOISE_UNITS, FRINGE_FILL_M, FRINGE_FILL_P, GROVE_FILL_P,
-    cellU01, fringeReach, fringeSteps, rescueCell,
+    NOISE_UNITS, CORE_S, MAX_FIELD_ANCHORS, ZONE_KINDS,
+    SHRINE_SEAT_R, HEADSTONE_GHOST_P, HEADSTONE_HOARD_SHARE, HEADSTONE_CONTEXT, HEADSTONE_TIER,
+    SHRINE_CONTEXT,
+    FRINGE_M, FRINGE_JITTER, FRINGE_NOISE_UNITS, FRINGE_FILL_M, FRINGE_FILL_P,
+    cellU01, fringeReach, fringeSteps,
     anchorOf, upmRow, windowM, radiusFor, anchorKey, collectAnchors, resolveAnchors,
     edgeNoise, edgeAt, fieldSteps, field, haloSteps, terrainOf, zoneTerrains, haloOver, landAt,
     at, inCore, anchorFrameM, headstoneHoards,
-    ringOffsets, patternPieces, nexusCentre, nexusPieceCell, nexusReachCells, nexusPlan, dressSteps, dress,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

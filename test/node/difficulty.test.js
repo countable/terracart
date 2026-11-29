@@ -33,11 +33,10 @@
     // hard 100x — rather than easy being 1x. crowCountMul: easy halves the
     // base wild crow count outright. landEnemyCountMul: easy matches hard's
     // landcover enemy count (owner, Nov 2026).
-    const exceptions = new Set(['trapCountMul', 'crowCountMul', 'landEnemyCountMul']);
+    const exceptions = new Set(['trapCountMul', 'crowCountMul']);
     for (const [k, v] of Object.entries(e)) {
       if (/Mul$/.test(k) && !exceptions.has(k)) assert.eq(v, 1, `easy.${k} is 1`);
     }
-    assert.eq(e.landEnemyCountMul, Difficulty.PROFILES.hard.landEnemyCountMul, 'easy shows as many landcover enemies as hard');
     assert.eq(e.trapCountMul, 10, 'easy still multiplies the base trap rate, just less than hard');
     assert.eq(e.crowCountMul, 0.5, 'easy halves the base wild crow count');
     assert.truthy(e.tutorial && e.starterCrates && e.pestAmnesty, 'the guided opening is on');
@@ -52,10 +51,9 @@
     assert.truthy(h.cropPests, 'and deer are sent to the crops you plant');
     assert.gt(h.buyMul, 1, 'dearer to buy');
     assert.lt(h.sellMul, 1, 'poorer to sell');
-    assert.eq(h.enemyHpMul, 1); assert.eq(h.enemyDmgMul, 1);
+    assert.eq(h.enemyDmgMul, 1);
     assert.eq(h.incomingDamageMul, 2.5);
     assert.eq(h.derelictLairs, e.derelictLairs);
-    assert.eq(h.monsterCountMul, 1);
     assert.gt(h.trapCountMul, e.trapCountMul, 'the verge is denser with traps too');
     assert.gt(h.crowCountMul, e.crowCountMul, 'and more wild crows to begin with');
     assert.eq(h.trapBiteMul, e.trapBiteMul, 'trap penalty applies at the player');

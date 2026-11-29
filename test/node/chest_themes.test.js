@@ -182,10 +182,6 @@ test('chest themes: cave mixture adds medicine and retains the location share', 
 test('chest themes: health stays in its medical-magic lane', () => {
   for (let tier = 1; tier <= 7; tier++) {
     const opts = { theme: 'health' };
-    const recovery = ChestThemes.resolve('recovery', tier, opts);
-    const ids = ChestThemes.selectableIds(recovery);
-    if (tier < 2) assert.eq(recovery.group, 'restorative');
-    else assert.eq(ids.join(','), tier >= 7 ? 'elixir' : 'healing_potion');
     const revival = ChestThemes.resolve('revival', tier, opts);
     if (tier < 3) assert.eq(revival.group, 'restorative');
     else assert.eq(ChestThemes.selectableIds(revival).join(','), tier >= 5 ? 'resurrection_potion' : 'revival_potion');
@@ -336,7 +332,6 @@ test('chest themes: school-only Book exception and named venue preference', () =
   let potatoes = 0;
   for (let i = 0; i < 5000; i++) if (ChestThemes.pickItem(pool, 5, rng, opts) === 'potato') potatoes++;
   assert.inRange(potatoes / 5000, 0.67, 0.73);
-  assert.eq(ChestThemes.resolve('foodSeeds', 3, { theme: 'food', venueProduct: 'milk' }).group, 'food');
 });
 
 test('chest themes: high-tier rolls keep quality and one reward through quantity-heavy chains', () => {
@@ -409,11 +404,11 @@ test('reward rolls: a stack is the roll budget over the price, and a qty jackpot
   ChestThemes.quantity = (...args) => (last = original(...args));
   try {
     const rng = makeRng32(77);
-    for (const ctx of ['treasure:default', 'treasure:elite', 'treasure:road', 'treasure:vista', 'treasure:shrine', 'chest:farm']) {
+    for (const ctx of ['treasure:default', 'treasure:elite', 'treasure:road', 'treasure:shrine', 'chest:farm']) {
       for (let i = 0; i < 300; i++) {
         last = null;
         const r = pickReward(ctx, { relics: {}, armor: {} }, rng, { tier: 3, rollBonus: i % 4 });
-        if (r?.kind !== 'item' || r.cls === 'bundle' || r.cls === 'unique_relic') continue;
+        if (r?.kind !== 'item' || r.cls === 'unique_relic') continue;
         assert.eq(r.qty, last, `${ctx} ${r.id} uses the budget quantity`);
       }
     }
@@ -444,7 +439,7 @@ test('chest themes: furniture keeps its FURNITURE_SHARE lane through tier and ca
   assert.eq(Object.keys(ChestThemes.members('furniture')).sort().join(), catalog.join());
   for (const theme of ['culture', 'commerce', 'roadside']) {
     assert.eq(ChestThemes.themes[theme].weights.furniture, ChestThemes.FURNITURE_SHARE);
-    assert.eq(ChestThemes.highTierWeights[theme].furniture, ChestThemes.FURNITURE_SHARE);
+    assert.eq((ChestThemes.highTierWeights[theme] || ChestThemes.themes[theme].weights).furniture, ChestThemes.FURNITURE_SHARE);
     for (let tier = 1; tier <= 7; tier++) for (const depth of [0, 1]) {
       const weights = ChestThemes.weights(theme, tier, { tier, depth });
       assert.eq(weights.furniture, ChestThemes.FURNITURE_SHARE, `${theme}/${tier}/${depth}`);
@@ -473,7 +468,6 @@ test('chest themes: boss and vista paths never award furniture', () => {
       for (const id of pool.ids || []) assert.falsy(ITEM_BY_ID[id].kind === 'furniture');
     }
   }
-  assert.falsy(LOOT_CONTEXTS['treasure:vista'].classBias.furniture);
 });
 
 test('chest themes: furniture rolls remain ordinary one-item rewards', () => {

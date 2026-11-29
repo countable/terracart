@@ -42,9 +42,8 @@
     const signature = arr => arr.map(c => `${c.id}:${c.kind}:${c.x},${c.y}:${c.shiny}`).join('|');
     assert.gt(easy.length, 0, 'eligible cell rows supply the shared enemy population');
     assert.eq(new Set(easy.map(c => c.id)).size, easy.length, 'each species/cell request owns one identity');
-    // Both modes now show the whole landcover reserve (Difficulty landEnemyCountMul 1.5 each).
+    // Both modes share the same 1.5x landcover enemy draws.
     assert.eq(signature(easy), signature(hard), 'crow mode thinning cannot change subsequent enemy draws');
-    assert.truthy(easy.some(c => c._landEnemyReserve), 'the landcover reserve sits on top of the shared draws');
     const killed = easy[0].id;
     const after = run('easy', [killed]).filter(c => c._surfaceSpawn);
     assert.eq(signature(after), signature(easy.filter(c => c.id !== killed)), 'a kill suppresses only its own candidate');
@@ -126,12 +125,7 @@
       assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), 'hard has no quiet home');
     } finally { Difficulty.setMode(previous); }
   });
-  test('enemy spawns: new cell IDs and old ordinal or roamer defeats survive species changes', () => {
-    const saved = new Set(['mon_goblin_4_-1_2_8', 'mon_giant_goblin_archer_4_-1_2_r9_12', 'mon_goblin_5_-1_2_3']);
-    const old = EnemySpawns.legacyCaveDefeats(saved, 4, -1, 2);
-    assert.truthy(old.pack.has(8));
-    assert.falsy(old.pack.has(3));
-    assert.truthy(old.cells.has('9_12'));
+  test('enemy spawns: cave cell IDs encode depth, tile and cell', () => {
     assert.eq(EnemySpawns.caveId(4, -1, 2, 9, 12), 'enemy_cave_4_-1_2_9_12');
   });
 })();

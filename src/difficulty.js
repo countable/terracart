@@ -15,8 +15,12 @@
   const EASY = 'easy';
   const HARD = 'hard';
 
+  // Parity fields still read by out-of-scope callers (app.js, temples.js).
+  const SHARED = { derelictLairs: true, enemyDmgMul: 1, trapBiteMul: 1 };
+
   const PROFILES = {
     [EASY]: {
+      ...SHARED,
       id: EASY,
       label: 'Easy mode',
       blurb: 'Guided steps, supply crates, a quiet starting area.',
@@ -34,8 +38,6 @@
       // are NOT this flag: both modes get those. (The pest was a crow until
       // Sep 2026; the owner moved crop-raiding to the deer.)
       cropPests: false,
-      // Garrison eligibility is shared in both modes (lairs.js).
-      derelictLairs: true,
       // THE GROUP CAP (owner, Sep 2026: "reduce guard group size max to 2 on
       // easy"): the most guards any one lair WAKES for this player. The world
       // rolls the same garrison for everyone (lairs.js garrisonFor — held or
@@ -59,15 +61,6 @@
       sellMul: 1,               // over trailerSellMultiplier — what Home pays for a haul
       // ── Combat ──
       incomingDamageMul: 1,    // recipient penalty, after armour
-      enemyHpMul: 1,            // compatibility; shared HP and bounty
-      enemyDmgMul: 1,           // over the surface slime's leech and every monster hit
-      monsterCountMul: 1,       // over the cave spawner's 50 + 10/level
-      // Landcover enemies (HabitatSpawns species density rows). The world seats
-      // the largest mode's figure for everyone; a smaller mode hides the
-      // reserve (HabitatSpawns.reserveVisible), never rerolls the base.
-      // Easy matches hard's figure (owner, Nov 2026), so it shows the whole
-      // reserve too; the table keeps the knob for a mode that wants fewer.
-      landEnemyCountMul: 1.5,
       // STREET GANGS (StreetVariants.STREET_GANGS — every themed street holds
       // one, the same for everyone): the equally likely numbers of its
       // members easy shows, from the gang's tail — half the streets none, a
@@ -88,7 +81,6 @@
                                  // to ever meet in practice (see traps.test.js).
                                  // Cave traps aren't here: they're flat-scaled by
                                  // Traps.DUNGEON_DENSITY_MUL regardless of mode.
-      trapBiteMul: 1,           // recipient penalty applies centrally after armour
       trapBleedPerS: 1,         // ⚡/s while standing on a sprung trap (Traps.standEnergyPerS)
       // ── The doorstep ──
       // The one creature GUARANTEED beside the starting trailer, whatever the
@@ -111,6 +103,7 @@
       homeGreeterDirs: null,
     },
     [HARD]: {
+      ...SHARED,
       id: HARD,
       label: 'Hard mode',
       blurb: 'Greedy traders, more damage taken, foes in the bushes.',
@@ -118,7 +111,6 @@
       starterCrates: false,
       pestAmnesty: false,
       cropPests: true,          // deer are dispatched to your field, once an hour
-      derelictLairs: true,      // every ruin is held; its strength is the building's own (lairs.js), never distance from Home
       lairGuardMax: null,       // no group cap: a maxed castle wakes its whole ten
       quietHomeM: 0,            // no quiet home: a fort by the trailer is held for you too
       // FARMING BREAKS EVEN ON HARD (owner, Oct 2026): a seed bought at an
@@ -129,17 +121,12 @@
       buyMul: 1.15,             // traders want 1.38..3.45× base
       sellMul: 0.9,             // Home pays 90% — farming is a living, not the fastest one
       incomingDamageMul: 2.5,  // recipient penalty, after armour
-      enemyHpMul: 1,            // shared enemy stats across players
-      enemyDmgMul: 1,           // damage penalty belongs to the recipient
-      monsterCountMul: 1,       // shared enemy population
-      landEnemyCountMul: 1.5,   // half again the landcover enemies (owner, Oct 2026)
       streetGangShown: null,    // every themed street's gang in full (StreetVariants.STREET_GANGS)
       streetHordes: true,       // half the themed streets hold a larger horde too
       bushAmbushShare: 0.15,    // one bush in seven hides a thief or a slime (owner, Nov 2026)
       crowCountMul: 1,          // all generated habitat Crows are visible
       trapCountMul: 25,         // hard means it — 100 read as a minefield; halved twice (Sep 2026).
                                  // Per tile it spreads 0.3..1.7x around this (Traps.tileDanger)
-      trapBiteMul: 1,           // receiving-player penalty is applied after armour
       trapBleedPerS: 3,         // ⚡/s while standing on a sprung trap (Traps.standEnergyPerS)
       homeGreeter: 'slime',     // "the slimes are in your yard from the first minute" — literally
       // …the whole yard. One on each side, ten cells out: a slime leeches on

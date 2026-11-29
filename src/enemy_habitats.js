@@ -57,13 +57,6 @@
     seep: ['slime', 'plant', 'golden_slime'], work_yard: ['club_goblin'],
     black_ring: ['skeleton', 'skeleton_soldier'], shellwater_strand: ['giant_crab', 'jellyfish'],
   };
-  // One encounter roll per ~84 m square at the usual 7 m cell size.
-  // Most are solitary; 25% are pairs and 10% are trios. No per-kind budget.
-  const SURFACE_ENCOUNTERS = { blockCells: 12, chance: .6, pairAt: .65, trioAt: .9, tries: 12 };
-  // Grove mushrooms roam individually, scattered across smaller patches.
-  const SURFACE_ENCOUNTER_PROFILES = {
-    mushroom_grove: { ...SURFACE_ENCOUNTERS, blockCells: 6, pairAt: 1, trioAt: 1 },
-  };
   // PROVOKED ONLY: a zone whose native foes leave the player alone until
   // provoked — struck by the player's side (app.js _damageEnemy), or one of
   // the zone's `crops` picked or chopped inside the same zone (interact.js
@@ -104,16 +97,6 @@
     });
     return n;
   }
-  // Historical block rules are used only for old-save alias replay.
-  // Live Nexus rules below read the shared explicit density table.
-  const LEGACY_NEXUS_RULES = Object.fromEntries(Object.entries(SURFACE_FAMILIES).map(([id, kinds]) => [id, {
-    id, category: 'nexus', allowed: { kinds },
-    frequency: SURFACE_ENCOUNTER_PROFILES[id] || SURFACE_ENCOUNTERS,
-  }]));
-  const NEXUS_RULES = Object.fromEntries(Object.entries(SURFACE_FAMILIES).map(([id, kinds]) => [id, {
-    id, category: 'nexus', allowed: { kinds },
-    get rows() { return root.HabitatSpawns.densityRows('Nexus:' + id).filter(row => row.category === 'enemy'); },
-  }]));
   // Avalanche FNV (util.js avalanche32 over fnv1a): nearby spatial keys
   // must not form long same-theme runs.
   function unit(key) { return u01(avalanche32(root.EnemySpawns.hash(key))); }
@@ -186,182 +169,74 @@
     }
     return null;
   }
-  function* surfaceEncountersSteps(entry, tx, ty, occupied = new Set()) {
-    return yield* root.HabitatSpawns.populationSteps({ tileEdgeM: entry.tileEdgeM, save: {} }, entry, tx, ty,
-      { ownerType: 'zone', category: 'enemy', skipLegacy: true,
-        spawnOpts: { ...root.WorldGen.spawnOptsOf(entry), occupied } });
-  }
   // Density rows opt into the existing party policy as stable singleton
   // encounters. Extras remain bounded by their original owner and geography.
-  function registerDensityEncounter(entry, creature, occupied, owners) {
-    const WG = root.WorldGen, N = entry.cellsPerEdge, at = creature._surfaceSpawn;
-    const id = creature.id.slice(0, -2), ownerKey = creature._spawnOwner;
-    const records = groupsOf(entry);
-    if (records.some(group => group.id === id)) return;
-    records.push({ id, count: 1, baseKind: creature.kind, players: 1, extras: 0, elite: false, seated: new Set(),
-      extra(n) {
-        const kind = creature.kind;
-        const origin = at.cy * N + at.cx;
-        const seatOpts = root.CreatureSpawns.passableOpts(null, entry,
-          { ...entry._spawnOpts, gameplayTiers: entry.gameplayTiers, spawnWhy: entry.spawnWhy,
-            waterOnly: !!root.EnemyRoster.get(creature.kind)?.movement?.waterOnly },
-          occupied, at.tx, at.ty);
-        const candidates = [];
-        for (let radius = 1; radius <= 6; radius++) {
-          for (let cy = Math.max(0, at.cy - radius); cy <= Math.min(N - 1, at.cy + radius); cy++) {
-            for (let cx = Math.max(0, at.cx - radius); cx <= Math.min(N - 1, at.cx + radius); cx++) {
-              if (Math.max(Math.abs(cx - at.cx), Math.abs(cy - at.cy)) !== radius) continue;
-              const index = cy * N + cx;
-              if (index === origin || owners[index]?.key !== ownerKey || occupied.has(index) || this.seated.has(index)) continue;
-              if (root.HabitatSpawns.resolve(entry, index).key !== creature._habitatSpawn.key) continue;
-              if (root.CreatureSpawns.isSpawnCell(entry.baseGrid || entry.grid, N, N, cx, cy,
-                  seatOpts, kind)) candidates.push({ cx, cy, index });
-            }
-          }
-          if (candidates.length) break;
+  function scaleDensityEncounter(entry, group, n) {
+    const creature = group.creature;
+    if (!creature) return null;
+    const N = entry.cellsPerEdge, at = creature._surfaceSpawn;
+    const id = group.id, ownerKey = creature._spawnOwner;
+    const occupied = group.occupied || entry._spawnOpts?.creatureCells || new Set();
+    const kind = creature.kind, origin = at.cy * N + at.cx;
+    const seatOpts = root.CreatureSpawns.passableOpts(null, entry,
+      { ...entry._spawnOpts, gameplayTiers: entry.gameplayTiers, spawnWhy: entry.spawnWhy,
+        waterOnly: !!root.EnemyRoster.get(kind)?.movement?.waterOnly },
+      occupied, at.tx, at.ty);
+    const candidates = [];
+    for (let radius = 1; radius <= 6; radius++) {
+      for (let cy = Math.max(0, at.cy - radius); cy <= Math.min(N - 1, at.cy + radius); cy++) {
+        for (let cx = Math.max(0, at.cx - radius); cx <= Math.min(N - 1, at.cx + radius); cx++) {
+          if (Math.max(Math.abs(cx - at.cx), Math.abs(cy - at.cy)) !== radius) continue;
+          const index = cy * N + cx;
+          if (index === origin || occupied.has(index) || group.seated.has(index)) continue;
+          if (root.SpawnPipeline.ownerAt(entry, index)?.key !== ownerKey) continue;
+          if (root.HabitatSpawns.resolve(entry, index).key !== creature._habitatSpawn.key) continue;
+          if (root.CreatureSpawns.isSpawnCell(entry.baseGrid || entry.grid, N, N, cx, cy,
+              seatOpts, kind)) candidates.push({ cx, cy, index });
         }
-        if (!candidates.length) return null;
-        const seat = candidates[Math.floor(unit(`${id}:${n}:seat`) * candidates.length)];
-        this.seated.add(seat.index);
-        const cellM = entry.tileEdgeM / N, x = at.tx * entry.tileEdgeM + (seat.cx + .5) * cellM;
-        const y = at.ty * entry.tileEdgeM + (seat.cy + .5) * cellM, childId = `${id}_${n}`;
-        return root.CreatureSpawns.createOwned('party-scaling', id, creature.kind, x, y, childId, {
-          zoneVariant: creature.zoneVariant, shiny: root.EnemySpawns.rollsElite(entry, creature.kind, childId, x, y, cellM),
-          _densityParent: creature.id, _densityOwner: ownerKey,
-          _spawnTime: creature._spawnTime, _spawnRowKind: creature._spawnRowKind,
-          _parkCharacter: creature._parkCharacter,
-          ...(emergesFromGround(creature.kind, creature.zoneVariant) ? { emergeFromGround: true, _burrowed: true } : {}),
-          ...root.EnemySpawns.concealment(creature.kind, childId, creature.zoneVariant),
-          _surfaceSpawn: { tx: at.tx, ty: at.ty, cx: seat.cx, cy: seat.cy, x, y },
-        });
-      },
+      }
+      if (candidates.length) break;
+    }
+    if (!candidates.length) return null;
+    const seat = candidates[Math.floor(unit(`${id}:${n}:seat`) * candidates.length)];
+    group.seated.add(seat.index);
+    const cellM = entry.tileEdgeM / N, x = at.tx * entry.tileEdgeM + (seat.cx + .5) * cellM;
+    const y = at.ty * entry.tileEdgeM + (seat.cy + .5) * cellM, childId = `${id}_${n}`;
+    return root.CreatureSpawns.createOwned('party-scaling', id, creature.kind, x, y, childId, {
+      zoneVariant: creature.zoneVariant, shiny: root.EnemySpawns.rollsElite(entry, creature.kind, childId, x, y, cellM),
+      _densityParent: creature.id, _densityOwner: ownerKey,
+      _spawnTime: creature._spawnTime, _spawnRowKind: creature._spawnRowKind,
+      _parkCharacter: creature._parkCharacter,
+      ...(emergesFromGround(creature.kind, creature.zoneVariant) ? { emergeFromGround: true, _burrowed: true } : {}),
+      ...root.EnemySpawns.concealment(creature.kind, childId, creature.zoneVariant),
+      _surfaceSpawn: { tx: at.tx, ty: at.ty, cx: seat.cx, cy: seat.cy, x, y },
     });
   }
-  function surfaceEncounters(entry, tx, ty, occupied) {
-    return root.WorldGen.runSteps(surfaceEncountersSteps(entry, tx, ty, occupied));
-  }
-  // Keep a whole encounter group together, but let the tile builder yield
-  // between blocks. Failed placement attempts are work too, including on
-  // tiles whose coverage never offers a seat.
-  function* legacySurfaceEncountersSteps(entry, tx, ty, occupied) {
-    if (!entry.zone?.coverage) return [];
-    const themes = [...new Set((entry.zone.anchors || []).map(a => a.variant))]
-      .filter(theme => SURFACE_ENCOUNTER_PROFILES[theme]);
-    const out = yield* surfaceEncounterProfileSteps(entry, tx, ty, occupied, null);
-    for (const theme of themes) out.push(...yield* surfaceEncounterProfileSteps(entry, tx, ty, occupied, theme));
-    return out;
-  }
-  function* surfaceEncounterProfileSteps(entry, tx, ty, occupied, theme) {
-    const WG = root.WorldGen, N = entry.cellsPerEdge, grid = entry.baseGrid || entry.grid;
-    const out = [], cfg = SURFACE_ENCOUNTER_PROFILES[theme] || SURFACE_ENCOUNTERS;
-    const opts = { ...entry._spawnOpts, roadMask: entry.roadMask, spawnWhy: entry.spawnWhy, gameplayTiers: entry.gameplayTiers,
-      roadClass: entry.roadClass, occupied };
-    if (!entry.zone?.coverage) return out;
-    // Population rolls use coverage before safety exclusions. Legal seats are
-    // cached by owning Nexus and kind, then occupied seats are removed at use
-    // time. A blocked block can borrow ground from its own Nexus, never another.
-    const seats = new Map();
-    const seatsFor = (slot, kind) => {
-      const key = `${slot}:${kind}`;
-      if (seats.has(key)) return seats.get(key);
-      const rows = [], seen = new Set();
-      for (let i = 0; i < N * N; i++) {
-        if (entry.zone.coverage[i] !== slot || WG.variantOwnerAt(entry, i) !== 'zone') continue;
-        const seat = surfaceSeat(entry, i % N, Math.floor(i / N), kind,
-          { ...opts, occupied: null, zoneSlot: slot });
-        if (!seat) continue;
-        const at = seat.cy * N + seat.cx;
-        if (entry.zone.coverage[at] !== slot || seen.has(at)) continue;
-        seen.add(at); rows.push(seat);
-      }
-      seats.set(key, rows); return rows;
-    };
-    for (let by = 0; by < N; by += cfg.blockCells) for (let bx = 0; bx < N; bx += cfg.blockCells) {
-      yield 'spawn habitat encounter blocks';
-      const id = WG.cellId(theme ? `zone_encounter_${theme}` : 'zone_encounter', tx, ty, bx, by);
-      if (unit(id + ':present') >= cfg.chance) continue;
-      const coverage = [];
-      for (let y = by; y < Math.min(N, by + cfg.blockCells); y++)
-        for (let x = bx; x < Math.min(N, bx + cfg.blockCells); x++) {
-          const slot = entry.zone.coverage[y * N + x];
-          const variant = entry.zone.anchors[slot - 1]?.variant;
-          if (slot && SURFACE_FAMILIES[variant]
-              && (SURFACE_ENCOUNTER_PROFILES[variant] ? variant : null) === theme)
-            coverage.push({ cx: x, cy: y, slot, zoneVariant: variant });
-        }
-      if (!coverage.length) continue;
-      const owner = coverage[Math.floor(unit(id + ':owner') * coverage.length)];
-      const { slot, zoneVariant } = owner;
-      const rule = LEGACY_NEXUS_RULES[zoneVariant];
-      const kinds = rule.allowed.kinds.filter(kind => {
-        const row = root.EnemyRoster.get(kind);
-        return row?.surface && !row.retired && row.tier <= 3;
-      });
-      if (!kinds.length) continue;
-      const count = root.CreatureSpawns.frequencyCount({ pairAt: cfg.pairAt, trioAt: cfg.trioAt }, () => unit(id + ':size'));
-      // Member n of this group: its kind, its seat, its body — the base
-      // members below and a party's extras (scaleEncounters) alike.
-      const group = { anchor: null };
-      const member = n => ({ kind: root.CreatureSpawns.pickWeighted(kinds, unit(`${id}:${n}:kind`), () => 1), id: `${id}_${n}` });
-      const seatFor = (taken, anchorOf) => ({ kind }, n) => {
-          const rows = seatsFor(slot, kind).filter(p => !taken(p.cy * N + p.cx));
-          if (!rows.length) return null;
-          const anchor = anchorOf.anchor;
-          const origin = anchor || owner;
-          // Prefer nearby legal ground so ordinary groups stay together. Distance
-          // bands retain variety instead of always filling the same nearest cell.
-          const distance = p => Math.max(Math.abs(p.cx - origin.cx), Math.abs(p.cy - origin.cy));
-          let radius = 2;
-          let nearby = anchor ? rows.filter(p => distance(p) <= radius)
-            : rows.filter(p => p.cx >= bx && p.cx < bx + cfg.blockCells
-              && p.cy >= by && p.cy < by + cfg.blockCells);
-          if (!nearby.length) {
-            radius = Math.min(...rows.map(distance));
-            nearby = rows.filter(p => distance(p) === radius);
-          }
-          const seat = nearby[Math.floor(unit(`${id}:${n}:seat`) * nearby.length)];
-          anchorOf.anchor ||= seat;
-          return seat;
-        };
-      const create = (claimed) => ({ kind, id: memberId }, seat) => seatCreature(entry, tx, ty, seat.cx, seat.cy, kind, memberId, (x, y) => ({
-          zoneVariant, shiny: false,
-          ...root.EnemySpawns.concealment(kind, memberId, zoneVariant),
-          ...(emergesFromGround(kind, zoneVariant)
-            ? { emergeFromGround: true, _burrowed: true } : {}),
-          _surfaceSpawn: { x, y, tx, ty, cx: seat.cx, cy: seat.cy },
-        }), claimed);
-      out.push(...yield* root.CreatureSpawns.generateSteps(rule, {
-        count, member, seat: seatFor(i => occupied.has(i), group), create: create(occupied),
-      }));
-      // A PARTY'S EXTRAS (scaleEncounters) are this group's members n ≥ count,
-      // made by the same member / seat / create, against the tile's finished
-      // generated occupancy (`occupied`, complete once the pass is over) plus
-      // the group's own extras — never another group's, whose extras may
-      // arrive in any order — so every device seats extra n on the same cell.
-      if (count >= 1) groupsOf(entry).push({
-        id, count, baseKind: member(0).kind, players: 1, extras: 0, elite: false, seated: new Set(),
-        extra(n) {
-          // Extras come in n order on every device, so they share one anchor.
-          const anchorOf = this.anchorOf ||= { anchor: group.anchor };
-          const own = this.seated;
-          const m = member(n);
-          const seat = seatFor(i => occupied.has(i) || own.has(i), anchorOf)(m, n);
-          return seat ? create(own)(m, seat) : null;
-        },
-      });
+  class DensityGroup {
+    constructor(entry, creature, occupied) {
+      this._entry = entry;
+      this.id = creature.id.slice(0, -2);
+      this.count = 1;
+      this.baseKind = creature.kind;
+      this.players = 1;
+      this.extras = 0;
+      this.elite = false;
+      this.seated = new Set();
+      this.creature = creature;
+      this.occupied = occupied;
     }
-
-    return out;
+    extra(n) { return scaleDensityEncounter(this._entry, this, n); }
+  }
+  function registerDensityEncounter(entry, creature, occupied) {
+    const id = creature.id.slice(0, -2), records = groupsOf(entry);
+    if (records.some(group => group.id === id)) return;
+    records.push(new DensityGroup(entry, creature, occupied));
   }
 
   // ── MORE PLAYERS, BIGGER GROUPS ─────────────────────────────────────────
-  // A zone encounter group (surfaceEncounterProfileSteps) grows with the
-  // number of players fighting near it, on each player's device: Multiplayer
-  // counts P (this player plus peers near on this depth) and calls
-  // scaleEncounters; offline P = 1 and nothing here runs. Only these groups
-  // scale: a garrison has its own authored size (Lairs.GROUPS), a cave pack
-  // or roamer is placed by the cave pass's two-step canonical seating, and
-  // ghosts and other per-device mints are not shared at all.
+  // A zone encounter group grows with the number of players fighting near it,
+  // on each player's device: Multiplayer counts P (this player plus peers near
+  // on this depth) and calls scaleEncounters; offline P = 1 and nothing runs.
   //   A group of c ≥ 2 grows to c × (1 + PARTY_GROWTH × (P − 1)), its
   // fraction rounded up when unit(`${id}:mp:${P}`) falls under it. A single
   // (c = 1) draws once per extra player k: under PARTY_ELITE_CHANCE on
@@ -374,13 +249,8 @@
   // away mid-fight. A rebuilt tile is a new entry and starts again.
   const PARTY_GROWTH = 0.5;
   const PARTY_ELITE_CHANCE = 0.5;
-  // Group records live beside the entry, not on it: the tile cache may be
-  // serialised, and a record holds the group's seating closures.
-  const GROUP_RECORDS = new WeakMap();
   function groupsOf(entry) {
-    let list = GROUP_RECORDS.get(entry);
-    if (!list) GROUP_RECORDS.set(entry, list = []);
-    return list;
+    return (entry._encounterGroups ||= []);
   }
   // The size a group of base `count` (its first member `kind`) reaches with
   // `players` players (pure).
@@ -404,12 +274,12 @@
     return { elite, extras };
   }
   // Grow every group on `entry` to `players` (a number or per-group resolver,
-  // sticky). Returns the NEW
-  // creatures to add (shared-marked, minus `caught`; ids `${group}_${n}`
-  // continuing the numbering) and the base members upgraded to elite in place.
+  // sticky). Returns the NEW creatures to add (shared-marked, minus `caught`;
+  // ids `${group}_${n}` continuing the numbering) and the base members upgraded
+  // to elite in place.
   function scaleEncounters(entry, players, caught) {
     const added = [], upgraded = [];
-    for (const g of GROUP_RECORDS.get(entry) || []) {
+    for (const g of entry?._encounterGroups || []) {
       const size = typeof players === 'function' ? players(g) : players;
       if (!Number.isInteger(size) || !(size > g.players)) continue;
       g.players = size;
@@ -426,7 +296,7 @@
       }
       for (let n = g.count + g.extras; n < g.count + want; n++) {
         g.extras++;
-        const c = g.extra(n);
+        const c = typeof g.extra === 'function' ? g.extra(n) : scaleDensityEncounter(entry, g, n);
         if (!c) continue;
         if (caught?.has(c.id)) continue;
         added.push(root.EnemySpawns.markShared(c));
@@ -541,8 +411,8 @@
     }
     return out;
   }
-  root.EnemyHabitats = { FAMILIES, FAMILY_WEIGHTS, THEME_BANDS, BUILDING_FAMILIES, CASTLE_FAMILIES, SURFACE_FAMILIES, SURFACE_ENCOUNTERS, SURFACE_ENCOUNTER_PROFILES, NEXUS_RULES, HABITAT_TIER,
-    unit, caveAt, surfaceAt, shoreWater, surfaceSeat, surfaceEncounters, surfaceEncountersSteps, legacySurfaceEncountersSteps, registerDensityEncounter, variantAt,
+  root.EnemyHabitats = { FAMILIES, FAMILY_WEIGHTS, THEME_BANDS, BUILDING_FAMILIES, CASTLE_FAMILIES, SURFACE_FAMILIES, HABITAT_TIER,
+    unit, caveAt, surfaceAt, shoreWater, surfaceSeat, scaleDensityEncounter, registerDensityEncounter, variantAt,
     PARTY_GROWTH, PARTY_ELITE_CHANCE, partySize, singleDraws, scaleEncounters, groupsOf, emergesFromGround, buildingKinds, habitatLairs, caveSites,
     PROVOKED_ONLY, provokedOnly, unprovoked, zoneAnchorAt, provokeZone };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.EnemyHabitats;

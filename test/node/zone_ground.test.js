@@ -120,10 +120,9 @@ test('park characters: a named park keeps its character while declarative covera
     const iy = +w.id.split('_')[4];
     assert.eq((TY * N0 + iy) % BP.PARK_CHARACTERS.formal.hedgeRows.period, 0, `${w.id} on a hedge row`);
   }
-  const a = on.zone.reach.find((x) => x.kind === 'grove');
+  const a = on.zone.anchors.find((x) => x.kind === 'grove');
   assert.truthy(a, 'the grove');
   assert.eq(a.character, 'formal', 'the grove reads the same character');
-  assert.truthy(Z.GROVE_PATTERNS.formal.some(([pat]) => pat === a.nexusPattern), `a formal pattern (${a.nexusPattern})`);
 });
 
 test('park density: covered parks replace ambience and unrelated park ground keeps it', () => {
@@ -279,102 +278,5 @@ test('churchyards: the selected variant dresses the Gospel Fellowship coverage b
     }
   }
   assert.eq(JSON.stringify(build().zoneDress.objects), JSON.stringify(d.objects), 'rebuild keeps geometry and identities');
-});
-
-// ── Rescue and symmetric figures (synthetic all-park tiles) ─────────────────
-const GROVE_TAGS = { class: 'park', subclass: 'park' };
-function groveDress(gx, gy, tx, ty, block) {
-  const N = WorldGen.cellsPerEdgeForTile(ty), edge = WorldGen.tileEdgeMeters(WorldGen.latOfRowCentre(ty));
-  const poi = { name: 'poi', features: [{ type: 1, geom: [[{ x: gx - tx * EXT, y: gy - ty * EXT }]], tags: GROVE_TAGS }] };
-  const fld = Z.field(poi, tx, ty, N);
-  const grid = new Uint8Array(N * N).fill(T.PARK);
-  const a = fld && fld.reach.find((x) => x.gx === gx && x.gy === gy);
-  const c = a ? Z.nexusCentre(a, ty, N) : null;
-  if (block && c) for (const [dx, dy] of block) {
-    const cell = Z.nexusPieceCell(c, dx, dy, tx, ty, N);
-    if (cell) grid[cell.iy * N + cell.ix] = T.BUILDING;
-  }
-  const res = fld ? Z.dress({ field: fld, tx, ty, N, tileEdgeM: edge, grid, chests: [],
-    spawnOpts: { roadMask: new Uint8Array(N * N), occupied: new Set() } }) : null;
-  const offsets = (res ? [...res.objects, ...res.wildplants] : []).filter((p) => p.zoneKind === 'grove').map((p) => {
-    const ix = Math.floor((p.x - tx * edge) / (edge / N)), iy = Math.floor((p.y - ty * edge) / (edge / N));
-    return { p, dx: ix - c.ax0, dy: iy - c.ay0 };
-  });
-  return { a, res, offsets, N };
-}
-function groveAt(pattern, base, step) {
-  for (let k = 0; k < 20000; k++) {
-    const gx = base[0] + step[0] * k, gy = base[1] + step[1] * k;
-    const r = Z.resolveAnchors(Z.collectAnchors({ features: [{ type: 1, geom: [[{ x: gx - TX * EXT, y: gy - TY * EXT }]], tags: GROVE_TAGS }] }, TX, TY));
-    if (r.length && r[0].nexusPattern === pattern) return [gx, gy];
-  }
-  throw new Error('no ' + pattern);
-}
-
-test('rescue: a blocked pattern piece walks outward along its ray', () => {
-  const [gx, gy] = groveAt('tree_ring', [TX * EXT + 1900, TY * EXT + 1900], [3, 5]);
-  const free = groveDress(gx, gy, TX, TY);
-  const trees = free.offsets.filter((o) => o.p.kind === 'tree');
-  assert.gt(trees.length, 4, 'the ring laid');
-  const t0 = trees[0];
-  const blocked = groveDress(gx, gy, TX, TY, [[t0.dx, t0.dy]]);
-  const moved = blocked.offsets.filter((o) => o.p.kind === 'tree');
-  assert.eq(moved.length, trees.length, 'no tree lost to the block');
-  const out = moved.find((o) => !trees.some((t) => t.dx === o.dx && t.dy === o.dy));
-  assert.truthy(out, 'one tree moved');
-  const r0 = Math.hypot(t0.dx, t0.dy), r1 = Math.hypot(out.dx, out.dy);
-  assert.gt(r1, r0, 'outward');
-  assert.lte(r1 - r0, Z.RESCUE_CELLS + 1, 'at most RESCUE_CELLS on');
-  near(Math.atan2(out.dy, out.dx), Math.atan2(t0.dy, t0.dx), 0.35, 'along its own ray');
-});
-
-test('symmetric figures: compass roses laid whole about the POI, shifted together, or dropped', () => {
-  const [gx, gy] = groveAt('compass_roses', [TX * EXT + 1800, TY * EXT + 2100], [7, 3]);
-  const key = (o) => `${o.dx},${o.dy}`;
-  const free = groveDress(gx, gy, TX, TY);
-  const roses = free.offsets.filter((o) => o.p.crop === 'wildrose').map(key).sort();
-  assert.eq(roses.join(' '), ['0,-2', '0,2', '-2,0', '2,0'].sort().join(' '), 'one rose at each cardinal point');
-  // The north cell blocked: all four move out ONE step together.
-  const shifted = groveDress(gx, gy, TX, TY, [[0, -2]]).offsets.filter((o) => o.p.crop === 'wildrose').map(key).sort();
-  assert.eq(shifted.join(' '), ['0,-3', '0,3', '-3,0', '3,0'].sort().join(' '), 'the figure stays symmetric');
-  // The whole north ray blocked: the figure is dropped, never lopsided.
-  const ray = []; for (let k = 2; k <= 2 + Z.RESCUE_CELLS; k++) ray.push([0, -k]);
-  const dropped = groveDress(gx, gy, TX, TY, ray).offsets.filter((o) => o.p.crop === 'wildrose');
-  assert.eq(dropped.length, 0, 'dropped whole');
-  // Every pattern's figure is mirror-symmetric in its offsets.
-  for (const pat of Z.SYMMETRIC_PATTERNS) {
-    const P = Z.patternPieces(pat);
-    const set = new Set(P.map((p) => `${p.what}:${p.dx},${p.dy}`));
-    for (const p of P) assert.truthy(set.has(`${p.what}:${-p.dx},${p.dy}`), `${pat}: mirrored left-right`);
-    for (let k = 1; k <= Z.RESCUE_CELLS; k++) {
-      const moved = new Set(P.map((p) => `${p.what}:${Z.rayStep(p.dx, p.dy, k).join()}`));
-      for (const p of P) {
-        const [x, y] = Z.rayStep(p.dx, p.dy, k);
-        assert.truthy(moved.has(`${p.what}:${-x},${y}`), `${pat} step ${k}: still mirrored`);
-      }
-    }
-  }
-});
-
-test('symmetric figures: the anchor\'s own tile lays them; a figure that crosses a seam is nobody\'s', () => {
-  const N = N0, seamX = (TX + 1) * EXT, cellU = EXT / N;
-  const [gx, gy] = groveAt('compass_roses', [seamX - Math.round(1.5 * cellU), TY * EXT + 1500], [0, 7]);
-  const own = groveDress(gx, gy, TX, TY), nb = groveDress(gx, gy, TX + 1, TY);
-  assert.eq(own.offsets.filter((o) => o.p.crop === 'wildrose').length, 0, 'the owner cannot lay it whole');
-  assert.eq((nb.res ? nb.res.wildplants : []).filter((w) => w.crop === 'wildrose').length, 0, 'the neighbour never lays half');
-});
-
-test('grove patterns: weighted so roses stay the rarer prize; compass roses ~1 named park in 6-7', () => {
-  const got = {};
-  let n = 0;
-  for (let k = 0; k < 6000; k++) {
-    const gx = TX * EXT + 100 + (k * 53) % 3900, gy = TY * EXT + 100 + Math.floor(k / 70) * 43;
-    const r = Z.resolveAnchors(Z.collectAnchors({ features: [{ type: 1, geom: [[{ x: gx - TX * EXT, y: gy - TY * EXT }]], tags: GROVE_TAGS }] }, TX, TY));
-    got[r[0].nexusPattern] = (got[r[0].nexusPattern] || 0) + 1; n++;
-  }
-  const compass = (got.compass_roses || 0) / n;
-  assert.inRange(compass, 1 / 8, 1 / 5.5, `compass roses at ${(compass * 100).toFixed(1)}%`);
-  const rosePatterns = ['rose_rings', 'rose_in_trees', 'compass_roses'].reduce((t, a) => t + (got[a] || 0), 0) / n;
-  assert.lt(rosePatterns, 0.5, `rose-bearing patterns at ${(rosePatterns * 100).toFixed(0)}% (were two in three)`);
 });
 })();

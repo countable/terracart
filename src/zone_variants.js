@@ -3,7 +3,29 @@
 (function (root) {
   'use strict';
   const data = root.ZoneVariantData;
-  const rows = data.variants;
+  // Hydrate compact runtime tuples ([x, y, material]) and clearing rings back
+  // into standard { at, material } slot objects once at load time.
+  const hydrateSlots = list => list ? list.map(s => Array.isArray(s) ? { at: [s[0], s[1]], material: s[2] } : s) : list;
+  function clearingSlots(c) {
+    const out = [], outer = c.radiusCells + c.rimWidthCells;
+    for (let y = -outer; y <= outer; y++) for (let x = -outer; x <= outer; x++) {
+      const d2 = x * x + y * y;
+      if (d2 && d2 <= outer * outer)
+        out.push({ at: [x, y], material: d2 <= c.radiusCells * c.radiusCells ? c.material : c.rimMaterial });
+    }
+    return out;
+  }
+  const rows = data.variants.map(raw => {
+    const background = raw.background.slots
+      ? { ...raw.background, slots: hydrateSlots(raw.background.slots) } : { ...raw.background };
+    const poiSlots = raw.poi.slots ? hydrateSlots(raw.poi.slots)
+      : raw.poi.clearing ? clearingSlots(raw.poi.clearing) : [];
+    const poi = { ...raw.poi, slots: poiSlots };
+    if (raw.poi.whenInsideBuilding) {
+      poi.whenInsideBuilding = { ...raw.poi.whenInsideBuilding, slots: hydrateSlots(raw.poi.whenInsideBuilding.slots) };
+    }
+    return { ...raw, background, poi };
+  });
   // A row's `zone` column is its Nexus kind (the data key in
   // docs/data/zone-variants.json stays as authored); a row IS a Nexus variant.
   const indexed = new Map(rows.map(row => [row.id, row]));
@@ -199,40 +221,11 @@
     }
     return scatter.chance * (attraction.floor + (1 - attraction.floor) * (1 - nearest / attraction.radiusCells));
   }
-  // Promoted layouts are generated once in pattern coordinates, then sampled
-  // through the same canonical frame and spawn gates as declarative motifs.
-  const terrainPlans = new WeakMap();
-  function placement(variant, u, v) {
-    const b = variant.background;
-    if (b.type !== 'procedural_layout') return null;
-    const config = b.generator, key = JSON.stringify([config, b.materials]);
-    let plan = terrainPlans.get(b);
-    if (!plan || plan.key !== key) {
-      const points = root.TerrainLayouts.generate(config);
-      const assigned = root.TerrainLayouts.assign(points, config, b.materials);
-      plan = { key, cells: new Map(assigned.map(p => [p.cy * config.width + p.cx, p])) };
-      terrainPlans.set(b, plan);
-    }
-    if (b.repeat) { u = mod(u, config.width); v = mod(v, config.height); }
-    if (u < 0 || v < 0 || u >= config.width || v >= config.height) return null;
-    return plan.cells.get(v * config.width + u) || null;
-  }
-  function footpathAt(variant, u, v, anchorKey) {
-    const config = variant.footpaths;
-    return !!config && (mod(u, config.spacingCells) === 0 || mod(v, config.spacingCells) === 0)
-      && unitHash(`${anchorKey}|${variant.id}|${u}|${v}|footpath`) >= config.gapChance;
-  }
   function sample(variant, u, v, anchorKey) {
     const b = variant.background;
-    if (b.type === 'procedural_layout') return placement(variant, u, v)?.material || null;
     if (b.type === 'seeded_scatter') {
       const seed = `${anchorKey}|${variant.id}|${u}|${v}`;
-      // Row geometry controls available seats; conditional occupancy keeps
-      // the declared density measured over the whole area, including aisles.
-      const rows = b.rows;
-      if (rows && mod(rows.axis === 'vertical' ? u : v, rows.spacingCells) >= rows.lineWidthCells) return null;
-      const rowFraction = rows ? rows.lineWidthCells / rows.spacingCells : 1;
-      if (unitHash(`${seed}|occupancy`) >= b.nominalDensity / rowFraction) return null;
+      if (unitHash(`${seed}|occupancy`) >= b.nominalDensity) return null;
       let ticket = unitHash(`${seed}|material`) * b.nominalDensity;
       for (const [material, density] of Object.entries(b.materialDensity)) {
         ticket -= density;
@@ -291,7 +284,7 @@
       return { id: target.id, material: target.material || variant.finds.material, dx: xy[0], dy: xy[1] };
     });
   }
-  root.ZoneVariants = { rows, materials, byId, forKind, pick, sample, placement, footpathAt, findOffsets,
+  root.ZoneVariants = { rows, materials, byId, forKind, pick, sample, findOffsets,
     identity, anchorFrame, poiOrigin, rotation, rotate, inverseRotate, lampGlowAt,
     traitsFor, affinityMultiplier, geographyTraits, contextFor, selectionWeights, gapScatterChance };
 })(typeof window !== 'undefined' ? window : globalThis);

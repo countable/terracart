@@ -73,7 +73,7 @@
     const unique = ChestThemes.members('uniqueRelics');
     for (const id of ids) {
       assert.gt(unique[id], 0);
-      for (const group of ['shadow', 'healing', 'study', 'caveMagic'])
+      for (const group of ['healing', 'study', 'caveMagic'])
         assert.falsy(ChestThemes.members(group)[id], `${id}: absent from ${group}`);
     }
     const shopMagic = Shops.THEME_POOL.potion();

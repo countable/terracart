@@ -48,7 +48,7 @@ test('item sources: a dropWeight of 0 keeps an item out of every roll', () => {
   const optedOut = ITEMS.filter(i => i.dropWeight === 0).map(i => i.id);
   assert.includes(optedOut, 'syrup', 'the hive\'s syrup opts out');
   const seen = new Set();
-  for (const ctx of ['treasure:shrine', 'treasure:vista', 'chest:food', 'chest:farm', 'chest:culture']) {
+  for (const ctx of ['treasure:shrine', 'chest:food', 'chest:farm', 'chest:culture']) {
     for (let i = 0; i < 1500; i++) {
       const r = pickReward(ctx, { relics: {}, armor: {} }, seededRng(i + 7), { tier: 1 + (i % 7) });
       if (!r || r.kind !== 'item') continue;

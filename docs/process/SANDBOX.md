@@ -46,6 +46,8 @@ browser saves.
 Open **☰ → Sandbox test lab** to choose a destination and reload its fixtures.
 Destinations are grouped by scene, with roads and underground labs separately.
 Switching stations keeps the story, tutorial and automatic torch settings.
+Run `node test/sandbox-navigation.cjs http://localhost:8765` to exercise the
+menu, repair dialog and floor-viewer return. Add `--mobile` for the compact layout.
 Choose **Damage test** to remove armour, carried shields and jewellery; the
 full kit otherwise masks damage, aggro and regeneration checks. Both kits keep
 tools and consumables. Reload restores inventory, 120 Wood and 120 Rock, but never grants coins.
@@ -97,7 +99,8 @@ starts fresh and does not write to your saved game. **☰ → Sandbox test lab**
 offers **Restart this map** and **Return to floor viewer**. Launch from the
 viewer first; the game link requires its map snapshot in session storage.
 Check the transfer with `node test/floor-sandbox.test.cjs` and the live game
-with `python3 test/floor_sandbox_smoke.py --url http://localhost:8765`.
+with `python3 test/floor_sandbox_smoke.py --url http://localhost:8765`. Add
+`--phone` to check the full-width portrait map and its captions above the controls.
 
 `tools/floor-viewer.html` builds its compact region through the live generation
 pipeline. Each floor button renders that actual depth: goblin city at 2, deep

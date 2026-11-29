@@ -143,7 +143,6 @@
     // The ground: a WAY (a road of any tier or a path — the trail follows
     // it, nothing stands on it) and SOLID ground (water, a building).
     const isWay = (t) => WorldGen.isCobbleTerrain(t);
-    const isSolid = (t) => t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t);
     const { ix: spawnIX, iy: spawnIY } = f.cellOf(anchor.x, anchor.y);
     // Forensics for the ☰ Dump-tile readout (dumpTileDebug): which mode this
     // pass took and why, one compact line recorded as it runs. The trail has
@@ -196,8 +195,6 @@
     // built before they existed fall back to isSpawnCell's no-mask reading.
     const occupied = WorldGen.occupiedIndexSet(f, entry.objects, entry.wildplants);
     const spawnOpts = WorldGen.spawnOptsOf(entry, { occupied });
-    const onRoadBand = (cx, cy) =>
-      !WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'minor');
     // BFS from the anchor cell for the nearest road cell within 15 cells.
     let roadCell = null;
     const visited = new Set();
@@ -225,11 +222,6 @@
     const usedSeats = new Set();          // 'cx,cy' of cells already holding a chest
     const placedIdx = new Set();          // loot indices successfully seated
     const MIN_GAP = 3;                    // Chebyshev spacing between consecutive chests
-    // Home's footing — the wagon's cell, the eight its art spills into, and
-    // the firepit (HomeArea.inFooting) — is swept by clearHomeFooting(). A
-    // crate seated there would be swept away with its starter loot, so the
-    // trail skips the footing rather than losing a chest to it.
-    const inTrailerMoat = (cx, cy) => HomeArea.inFooting(cx - spawnIX, cy - spawnIY);
     const pickedSupplies = new Set(scene.save.picked || []);
     const seatSupply = (cx, cy, i) => {
       // Snap to the canonical global-cell centre. The tile-relative basis
@@ -273,16 +265,14 @@
     // of the chest, which made the supplies feel like something to hike for.
     const TRAIL_SPAN = 0.55;
     const TRAIL_GAP = 1;            // Chebyshev spacing between crates on the route
-    // Where a crate (or the kerb chest) may stand — the street, the trailer
-    // moat and occupied cells are all out, and dropping one over them would
-    // break the chain the player is following.
+    // Where a crate (or the kerb chest) may stand — off roads/water/buildings,
+    // out of Home's footing, not already taken, and approved by the minor spawn gate.
     const seatOK = (cx, cy) => {
       if (!f.inTile(cx, cy)) return false;
       const t = entry.grid[cy * N + cx];
-      if (isWay(t) || isSolid(t)) return false;
-      if (onRoadBand(cx, cy)) return false;             // (the gate reads `occupied` too)
-      if (usedSeats.has(cx + ',' + cy)) return false;
-      return !inTrailerMoat(cx, cy);
+      if (isWay(t) || t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t)) return false;
+      if (usedSeats.has(cx + ',' + cy) || HomeArea.inFooting(cx - spawnIX, cy - spawnIY)) return false;
+      return WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'minor');
     };
     // A road or path within NEAR_ROAD_CELLS of the anchor takes the trail
     // (mode 1 above). roadCell came back nearest-first from the BFS, so its
@@ -442,15 +432,7 @@
         let seat = null;
         for (const [adx, ady] of [[0,-1],[0,1],[1,0],[-1,0]]) {
           const nx = rcx + adx, ny = rcy + ady;
-          if (nx < 0 || nx >= N || ny < 0 || ny >= N) continue;
-          const tt = entry.grid[ny * N + nx];
-          if (isWay(tt) || isSolid(tt)) continue;
-          // The gate reads `occupied` too: the pocket keeps the player's real
-          // street trees (see the CLEAR_R exception), and a crate seated on
-          // one reads as a bug whichever the renderer draws second.
-          if (onRoadBand(nx, ny)) continue;
-          if (usedSeats.has(nx + ',' + ny)) continue;
-          if (inTrailerMoat(nx, ny)) continue;
+          if (!seatOK(nx, ny)) continue;
           // Enforce a minimum gap from the previous crate so the trail
           // spreads out instead of clustering on adjacent road cells.
           if (lastSeat &&
@@ -476,14 +458,12 @@
         while (ringPos < RING.length && !seated) {
           const [bdx, bdy] = RING[ringPos++];
           let ncx = spawnIX + bdx, ncy = spawnIY + bdy;
-          const ringOK = (x, y) => !isSolid(entry.grid[y * N + x]) && !isWay(entry.grid[y * N + x])
-            && !onRoadBand(x, y) && !usedSeats.has(x + ',' + y) && !inTrailerMoat(x, y);
           for (let step = 0; step < 5; step++) {
-            if (!f.inTile(ncx, ncy) || ringOK(ncx, ncy)) break;
+            if (!f.inTile(ncx, ncy) || seatOK(ncx, ncy)) break;
             ncx += Math.sign(bdx) || 0;
             ncy += Math.sign(bdy) || 0;
           }
-          if (!f.inTile(ncx, ncy) || !ringOK(ncx, ncy)) continue;
+          if (!seatOK(ncx, ncy)) continue;
           seatSupply(ncx, ncy, i);
           seated = true;
         }

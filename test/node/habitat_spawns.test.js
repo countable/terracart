@@ -117,24 +117,18 @@
     // Grass has crows, and easy shows only Difficulty crowCountMul of them:
     // a visibility overlay, so hard shows a superset of the same seats.
     const hard = generate(fixture(), [], 'hard');
-    const notCrow = cs => cs.filter(c => c.kind !== 'crow' && !c._landEnemyReserve);
+    const notCrow = cs => cs.filter(c => c.kind !== 'crow');
     assert.eq(signature(notCrow(hard)), signature(notCrow(baseline)));
     const hardSeats = new Set(hard.map(c => `${c.id}:${c.kind}@${c.x},${c.y}`));
     assert.truthy(baseline.every(c => hardSeats.has(`${c.id}:${c.kind}@${c.x},${c.y}`)), 'easy crows are a subset of hard crows');
     assert.eq(signature(notCrow(generate(fixture(), [], 'easy', { has: () => true }))), signature(notCrow(baseline)),
       'personal amnesty is a visibility overlay rather than a population reroll (it hides crows, the crop raiders)');
   });
-  test('habitat populations: both modes show half again the landcover enemies from a shared reserve', () => {
+  test('habitat populations: both modes share the same 1.5x landcover enemy population', () => {
     const landEnemies = cs => cs.filter(c => c.id.startsWith('enemy_habitat_'));
     const easyEntry = fixture(), hardEntry = fixture();
     const easy = landEnemies(generate(easyEntry)), hard = landEnemies(generate(hardEntry, [], 'hard'));
-    assert.gt(easyEntry.habitatPopulation.totals.reserve.requested, 0);
-    assert.lt(easyEntry.habitatPopulation.totals.reserve.requested, 25, 'reserve derives from cell rates');
-    assert.eq(hardEntry.habitatPopulation.totals.reserve.placed, easyEntry.habitatPopulation.totals.reserve.placed,
-      'both modes generate the same reserve');
-    // Easy matches hard's landEnemyCountMul (owner, Nov 2026): both show the whole reserve.
-    for (const [mode, cs, entry] of [['easy', easy, easyEntry], ['hard', hard, hardEntry]])
-      assert.eq(cs.filter(c => c._landEnemyReserve).length, entry.habitatPopulation.totals.reserve.placed, `${mode} shows the generated reserve`);
+    assert.gt(easy.length, 0);
     assert.eq(signature(hard), signature(easy), 'both modes show the same population');
   });
   test('habitat populations: safety holes remove candidate cells without relocating or refilling quotas', () => {
@@ -177,15 +171,6 @@
     assert.lte(creatures.length, 4, 'four legal cells cannot seat more than four inhabitants');
     assert.lte(entry.habitatPopulation.totals.fauna.requested + entry.habitatPopulation.totals.enemies.requested, 4,
       'eligibility is applied before rate rolls');
-  });
-
-  test('habitat populations: one legacy cell defeat suppresses only one migrated habitat identity', () => {
-    const entry = fixture(), key = HabitatSpawns.resolve(entry, 0).key;
-    const legacy = { id: 'enemy_surface_0_0_1_1', key };
-    const populations = WorldGen.runSteps(HabitatSpawns.populationSteps({ tileEdgeM: 640, cellM: 10 }, entry, 0, 0,
-      { N: 64, cellM: 10, grid: entry.grid, spawnOpts: {}, legacyEnemies: [legacy, legacy] }));
-    assert.eq(populations.filter(c => c._legacyDefeatIds?.includes(legacy.id)).length, 1,
-      'duplicate historical candidate seats represent one old enemy');
   });
 
   test('habitat populations: beach rows assign aquatic rates to water and crab rates to sand', () => {
@@ -272,8 +257,9 @@
     const profile = HabitatSpawns.roadProfile('old_growth_path');
     assert.includes(HabitatSpawns.enemyRows(profile, WorldGen.T.FOREST).map(row => row.id), 'owlbear');
     assert.includes(HabitatSpawns.enemyRows(profile, WorldGen.T.FOREST).map(row => row.id), 'treant');
-    for (const name of Object.keys(HabitatSpawns.LAND_FAUNA)) {
-      assert.falsy(HabitatSpawns.enemyRows(HabitatSpawns.landProfile(name), WorldGen.T[name])
+    for (const key of Object.keys(HabitatSpawns.DENSITY_ROWS).filter(k => k.startsWith('Terrain:'))) {
+      const name = key.slice(8), profile = HabitatSpawns.landProfile(name);
+      if (profile) assert.falsy(HabitatSpawns.enemyRows(profile, WorldGen.T[name])
         .some(row => row.id === 'owlbear'), 'not in ordinary ' + name);
     }
     for (const id of ['ancient_grove', 'spooky_woods', 'sacred_grove']) {

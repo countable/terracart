@@ -271,7 +271,6 @@ class SceneStreets {
         // time (see the rebuild rule in CLAUDE.md).
         meta.line = line; meta.mvtToM = mvtToM; meta.tags = rec.tags;
         meta.tileEdgeM = tileEdgeM;
-        this._setStreetPreview(meta, iv);
         lines.set(key, meta);
         sight.snapshot(now, key, iv);
       }
@@ -329,19 +328,8 @@ class SceneStreets {
     return reachLines;
   }
 
-  // Cache one line's in-sight-unrestored intervals AND the world-metre
-  // polylines that draw them. The preview is redrawn every frame but the
-  // GEOMETRY only changes when the scan runs or a stretch is restored, so the
-  // sub-polylines are cut once here rather than sixty times a second — a
-  // merged way can carry thousands of vertices and subLineM walks them all.
-  _setStreetPreview(meta, iv) {
-    meta.iv = iv;
-    meta.pts = [];
-    for (const seg of iv) {
-      const pts = Streets.runPtsWorld(meta, seg[0], seg[1]);
-      if (pts) meta.pts.push(pts);
-    }
-  }
+  // No-op stub retained until app.js / test/node/run.js remove the hook.
+  _setStreetPreview(meta, iv) {}
 
   // `k` points spread EVENLY by arclength across [s0, s1] of one line, in
   // WORLD metres — the gather burst's targets (see _ripenStreets /
@@ -582,20 +570,7 @@ class SceneStreets {
             spread: this._streetSpreadPts(meta, seg[0], seg[1], GATHER_SPREAD_POINTS),
           };
         }
-        // THE SHINE: a white run down the stretch, fading over STREET_SHINE_MS
-        // — and its alpha IS its switch (see STREET_SHINE_ALPHA), so at 0
-        // the run is never recorded rather than kept for a pass that would
-        // throw it away.
-        if (STREET_SHINE_ALPHA > 0) {
-          const pts = Streets.runPtsWorld(meta, seg[0], seg[1]);
-          if (pts) {
-            (this._streetShine || (this._streetShine = [])).push({ pts, tags: meta.tags, t0: now });
-          }
-        }
       }
-      // What is left of this line's watched metres is what has NOT come back
-      // yet, so the preview stops drawing over the clean band the same frame.
-      this._setStreetPreview(meta, Streets.subtract(meta.iv || [], out.newly));
     }
     if (!(addedM > 0)) return 0;
     const at = best ? Streets.pointAtWorld(best.meta, best.s) : null;
@@ -1116,74 +1091,8 @@ class SceneStreets {
     return true;
   }
 
-  // THE LIVE PASS — everything about a street that changes every frame, handed
-  // to road_overlay.js as world-metre polylines (RoadOverlay.drawLive). Two
-  // things, and neither can live on either baked canvas: a canvas rebuild is a
-  // hundred strokes and a pattern fill, and these move sixty times a second.
-  //
-  //   the PREVIEW  the clean carriageway creeping in under the player while
-  //                the dwell runs, at up to STREET_PREVIEW_ALPHA in
-  //                STREET_PREVIEW_COLOR — the ghost of what is about to
-  //                happen, so the two seconds read as a thing being done
-  //                rather than a delay. Its alpha is the dwell's own
-  //                progress: how long this line has been in sight. OFF while
-  //                STREET_PREVIEW_ALPHA is 0 (see it) — the dwell still runs,
-  //                it just isn't drawn, so the blast's flash is the first
-  //                thing the player sees of a stretch coming back.
-  //   the SHINE    a pale run down a stretch the instant it comes back, from
-  //                STREET_SHINE_ALPHA to nothing over STREET_SHINE_MS beside
-  //                the blast's flash. OFF while STREET_SHINE_ALPHA is 0 (see
-  //                it) — the stretch still comes back on the same beat, and
-  //                the blast's flash, chips, sparks and gather are the whole
-  //                of what says so.
-  //
-  // With both switched off this pass has nothing left to draw, and that is
-  // deliberate: it still runs, and still CLEARS the Graphics, which is what
-  // keeps either switch a one-number edit instead of a re-wiring.
-  //
-  // Called every frame from drawRoadGeometry, AFTER RoadOverlay.draw has moved
-  // the container by this frame's sub-cell scroll — drawLive subtracts that
-  // offset back out, so running it from the sweep (which is earlier in
-  // update()) would seat the preview against the PREVIOUS frame's scroll. It
-  // runs on the frames the sweep's gates refuse too: with nothing to draw it
-  // clears the Graphics, which is what stops a preview freezing on the ground
-  // when the player walks into a cave.
-  _drawStreetLive(now) {
-    if (typeof RoadOverlay === 'undefined' || !RoadOverlay.drawLive) return;
-    const t = (now == null) ? Date.now() : now;
-    const runs = [];
-    // The preview is the one thing here that can be switched off outright —
-    // its alpha IS its switch, so at 0 the walk is skipped rather than run to
-    // be thrown away by the gate below.
-    const lines = STREET_PREVIEW_ALPHA > 0 ? this._streetLines : null;
-    if (lines) {
-      for (const meta of lines.values()) {
-        if (!meta.pts || !meta.pts.length) continue;
-        const alpha = clamp01((t - meta.t0) / PATH_STONE_DWELL_MS) * STREET_PREVIEW_ALPHA;
-        if (!(alpha > 0.01)) continue;
-        for (const pts of meta.pts) runs.push({ pts, tags: meta.tags, alpha, colour: STREET_PREVIEW_COLOR });
-      }
-    }
-    const shine = STREET_SHINE_ALPHA > 0 ? this._streetShine : null;
-    if (shine && shine.length) {
-      // Compacted in place, never a splice per rejection: this walks the list
-      // every frame and the list is at most a few sweeps deep.
-      let w = 0;
-      for (let i = 0; i < shine.length; i++) {
-        const e = shine[i];
-        const st = (t - e.t0) / STREET_SHINE_MS;
-        if (!(st < 1)) continue;
-        shine[w++] = e;
-        // Eased out (the square), so the gleam is brightest for an instant and
-        // spends most of its life on the way to gone rather than lingering
-        // half-lit over the stretch behind the player.
-        runs.push({ pts: e.pts, tags: e.tags,
-                    alpha: STREET_SHINE_ALPHA * (1 - st) * (1 - st), colour: 0xffffff });
-      }
-      shine.length = w;
-    }
-    RoadOverlay.drawLive(this, runs);
-  }
+  // No-op stub retained until app.js / test/node/run.js remove the hook.
+  _drawStreetLive(now) {}
 
   // A toast's x/y at WORLD METRES (wmx, wmy), lifted `liftPx` so the text
   // (which hangs from `y`) sits above the thing rather than across it. THE one

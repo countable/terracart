@@ -98,7 +98,6 @@
   const _ITEMS      = (typeof ITEMS      !== 'undefined') ? ITEMS      : [];
   const _ITEM_BY_ID = (typeof ITEM_BY_ID !== 'undefined') ? ITEM_BY_ID : {};
   const _RELIC_DEFS = (typeof RELIC_DEFS !== 'undefined') ? RELIC_DEFS : {};
-  const _ARMOR_DEFS = (typeof ARMOR_DEFS !== 'undefined') ? ARMOR_DEFS : {};
   const _gearPrice  = (typeof gearPrice  !== 'undefined') ? gearPrice  : null;
   const _pickFromArray = (typeof pickFromArray !== 'undefined') ? pickFromArray : (arr) => arr[Math.floor(Math.random() * arr.length)];
   function consolationGold(kind, slot, tier) {
@@ -154,14 +153,8 @@
     return Math.max(1, Math.round(ChestThemes.budget(tier, bracket) * jitter));
   }
 
-  // Material bundles share the same budget-to-price conversion as other loot.
-  const BUNDLE_IDS = ['wood', 'rubble'];
-
-  // Neither synthetic class has a row in ITEMS_BY_CLASS_TIER, so give them
-  // their own ceilings. A purse can be worth any tier; a bundle is always T1,
-  // so every chain step falls through to a budget bracket (the pile grows).
+  // Synthetic classes (not in ITEMS_BY_CLASS_TIER) declare their own ceilings.
   CLASS_MAX_TIER.cash = 7;
-  CLASS_MAX_TIER.bundle = 1;
   CLASS_MAX_TIER.boots = 7;
   CLASS_MAX_TIER.gear = 7;
   CLASS_MAX_TIER.consumable = Math.max(CLASS_MAX_TIER.magic || 1, CLASS_MAX_TIER.supply || 1);
@@ -238,12 +231,10 @@
   function reconcileRelicOffer(rolled, save, rng, cap = 7) {
     const kind = rolled.kind || 'relic';
     const slot = rolled.slot;
-    const tiers = (kind === 'relic' && _RELIC_DEFS[slot]?.tiers) || GEAR_ROLL_TIERS;
-    const allowed = tiers.filter(t => t <= cap);
+    const allowed = Gear.slotTiers(kind, slot).filter(t => t <= cap);
     cap = allowed[allowed.length - 1];
-    let t = allowed.filter(t => t <= rolled.tier).pop() || allowed[0];
-    const ownedTable = kind === 'armor' ? save?.armor : save?.relics;
-    const owned = ownedTable?.[slot]?.tier ?? 0;
+    let t = Gear.clampSlotTier(kind, slot, rolled.tier, 1, cap);
+    const owned = Gear.gearTier(save, kind, slot);
     if (t > owned) return { kind, slot, tier: t, jackpot: rolled.jackpot || 0 };
     t = owned;
     // Slot already at the cap: cash out consolation gold, not a useless duplicate.
@@ -321,17 +312,8 @@
   }
 
   function lootContext(contextKey, opts) {
-    const baseCtx = LOOT_CONTEXTS[contextKey];
-    if (!baseCtx) return null;
-    // Chest-picked rows merge in the per-tier modifier (default T2); other
-    // rows ignore opts.tier. Biome × tier stay two independent axes.
-    let ctx = baseCtx;
-    if (baseCtx.picker === 'chest') {
-      const t = (opts && opts.tier) || 2;
-      const mod = (RARITY_TUNING.chestTierMod && RARITY_TUNING.chestTierMod[t])
-        || RARITY_TUNING.chestTierMod?.[2] || {};
-      ctx = { ...baseCtx, ...mod };
-    }
+    let ctx = LOOT_CONTEXTS[contextKey];
+    if (!ctx) return null;
     const caveSkew = caveSupplyApplies(contextKey, opts) ? CAVE_SUPPLY_SKEW
       : caveDeepApplies(contextKey, opts) ? CAVE_DEEP_SKEW : null;
     if (caveSkew) {
@@ -511,14 +493,14 @@
       // A material-tier weapon (Rusty / Iron / Magic: 1, 3, 5) with no rung
       // between the chest floor and the lowered tier takes the full roll
       // rather than falling under the floor.
-      const rungs = slot.kind === 'relic' && _RELIC_DEFS[slot.slot]?.tiers;
-      const slotTier = rungs && !rungs.some(t => t >= Math.min(gearTier, floor) && t <= gearTier) ? tier : gearTier;
+      const rungs = Gear.slotTiers(slot.kind, slot.slot);
+      const slotTier = !rungs.some(t => t >= Math.min(gearTier, floor) && t <= gearTier) ? tier : gearTier;
       return rollGearUpgrade(rng, save?.relics, slotTier, save?.armor, [slot], luck,
         floor, opts.theme === 'vista' ? tier : 7);
     };
     const first = roll(ChestThemes.CHEST_GEAR.tierPenalty);
     if (first.kind !== 'gold') return first;
-    const owned = (first.gearKind === 'armor' ? save?.armor : save?.relics)?.[first.slot]?.tier ?? 0;
+    const owned = Gear.gearTier(save, first.gearKind, first.slot);
     return owned === first.tier ? roll(0) : first;
   }
 
@@ -537,9 +519,8 @@
         tier: item.baseTier, cls: item.kind, ...meta };
       return unique ? Rewards.reconcileUnique(save, reward) : reward;
     }
-    const tiers = (drop.kind === 'relic' && _RELIC_DEFS[drop.slot]?.tiers) || GEAR_ROLL_TIERS;
-    const tier = tiers.filter(t => t <= target).pop() || tiers[0];
-    const owned = (drop.kind === 'armor' ? save?.armor : save?.relics)?.[drop.slot]?.tier || 0;
+    const tier = Gear.clampSlotTier(drop.kind, drop.slot, target);
+    const owned = Gear.gearTier(save, drop.kind, drop.slot);
     if (owned >= tier) {
       return { kind: 'gold', slot: drop.slot, gearKind: drop.kind, tier,
         amount: consolationGold(drop.kind, drop.slot, tier), ...meta };
@@ -567,9 +548,8 @@
     if (row?.picker === 'elite') return pickEliteReward(save, rng, opts);
     const ctx = lootContext(contextKey, opts);
     if (!ctx) return null;
-    if (ctx.picker === 'elite') return pickEliteReward(save, rng, opts);
 
-    // 1) Pick class. relicCap 0 scrubs the relic weight (a shop never offers a relic).
+    // 1) Pick class. relicCap 0 scrubs the relic weight.
     const bias = { ...ctx.classBias };
     if ((ctx.relicCap ?? 7) <= 0) delete bias.relic;
     const cls = weightedPick(bias, rng);
@@ -590,12 +570,11 @@
     // never a downgrade), with its consolation — the tail every gear class
     // (relic, gear, boots) shares. Every chain budget-step on a gear class was
     // "wasted" (gear has no qty axis), so the brackets roll into consolation
-    // beside the qty-cap waste — except for shops, which never pay
-    // consolation (the player is buying).
+    // beside the qty-cap waste.
     const gearOut = (rolled, rewardTier, cap) => {
-      if (!ctx.singleItem) wastedQtyBumps += bracket;
+      wastedQtyBumps += bracket;
       const out = reconcileRelicOffer({ ...rolled, jackpot: jackpotApplied }, save, rng, cap);
-      if (out) out.consolation = ctx.singleItem ? 0 : consolationFor(rewardTier);
+      if (out) out.consolation = consolationFor(rewardTier);
       return out;
     };
 
@@ -616,13 +595,12 @@
     if (cls === 'gear') {
       const uniques = Gear.uniqueRelics().filter(it => it.baseTier <= tier && !carriesItem(save, it.id));
       const pool = [
-        ...Object.keys(_RELIC_DEFS).map(slot => ({ kind: 'relic', slot })),
-        ...Object.keys(_ARMOR_DEFS).map(slot => ({ kind: 'armor', slot })),
+        ...Gear.allSlots(),
         ...uniques.map(it => ({ kind: 'item', id: it.id })),
       ];
       const pick = pickFromArray(pool, rng);
       if (pick.kind === 'item') {
-        if (!ctx.singleItem) wastedQtyBumps += bracket;
+        wastedQtyBumps += bracket;
         const uTier = _ITEM_BY_ID[pick.id].baseTier;
         return { kind: 'item', id: pick.id, qty: 1, tier: uTier, cls: 'unique_relic',
                  jackpot: jackpotApplied, consolation: consolationFor(uTier) };
@@ -640,16 +618,8 @@
     // It pays no separate consolation; coins beside coins is one number said
     // twice.
     if (cls === 'cash') {
-      const amount = cashValue(tier, ctx.singleItem ? 0 : bracket, rng) * (ctx.cashMul ?? 1);
+      const amount = cashValue(tier, bracket, rng) * (ctx.cashMul ?? 1);
       return { kind: 'gold', amount: Math.max(1, Math.round(amount)), tier, cls: 'cash',
-               jackpot: jackpotApplied, consolation: 0 };
-    }
-    // BUNDLE — wood or stone; tier never climbs (CLASS_MAX_TIER.bundle), so every bracket is size.
-    if (cls === 'bundle') {
-      const bid = pickFromArray(BUNDLE_IDS, rng);
-      const bqty = ctx.singleItem ? 1 : ChestThemes.quantity(bid, tier, bracket);
-      return { kind: 'item', id: bid, qty: bqty, cls: 'bundle',
-               tier: _ITEM_BY_ID[bid]?.baseTier ?? 1,
                jackpot: jackpotApplied, consolation: 0 };
     }
     // FAVOURITE - a non-chest context may pin one item id, or a weighted set,
@@ -674,16 +644,9 @@
     // chest pays (ChestThemes.quantity: budget share, per-item cap; leftover
     // budget pays no coins).
     const itemTier = _ITEM_BY_ID[id]?.baseTier ?? tier;
-    let qty;
-    if (ctx.singleItem) {
-      // Shops sell one item at a time, EXCEPT seed packs (5 for T1-T3, 1 for T4
-      // Frost flowers). Rolled bumps are discarded, with no consolation.
-      qty = cls === 'seed' && itemTier < 4 ? 5 : 1;
-    } else {
-      qty = ChestThemes.quantity(id, tier, bracket);
-    }
+    const qty = ChestThemes.quantity(id, tier, bracket);
     return { kind: 'item', id, qty, tier, cls: _ITEM_BY_ID[id].kind, jackpot: jackpotApplied,
-             consolation: ctx.singleItem ? 0 : consolationFor(itemTier) };
+             consolation: consolationFor(itemTier) };
   }
 
   // Every gear tier a roll may land on. The real ceiling is the per-source loot
@@ -708,30 +671,16 @@
     let pickedTier = weightedPickBy(weighted, (w) => w.w, random).t;
     // Fortune reaches this lane too, without raising the source's tier ceiling.
     if (luck > 0 && random() < luck) pickedTier = Math.min(preferred, pickedTier + 1);
-    const relicSlots = Object.keys(_RELIC_DEFS);
-    const armorSlots = Object.keys(_ARMOR_DEFS);
-    const slotPool = allowedSlots || [
-      ...relicSlots.map(s => ({ kind: 'relic', slot: s })),
-      ...armorSlots.map(s => ({ kind: 'armor', slot: s })),
-    ];
-    const sp = _pickFromArray(slotPool, random);
-    const slotTiers = sp.kind === 'relic' && _RELIC_DEFS[sp.slot]?.tiers;
-    if (slotTiers) {
-      const eligible = slotTiers.filter(t => t >= Math.min(preferred, minTier) && t <= preferred);
-      const available = eligible.length ? eligible : slotTiers.filter(t => t <= preferred);
-      pickedTier = available.filter(t => t <= pickedTier).pop() || available[0];
-    }
-    const cur = sp.kind === 'relic'
-      ? (currentRelics?.[sp.slot]?.tier ?? 0)
-      : (currentArmor?.[sp.slot]?.tier ?? 0);
+    const sp = _pickFromArray(allowedSlots || Gear.allSlots(), random);
+    pickedTier = Gear.clampSlotTier(sp.kind, sp.slot, pickedTier, minTier, preferred);
+    const cur = Gear.gearTier({ relics: currentRelics, armor: currentArmor }, sp.kind, sp.slot);
     if (pickedTier > cur) return { kind: sp.kind, slot: sp.slot, tier: pickedTier };
     return { kind: 'gold', amount: consolationGold(sp.kind, sp.slot, pickedTier), slot: sp.slot, gearKind: sp.kind, tier: pickedTier };
   }
 
   global.RARITY_TUNING          = RARITY_TUNING;
-  // The synthetic classes' tables, for the balancing dashboard (neither is in ITEMS_BY_CLASS_TIER).
+  // The cash tier table, for the balancing dashboard (not in ITEMS_BY_CLASS_TIER).
   global.CASH_TIER_VALUE        = CASH_TIER_VALUE;
-  global.BUNDLE_IDS             = BUNDLE_IDS;
   global.LOOT_CONTEXTS          = LOOT_CONTEXTS;
   global.lootContext            = lootContext;
   global.CAVE_SUPPLY_SKEW       = CAVE_SUPPLY_SKEW;

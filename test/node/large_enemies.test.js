@@ -61,19 +61,21 @@ test('large enemies: Residential supplies Ogres without ordinary road preference
 
 test('large enemies: churchyard reapers stay in temples and ambient encounters retain the spawn gate', () => {
   const N = 64;
+  const runZone = e => WorldGen.runSteps(HabitatSpawns.populationSteps({ tileEdgeM: e.tileEdgeM, save: {} }, e, 0, 0,
+    { ownerType: 'zone', category: 'enemy', spawnOpts: { ...WorldGen.spawnOptsOf(e), occupied: new Set() } }));
   for (const theme of ['stone_garden', 'ordered_graves', 'overgrown_graves', 'broken_masonry', 'silent_circle', 'ancient_grove']) {
     const e = { cellsPerEdge: N, tileEdgeM: 448, grid: new Array(N * N).fill(WorldGen.T.PARK),
       zone: { coverage: new Uint8Array(N * N).fill(1), anchors: [{ variant: theme }] } };
-    const generated = EnemyHabitats.surfaceEncounters(e, 0, 0, new Set());
+    const generated = runZone(e);
     assert.gt(generated.length, 0, theme + ' retains ambient encounters');
     assert.falsy(generated.some(c => c.kind === 'giant_reaper'), theme + ' reserves reapers for temples');
     if (theme === 'ancient_grove') assert.truthy(generated.some(c => c.kind === 'giant_bear'));
-    assert.eq(JSON.stringify(generated), JSON.stringify(EnemyHabitats.surfaceEncounters(e, 0, 0, new Set())));
+    assert.eq(JSON.stringify(generated), JSON.stringify(runZone(e)));
     e.spawnWhy = new Uint32Array(N * N).fill(WorldGen.SPAWN_WHY.PRIVATE);
-    assert.eq(EnemyHabitats.surfaceEncounters(e, 0, 0, new Set()).length, 0, 'private land remains refused');
+    assert.eq(runZone(e).length, 0, 'private land remains refused');
     delete e.spawnWhy;
     e.roadMask = new Uint8Array(N * N).fill(1);
-    assert.eq(EnemyHabitats.surfaceEncounters(e, 0, 0, new Set()).length, 0, 'roads remain refused');
+    assert.eq(runZone(e).length, 0, 'roads remain refused');
   }
   assert.falsy(EnemyRoster.get('giant_serpent'), 'serpent remains a draft');
 });

@@ -1687,6 +1687,7 @@
   }
 
   function syncPathVariants(index) {
+    _bvhByIndex.delete(index);
     const byKey = new Map((index.pathSections || []).map(p => [p.key, p]));
     for (const rec of index.lines || []) {
       if (rec.size !== 'path' || !rec.variantSegments) continue;
@@ -2206,12 +2207,21 @@
     const influence = (paintsTerrain ? row?.terrainVergeCells : row?.influenceVergeCells) ?? TERRAIN_VERGE_CELLS;
     return Math.min(maximum, influence, row?.placementVergeCells ?? maximum);
   }
-  // Population budgets can request the winning section identity as well as its theme.
-  function variantOwner(index, N, maxVergeCells = Infinity, withIdentity = false) {
-    const scale = N / (index.extent || 4096), segments = [], cache = new Map();
-    const records = [...(index.dressingLines || index.lines || [])];
-    if (index.dressingLines) {
-      for (const rec of index.lines || []) for (const part of lineParts(rec, 1)) {
+  // Memoize segment BVH and per-cell nearest hits per (index, N) so area,
+  // terrain, dressing, and runtime callers never rebuild the same tree 4x.
+  const _bvhByIndex = new WeakMap();
+  function variantBvh(index, N) {
+    const ext = index.extent || 4096;
+    const lines = index.lines || null, dressingLines = index.dressingLines || null;
+    let byN = _bvhByIndex.get(index);
+    let cached = byN?.get(N);
+    if (cached && cached.ext === ext && cached.lines === lines && cached.dressingLines === dressingLines) {
+      return cached;
+    }
+    const scale = N / ext, segments = [];
+    const records = [...(dressingLines || lines || [])];
+    if (dressingLines) {
+      for (const rec of lines || []) for (const part of lineParts(rec, 1)) {
         if (part.variant) continue;
         records.push({ ...rec, variant: 'plain', line: root.Streets.subLineM(rec.line, 1, part.a, part.b) });
       }
@@ -2220,60 +2230,91 @@
       const variant = rec.variant || 'plain', identity = `${rec.key || ''}|${variant}`;
       for (let j = 1; j < rec.line.length; j++) {
         const a = rec.line[j - 1], b = rec.line[j];
-        const ax=a.x*scale, ay=a.y*scale, bx=b.x*scale, by=b.y*scale;
-        const dx=bx-ax, dy=by-ay;
-        segments.push({ax,ay,dx,dy,len2:dx*dx+dy*dy,
-          left:Math.min(ax,bx),right:Math.max(ax,bx),top:Math.min(ay,by),bottom:Math.max(ay,by),variant,identity,
-          halfW:(rec.halfW || 0) / root.WorldGen.CELL_M,size:rec.size});
+        const ax = a.x * scale, ay = a.y * scale, bx = b.x * scale, by = b.y * scale;
+        const dx = bx - ax, dy = by - ay;
+        segments.push({ ax, ay, dx, dy, len2: dx * dx + dy * dy,
+          left: Math.min(ax, bx), right: Math.max(ax, bx), top: Math.min(ay, by), bottom: Math.max(ay, by),
+          variant, identity, halfW: (rec.halfW || 0) / root.WorldGen.CELL_M, size: rec.size });
       }
     }
     const tree = parts => {
       if (!parts.length) return null;
-      const node={left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity};
+      const node = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
       for (const p of parts) {
-        node.left=Math.min(node.left,p.left);node.right=Math.max(node.right,p.right);
-        node.top=Math.min(node.top,p.top);node.bottom=Math.max(node.bottom,p.bottom);
+        node.left = Math.min(node.left, p.left); node.right = Math.max(node.right, p.right);
+        node.top = Math.min(node.top, p.top); node.bottom = Math.max(node.bottom, p.bottom);
       }
-      if (parts.length <= 8) { node.parts=parts; return node; }
-      const wide=node.right-node.left >= node.bottom-node.top;
-      parts.sort((a,b)=>wide ? a.left+a.right-b.left-b.right : a.top+a.bottom-b.top-b.bottom);
-      const middle=parts.length>>1;
-      node.a=tree(parts.slice(0,middle));node.b=tree(parts.slice(middle));
+      if (parts.length <= 8) { node.parts = parts; return node; }
+      const wide = node.right - node.left >= node.bottom - node.top;
+      parts.sort((a, b) => wide ? a.left + a.right - b.left - b.right : a.top + a.bottom - b.top - b.bottom);
+      const middle = parts.length >> 1;
+      node.a = tree(parts.slice(0, middle)); node.b = tree(parts.slice(middle));
       return node;
     };
-    const rootNode=tree(segments);
+    cached = { ext, lines, dressingLines, rootNode: tree(segments), nearest: new Map() };
+    if (!byN) _bvhByIndex.set(index, byN = new Map());
+    byN.set(N, cached);
+    return cached;
+  }
+
+  // Population budgets can request the winning section identity as well as its theme.
+  function variantOwner(index, N, maxVergeCells = Infinity, withIdentity = false) {
+    const { rootNode, nearest } = variantBvh(index, N);
     return (ix, iy) => {
       if (ix < 0 || iy < 0 || ix >= N || iy >= N) return null;
-      const i=iy*N+ix;
-      if (cache.has(i)) return cache.get(i);
-      const x=ix+.5,y=iy+.5;
-      let distance=Infinity, identity='', variant=null, halfW=0, size;
-      const boxDistance = p => {
-        const ex=Math.max(p.left-x,0,x-p.right),ey=Math.max(p.top-y,0,y-p.bottom);
-        return ex*ex+ey*ey;
-      };
-      const visit = node => {
-        if (!node || boxDistance(node)>distance+1e-10) return;
-        if (!node.parts) {
-          const near=boxDistance(node.a)<=boxDistance(node.b) ? node.a : node.b;
-          visit(near);visit(near===node.a ? node.b : node.a);return;
-        }
-        for (const p of node.parts) {
-          if (boxDistance(p)>distance+1e-10) continue;
-          const t=p.len2 ? Math.max(0,Math.min(1,((x-p.ax)*p.dx+(y-p.ay)*p.dy)/p.len2)) : 0;
-          const d=(x-p.ax-t*p.dx)**2+(y-p.ay-t*p.dy)**2;
-          if (d < distance-1e-10 || Math.abs(d-distance)<=1e-10 && p.identity<identity) {
-            distance=d;identity=p.identity;variant=p.variant;halfW=p.halfW;size=p.size;
+      const i = iy * N + ix;
+      let hit = nearest.get(i);
+      if (hit === undefined) {
+        const x = ix + 0.5, y = iy + 0.5;
+        let distance = Infinity, identity = '', variant = null, halfW = 0, size;
+        const boxDistance = p => {
+          const ex = Math.max(p.left - x, 0, x - p.right), ey = Math.max(p.top - y, 0, y - p.bottom);
+          return ex * ex + ey * ey;
+        };
+        const visit = node => {
+          if (!node || boxDistance(node) > distance + 1e-10) return;
+          if (!node.parts) {
+            const near = boxDistance(node.a) <= boxDistance(node.b) ? node.a : node.b;
+            visit(near); visit(near === node.a ? node.b : node.a); return;
+          }
+          for (const p of node.parts) {
+            if (boxDistance(p) > distance + 1e-10) continue;
+            const t = p.len2 ? Math.max(0, Math.min(1, ((x - p.ax) * p.dx + (y - p.ay) * p.dy) / p.len2)) : 0;
+            const d = (x - p.ax - t * p.dx) ** 2 + (y - p.ay - t * p.dy) ** 2;
+            if (d < distance - 1e-10 || Math.abs(d - distance) <= 1e-10 && p.identity < identity) {
+              distance = d; identity = p.identity; variant = p.variant; halfW = p.halfW; size = p.size;
+            }
+          }
+        };
+        visit(rootNode);
+        nearest.set(i, hit = { distance, identity, variant, halfW, size });
+      }
+      let variant = hit.variant;
+      const reach = Number.isFinite(maxVergeCells) ? placementVergeCellsFor(variant, maxVergeCells, hit.size) : maxVergeCells;
+      if (hit.distance > (hit.halfW + reach) ** 2 + 1e-10) variant = null;
+      return withIdentity && variant ? { variant, key: hit.identity } : variant;
+    };
+  }
+
+  // Rasterize all road bands in an index onto an N×N bitmask (shared by
+  // terrain pools/puddles and spider-path web keep-out).
+  function* rasterRoadBandsSteps(index, N, label) {
+    const cells = new Uint8Array(N * N);
+    const toCell = N / (index.extent || 4096), cellM = root.WorldGen.CELL_M;
+    for (const rec of [...(index.lines || []), ...(index.dressingLines || [])]) {
+      const half = (rec.halfW || 0) / cellM;
+      for (let j = 1; j < rec.line.length; j++) {
+        const a = rec.line[j - 1], b = rec.line[j];
+        const ax = a.x * toCell, ay = a.y * toCell, bx = b.x * toCell, by = b.y * toCell;
+        for (let y = Math.max(0, Math.floor(Math.min(ay, by) - half)); y <= Math.min(N - 1, Math.floor(Math.max(ay, by) + half)); y++) {
+          for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - half)); x <= Math.min(N - 1, Math.floor(Math.max(ax, bx) + half)); x++) {
+            if (segmentCellD2(ax, ay, bx, by, x, y) <= half * half + 1e-9) cells[y * N + x] = 1;
           }
         }
-      };
-      visit(rootNode);
-      const reach = Number.isFinite(maxVergeCells) ? placementVergeCellsFor(variant, maxVergeCells, size) : maxVergeCells;
-      if (distance > (halfW + reach) ** 2 + 1e-10) variant=null;
-      const result = withIdentity && variant ? { variant, key: identity } : variant;
-      cache.set(i,result);
-      return result;
-    };
+        yield label;
+      }
+    }
+    return cells;
   }
 
   // Reuse the bounded query for runtime growth and guard formation searches.
@@ -2356,22 +2397,8 @@
     const classes = roadClass || index.roadClass;
     // A water cell must clear the whole painted road band, including diagonal
     // corners and other roads crossing the themed section.
-    const dryRoad = new Uint8Array(N * N);
-    if (records.some(rec => VARIANT_BY_ID[rec.variant].terrainPools || VARIANT_BY_ID[rec.variant].terrainPuddles)) {
-      for (const rec of [...(index.lines || []), ...(index.dressingLines || [])]) {
-        const half = (rec.halfW || 0) / WG.CELL_M;
-        for (let j = 1; j < rec.line.length; j++) {
-          const a = rec.line[j - 1], b = rec.line[j];
-          const ax = a.x * toCell, ay = a.y * toCell, bx = b.x * toCell, by = b.y * toCell;
-          for (let y = Math.max(0, Math.floor(Math.min(ay, by) - half)); y <= Math.min(N - 1, Math.floor(Math.max(ay, by) + half)); y++) {
-            for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - half)); x <= Math.min(N - 1, Math.floor(Math.max(ax, bx) + half)); x++) {
-              if (segmentCellD2(ax, ay, bx, by, x, y) <= half * half + 1e-9) dryRoad[y * N + x] = 1;
-            }
-          }
-          yield 'street pool dry bands';
-        }
-      }
-    }
+    const dryRoad = records.some(rec => VARIANT_BY_ID[rec.variant].terrainPools || VARIANT_BY_ID[rec.variant].terrainPuddles)
+      ? yield* rasterRoadBandsSteps(index, N, 'street pool dry bands') : null;
     let candidates = 0;
     for (const rec of records) {
       yield 'street terrain lines';
@@ -2400,7 +2427,7 @@
             if (distance > reach || distance >= nearest[i] - 1e-6) continue;
             let cellTerrain = terrain;
             if (VARIANT_BY_ID[rec.variant].terrainPools
-                && !dryRoad[i] && !roadMask?.[i] && !WG.isRoadTerrain(here) && !occupied?.has(i)) {
+                && !dryRoad?.[i] && !roadMask?.[i] && !WG.isRoadTerrain(here) && !occupied?.has(i)) {
               // Dry gaps keep the row's base terrain; pools have their own
               // material, independent of the dry crossing and road underlay.
               const along = Math.abs(dx) >= Math.abs(dy) ? x + .5 : y + .5;
@@ -2415,7 +2442,7 @@
             if (VARIANT_BY_ID[rec.variant].terrainPuddles
                 && dx * (y + .5 - ay) - dy * (x + .5 - ax) > 0
                 && distance > 0 && distance <= Math.min(2, reach)
-                && !dryRoad[i] && !roadMask?.[i] && !WG.isRoadTerrain(here) && !occupied?.has(i)) {
+                && !dryRoad?.[i] && !roadMask?.[i] && !WG.isRoadTerrain(here) && !occupied?.has(i)) {
               const along = Math.abs(dx) >= Math.abs(dy) ? x + .5 : y + .5;
               const block = Math.floor(along / 6), phase = along - block * 6;
               const inset = 1.5 + hash01(rec.key + '|pool|' + block);
@@ -2463,67 +2490,20 @@
     return list;
   }
 
-  // ── Stamping the bandit stretches (rasterizeTileSteps, after roadClass) ──
-  // For every MAJOR line piece in the tile, walk its arclength (buffer
-  // included), and wherever the WAY is on a bandit stretch mark the cells
-  // across the band out to its verge (halfW + BANDIT_STAMP_OUT_CELLS). A
-  // Major-and-Medium road verge cell (WorldGen.ROAD_CLASS_MAJOR_VERGE) under a mark gains
-  // ROAD_CLASS_BANDIT_VERGE. Generation cells throughout (gM = N·CELL_M/ext),
-  // never frame metres. A generator: one yield per Major-and-Medium road line.
-  const BANDIT_STAMP_OUT_CELLS = 2;
-  function* stampBanditStretchesSteps(index, roadClass, N, tx, ty) {
-    const WG = root.WorldGen, S = root.Streets;
-    if (!index || !roadClass || !WG || !S || !(N > 0)) return 0;
-    // The tile's resolved roadClass, kept on the index so the dressing (run
-    // later in the same build) can read the kerb buffer when its caller's
-    // spawn options carry none — one array, never a second reading.
-    index.roadClass = roadClass;
-    const ext = index.extent || 4096;
-    const CELL_M = WG.CELL_M;
-    const gM = (N * CELL_M) / ext;
-    const VERGE = WG.ROAD_CLASS_MAJOR_VERGE, BANDIT = WG.ROAD_CLASS_BANDIT_VERGE;
-    const ox = tx * ext, oy = ty * ext;
-    let n = 0;
-    for (const rec of index.lines) {
-      if (rec.size !== 'major') continue;
-      yield 'bandit stretches';
-      const r = rec.halfW + BANDIT_STAMP_OUT_CELLS * CELL_M;
-      const memo = new Map();
-      // The WHOLE piece, buffer included (no tileSpans cut): a way running
-      // just past the tile edge still has its verge inside — and the stretch
-      // is the square the WAY is in, the same from either tile.
-      sampleLine(rec.line, gM, CELL_M * 0.7, 0, (s, x, y, nx, ny) => {
-        const st = stretchOf(ox + x / gM, oy + y / gM);
-        const mk = st.sx * 65536 + st.sy;
-        let on = memo.get(mk);
-        if (on === undefined) memo.set(mk, on = isBanditStretch(rec.key, st.sx, st.sy));
-        if (!on) return;
-        for (let o = -r; o <= r; o += CELL_M * 0.7) {
-          const ix = Math.floor((x + nx * o) / CELL_M), iy = Math.floor((y + ny * o) / CELL_M);
-          if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
-          const i = iy * N + ix;
-          if ((roadClass[i] & VERGE) && !(roadClass[i] & BANDIT)) { roadClass[i] |= BANDIT; n++; }
-        }
-      });
-    }
-    return n;
+  // Record the tile's resolved roadClass on the index for dressing passes.
+  // Kept as a generator stub until worldgen.js / sandbox.js drop the yield*.
+  function* stampBanditStretchesSteps(index, roadClass) {
+    if (index && roadClass) index.roadClass = roadClass;
+    return 0;
   }
 
   // ── Bandit stops (the old trade road's wagons — a LOOK) ─────────────────
   // Stamp `banditStop` on the bus-stop chests within BUS_STOP_MAJOR_CELLS of
   // a Major-and-Medium road band (roadClass bit 1) that isWagonStop picks (WAGON_STOP_SHARE).
-  // The chest itself is untouched otherwise: same id, tier, contents and
-  // `opened` semantics; loot.js chestLook reads the flag to wear the wagon.
-  // Its memoised look is dropped so a stop drawn before this pass re-resolves.
-  // NO GUARD (the owner, Sep 2026: no wagon goblins at all — a stop is on the
-  // kerb of a road in the Major-and-Medium road group by definition). Returns the lair candidates it adds
-  // — always NONE now; kept an (empty) array so a caller that still iterates
-  // it (scene_creatures.js spawnInTile) needs no change.
   function isWagonStop(id) { return !!id && hash01('wagon|' + id) < WAGON_STOP_SHARE; }
   function markBanditStops(objects, roadClass, N, tx, ty, tileEdgeM, entry) {
     const WG = root.WorldGen;
-    const lairs = [];
-    if (!objects || !roadClass || !(N > 0)) return lairs;
+    if (!objects || !roadClass || !(N > 0)) return [];
     const cellM = tileEdgeM / N;
     const R = BUS_STOP_MAJOR_CELLS;
     for (const o of objects) {
@@ -2531,8 +2511,6 @@
       const ix = Math.floor((o.x - tx * tileEdgeM) / cellM);
       const iy = Math.floor((o.y - ty * tileEdgeM) / cellM);
       if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
-      // Fixed road identities do not dress LG roads with hiring wagons.
-      // Keep the existing mapped bus-stop seat: never move a reward onto a road.
       delete o.banditStop;
       delete o._chestLook;
       const ownBits = roadClass[iy * N + ix];
@@ -2546,7 +2524,7 @@
       o.banditStop = true;
       delete o._chestLook;
     }
-    return lairs;
+    return [];
   }
 
   // ── Seating a foe back from the kerb ────────────────────────────────────
@@ -3140,45 +3118,26 @@
           }
         }
       }
-      if (BERRY_VARIANTS.has(v)) {
-        // THE RUNTS BEHIND THE BUSHES: a post every BERRY_RUNT_STEP_M, held at
-        // BERRY_RUNT_CHANCE off the street key and the post's index (the same
-        // for every player), seated one cell behind the bush row (verge
-        // k = 2) on the fast-foe gate — the street_berry garrison's one
-        // ambusher, which lurkSeat slips into the nearest bush.
-        yield* sampleLineSteps(rec.line, gM, BERRY_RUNT_STEP_M, BERRY_RUNT_STEP_M / 2, (s, x, y, nx, ny) => {
+      // THE VERGE GARRISON POSTS: runts behind the berry bushes / grunts among
+      // the trade barrels — one post every step, seated at verge k = 2.
+      const vergePost = BERRY_VARIANTS.has(v)
+        ? { step: BERRY_RUNT_STEP_M, chance: BERRY_RUNT_CHANCE, salt: 'berry-runt', idPrefix: 'berry_runt', rule: 'street_berry' }
+        : v === 'trade'
+        ? { step: TRADE_GRUNT_STEP_M, chance: TRADE_GRUNT_CHANCE, salt: 'trade-grunt', idPrefix: 'trade_grunt', rule: 'street_trade' }
+        : null;
+      if (vergePost) {
+        yield* sampleLineSteps(rec.line, gM, vergePost.step, vergePost.step / 2, (s, x, y, nx, ny) => {
           if (!S.covers(spans, s)) return;
-          const post = Math.floor(s / BERRY_RUNT_STEP_M);
-          if (hash01(`berry-runt|${rec.key}|${post}`) >= BERRY_RUNT_CHANCE) return;
-          const side = hash01(`berry-runt-side|${rec.key}|${post}`) < 0.5 ? 1 : -1;
+          const post = Math.floor(s / vergePost.step);
+          if (hash01(`${vergePost.salt}|${rec.key}|${post}`) >= vergePost.chance) return;
+          const side = hash01(`${vergePost.salt}-side|${rec.key}|${post}`) < 0.5 ? 1 : -1;
           const candidate = verge(rec, x, y, nx, ny, side, 2) || verge(rec, x, y, nx, ny, -side, 2);
           const c = candidate && foeSeat(candidate.ix, candidate.iy);
           if (!c) return;
-          const sid = WG.cellId('berry_runt', tx, ty, c.ix, c.iy);
+          const sid = WG.cellId(vergePost.idPrefix, tx, ty, c.ix, c.iy);
           if (habitatSeats.has(sid)) return;
           claim(c.ix, c.iy); habitatSeats.add(sid);
-          res.creatureRequests.push({ rule: 'street_berry', sid, _street: v,
-            lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
-        });
-      }
-      if (v === 'trade') {
-        // THE GRUNTS AMONG THE BARRELS: a post every TRADE_GRUNT_STEP_M, held
-        // at TRADE_GRUNT_CHANCE off the street key and the post's index (the
-        // same for every player), seated a cell behind the barrel row (verge
-        // k = 2, the barrels stand at k = 1) on the fast-foe gate — the
-        // street_trade garrison's thief and pair of runts.
-        yield* sampleLineSteps(rec.line, gM, TRADE_GRUNT_STEP_M, TRADE_GRUNT_STEP_M / 2, (s, x, y, nx, ny) => {
-          if (!S.covers(spans, s)) return;
-          const post = Math.floor(s / TRADE_GRUNT_STEP_M);
-          if (hash01(`trade-grunt|${rec.key}|${post}`) >= TRADE_GRUNT_CHANCE) return;
-          const side = hash01(`trade-grunt-side|${rec.key}|${post}`) < 0.5 ? 1 : -1;
-          const candidate = verge(rec, x, y, nx, ny, side, 2) || verge(rec, x, y, nx, ny, -side, 2);
-          const c = candidate && foeSeat(candidate.ix, candidate.iy);
-          if (!c) return;
-          const sid = WG.cellId('trade_grunt', tx, ty, c.ix, c.iy);
-          if (habitatSeats.has(sid)) return;
-          claim(c.ix, c.iy); habitatSeats.add(sid);
-          res.creatureRequests.push({ rule: 'street_trade', sid, _street: v,
+          res.creatureRequests.push({ rule: vergePost.rule, sid, _street: v,
             lx: (c.ix + 0.5) * frameCellM, ly: (c.iy + 0.5) * frameCellM });
         });
       }
@@ -3620,20 +3579,8 @@
     // Reuse the normal permanent-web records for both path and verge cells.
     const spiderRecords = (idx.dressingLines || idx.lines).filter(rec => rec.variant === 'spider_path');
     if (spiderRecords.length) {
-      const roadCells = new Uint8Array(N * N), toCell = N / ext;
-      for (const road of [...(idx.lines || []), ...(idx.dressingLines || [])]) {
-        const half = (road.halfW || 0) / CELL_M;
-        for (let j = 1; j < road.line.length; j++) {
-          const a = road.line[j - 1], b = road.line[j];
-          const ax = a.x * toCell, ay = a.y * toCell, bx = b.x * toCell, by = b.y * toCell;
-          for (let iy = Math.max(0, Math.floor(Math.min(ay, by) - half)); iy <= Math.min(N - 1, Math.floor(Math.max(ay, by) + half)); iy++) {
-            for (let ix = Math.max(0, Math.floor(Math.min(ax, bx) - half)); ix <= Math.min(N - 1, Math.floor(Math.max(ax, bx) + half)); ix++) {
-              if (segmentCellD2(ax, ay, bx, by, ix, iy) <= half * half + 1e-9) roadCells[iy * N + ix] = 1;
-            }
-          }
-          yield 'spider web road footprints';
-        }
-      }
+      const roadCells = yield* rasterRoadBandsSteps(idx, N, 'spider web road footprints');
+      const toCell = N / ext;
       for (const rec of spiderRecords) {
         const v = rec.variant, row = VARIANT_BY_ID[v], spans = S.tileSpans(rec.line, gM, ext);
         activeVariant = v;
@@ -4052,7 +3999,7 @@
   root.StreetVariants = {
     CREATURE_REQUEST_RULES, STREET_GANGS, streetGangRule, STREET_HORDES, STREET_HORDE_SHARE, streetHordeRule, gangVisible, creatureRequestMembers, APPROVED_DECORATIONS, approvedDecorationRows, VERGE_ROAD_OVERLAP_MAX, vergeCellAt, TOADSTOOL_COVER_MAX, SNARE_STRAYS, SNARE_STRAY_GAP_CELLS, BARRICADE_STRAY_MAX,
     SUPPRESSED_STYLE, pavementFor, pavementVariantFor, VERGE_ROWS, PARISH_TILES, NAME_NUDGE, NUDGED_SHARE_MAX, ROCK_STREET_SHARE, MINOR_VARIANT_SHARE, PLAIN_HERB_P, PLAIN_BUSH_P, PLAIN_BUSHES, VERGE_MAX_CELLS,
-    BANDIT_STRETCH_UNITS, BANDIT_STRETCH_SHARE, BANDIT_STAMP_OUT_CELLS,
+    BANDIT_STRETCH_UNITS, BANDIT_STRETCH_SHARE,
     stretchOf, isBanditStretch, stampBanditStretchesSteps,
     BUS_STOP_MAJOR_CELLS, WAGON_STOP_SHARE, isWagonStop, END_SEAT_CELLS,
     FOE_SEAT_BACK_CELLS, HOARD_POI_CLASSES, HOARD_POI_FALLBACK, HOARDS_PER_TILE, HOARD_SEAT_CELLS,

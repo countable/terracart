@@ -1,5 +1,5 @@
 // The loot contexts: one row per reward pool that rarity.js pickReward rolls
-// (chest:<theme>, shop:*, treasure:*). Pure data — the picker reads each
+// (chest:<theme>, treasure:*). Pure data — the picker reads each
 // row's fields and never branches on a context's name, so a new pool is a
 // new row here.
 //
@@ -33,17 +33,13 @@
   //               use items.js `dropWeight` when a thing should simply be
   //               commoner everywhere.
   //
-  // TWO SYNTHETIC CLASSES sit in classBias beside the item kinds. Neither is
-  // an items.js `kind` — they exist because what makes them a reward is not
-  // WHICH item came out of the pool:
-  //
+  // SYNTHETIC CLASS sitting in classBias beside the item kinds (not an
+  // items.js `kind`):
   //   cash    — coins. Resolves to { kind:'gold', amount } with NO slot, so it
   //             is plainly money rather than a gear cash-out (the two shapes
   //             are told apart by `slot` everywhere they are paid: see
   //             interact.js grantTreasureRoll and interactables.js). Its worth
-  //             is DERIVED, never tuned — see CASH_TIER_VALUE below.
-  //   bundle  — wood or rubble selected as a material reward. Its stack uses
-  //             the same budget, price and caps as ordinary item rewards.
+  //             is DERIVED, never tuned — see CASH_TIER_VALUE in rarity.js.
   //
   // Class weights inside each row do NOT need to sum to exactly 1.0 — we
   // re-normalise in weightedPick. Easier to author this way.
@@ -53,38 +49,6 @@
     ...Object.fromEntries(Object.keys(ChestThemes.themes).map(theme =>
       ['chest:' + theme, { picker: 'chest', theme, classBias: {} }])),
     'chest:lowtier': { picker: 'chest', theme: 'roadside', classBias: {} },
-
-    // ── Shops, by specialty ─────────────────────────────────────
-    // Shops use the same deterministic chain; chainSteps maps to the shop's
-    // 'level' (plain/shop/trader mid, forts and blacksmiths higher, castle
-    // highest, relic-only).
-    //
-    // NOT reached from the shipped game: the shop UIs build their own offers
-    // (app.js buildShopOffer / buildRelicOffer). The consumer is
-    // tools/balancing.html, which iterates every LOOT_CONTEXTS key. Kept
-    // deliberately — do not flag as dead code.
-    //
-    // singleItem: true forces qty=1 (except seeds, which ship in packs).
-    // Only the wandering trader deals in livestock.
-    'shop:plain':       { classBias: { seed:0.40, produce:0.40, ores:0.10, magic:0.05, supply:0.05 },
-                          chainSteps: 1, chainMax: 2, maxTier: 3, relicCap: 0, singleItem: true },
-    'shop:shop':      { classBias: { produce:0.70, seed:0.20, magic:0.05, supply:0.05 },
-                          chainSteps: 1, chainMax: 2, maxTier: 3, relicCap: 0, singleItem: true },
-    // Blacksmiths exclusively convert gems → relics. classBias is relic-only;
-    // the player trades a fixed gem cost and the smith forges one relic tier
-    // above what they already hold in that slot. If every slot is maxed,
-    // the smith has nothing better to forge → 'still working on it' flash.
-    'shop:blacksmith':  { classBias: { relic: 1.00 },
-                          chainSteps: 2, chainMax: 3, maxTier: 6, relicCap: 5, singleItem: true },
-    // Wandering trader / fort quartermaster also deal the occasional fruit-tree
-    // sapling (small share; maxTier 4 keeps it to the apple — peach stays a
-    // rare nature-chest find).
-    'shop:trader':      { classBias: { animal:0.35, ores:0.15, produce:0.20, seed:0.20, magic:0.05, supply:0.05, relic:0.05 },
-                          chainSteps: 2, chainMax: 3, maxTier: 4, relicCap: 3, singleItem: true },
-    'shop:fort':        { classBias: { seed:0.31, produce:0.27, ores:0.17, magic:0.085, supply:0.085, relic:0.12 },
-                          chainSteps: 2, chainMax: 3, maxTier: 4, relicCap: 3, singleItem: true },
-    'shop:castle':      { classBias: { relic: 1.00 },
-                          chainSteps: 3, chainMax: 4, maxTier: 7, relicCap: 7, singleItem: true },
 
     // ── Floating treasure mark ──────────────────────────────────
     // Small fixed reward — no chain (always rolls T1) plus jackpot.
@@ -135,13 +99,6 @@
     'treasure:shrine':  { classBias: { seed:0.55, produce:0.30, magic:0.15 },
                           chainSteps: 0, chainMax: 1, maxTier: 2, relicCap: 0,
                           favourite: { id: 'growth_powder', p: 0.5 } },
-    // ── A viewpoint scope's daily gift (src/scenic.js VISTA_CONTEXT,
-    // INTERACTABLES.vista_scope). A better grove shrine (~15 value, the design's
-    // daily re-walk target): one chain step over the shrine's flat curve, a
-    // walker's classes — seeds and a magic item, some produce, a supply.
-    // Measured ~15 (scratchpad scenic2/ev.js, the balancing sheet's valuation).
-    'treasure:vista':   { classBias: { seed:0.45, produce:0.30, magic:0.15, supply:0.10 },
-                          chainSteps: 1, chainMax: 2, maxTier: 2, relicCap: 0 },
     // Monster signatures bypass class rolls; keep the context discoverable.
     'treasure:elite': { picker: 'elite' },
   };

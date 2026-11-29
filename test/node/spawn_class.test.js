@@ -614,9 +614,7 @@ test('cave entrances: a displaced mouth walks off its rock to cave ground, deter
 // ── Headstones and the churchyard ──────────────────────────────────────────
 
 test('headstones: Calm and Passing permit them; Excluded does not', () => {
-  assert.truthy(/what\.what === 'headstone'\) \? 'headstone'/.test(ALL_SRC['zones.js']), 'a pattern headstone');
-  assert.truthy(/HEADSTONE_P \* s && ok\(ix, iy, 'headstone'\)/.test(ALL_SRC['zones.js']), 'a grave-lattice headstone too');
-  assert.truthy(/ok\(ix, iy, 'attractor'\)/.test(ALL_SRC['zones.js']), 'the grove shrine is an attractor');
+  assert.eq(ZoneVariants.materials.grave.spawnClass, 'headstone', 'declarative headstones use the headstone class');
   const g = new Uint8Array(3).fill(T.CHURCHYARD);
   const mask = Uint16Array.from([0, WHY.KERB, WHY.SENSITIVE]);
   const ok = (i) => W.isSpawnCell(g, 3, 1, i, 0, { spawnWhy: mask,gameplayTiers:Uint8Array.from([2,3,4]) }, 'headstone');
@@ -624,31 +622,8 @@ test('headstones: Calm and Passing permit them; Excluded does not', () => {
   assert.falsy(ok(2), 'never on Excluded ground');
 });
 
-// ── The live private-ground veto (per-player only) ─────────────────────────
-
-test('private veto: an Overpass fence / private area masks its cells; unknown vetoes nothing', () => {
-  const tx = 2754, ty = 5566;
-  const N = W.cellsPerEdgeForTile(ty);
-  const n = 1 << W.Z;
-  const lon = (fx) => (tx + fx) / n * 360 - 180;
-  const lat = (fy) => Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + fy) / n))) * 180 / Math.PI;
-  const fence = { type: 'way', tags: { barrier: 'fence' }, geometry: [{ lat: lat(0.5), lon: lon(0.1) }, { lat: lat(0.5), lon: lon(0.3) }] };
-  const yard = { type: 'way', tags: { access: 'private', landuse: 'residential' }, geometry: [
-    { lat: lat(0.7), lon: lon(0.7) }, { lat: lat(0.7), lon: lon(0.8) }, { lat: lat(0.8), lon: lon(0.8) },
-    { lat: lat(0.8), lon: lon(0.7) }, { lat: lat(0.7), lon: lon(0.7) }] };
-  const mask = W.privateVetoMask([fence, yard], tx, ty);
-  assert.eq(mask.length, N * N, 'on the tile\'s own grid (frame-free)');
-  const c = (f) => Math.floor(f * N);
-  assert.eq(mask[c(0.5) * N + c(0.2)], 1, 'the fence line');
-  assert.eq(mask[c(0.75) * N + c(0.75)], 1, 'inside the private area');
-  assert.eq(mask[c(0.2) * N + c(0.75)], 0, 'elsewhere nothing');
-  assert.falsy(W.privateVetoAt(tx, ty, c(0.2), c(0.5)), 'before the fetch lands: no veto (fails open)');
-  W.setPrivateVeto(tx, ty, mask);
-  assert.truthy(W.privateVetoAt(tx, ty, c(0.2), c(0.5)), 'once it has');
-  W.setPrivateVeto(tx, ty, null);
-  const ql = W.buildPrivateVetoQL(tx, ty);
-  assert.truthy(/barrier/.test(ql) && /access/.test(ql) && /out geom/.test(ql), 'fences and private areas, with geometry');
-  assert.eq(W.PRIVATE_VETO_IDB_PREFIX, 'pvt1', 'cached under its own key prefix');
+test('private veto: live Overpass veto is retired and privateVetoAt stays a safe no-op', () => {
+  assert.falsy(W.privateVetoAt(2754, 5566, 0, 0), 'no live Overpass veto');
 });
 
 test('private veto: read by the per-player things only — never by the generated world', () => {

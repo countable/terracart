@@ -54,20 +54,6 @@ const STORY_MODAL_GROW_PX = 96;
 // tools/modal_audit.js, which fails the build if a dialog opens without one.
 // `art` is the category's default SCENE painting (assets/art/, see SCENE ART
 // by STORY_MODAL_GROW_PX), used unless the caller hands a painting of its own.
-// PIXEL RESOLVE's cuts, coarse to fine: ART_CUTS[stem] then the thumbnail
-// itself (ART_THUMBS), all baked inline by tools/art_thumbs.js at the
-// ART_CUT_WIDTHS it writes beside them. Never cut at runtime (canvas readbacks
-// cost ~200 ms of main thread as the dialog opened).
-// PIXEL RESOLVE's cuts, coarse to fine: ART_CUTS[stem] then the thumbnail
-// itself (ART_THUMBS), all baked inline by tools/art_thumbs.js at the
-// ART_CUT_WIDTHS it writes beside them. Never cut at runtime — that was four
-// canvas-to-data-URL readbacks, ~200 ms of main thread as the dialog opened.
-const RESOLVE_STEP_MS = 150;
-function mosaicCuts(stem) {
-  const cuts = (typeof ART_CUTS !== 'undefined') && ART_CUTS[stem];
-  const thumb = (typeof ART_THUMBS !== 'undefined') && ART_THUMBS[stem];
-  return (cuts && thumb) ? [...cuts, thumb] : null;
-}
 // The ONE address of a scene painting — the shell draws it and the boot
 // preloader (app.js _prewarmModalIcons) fetches it, so the warm copy is the
 // very URL the dialog asks for.
@@ -121,7 +107,7 @@ class SceneModals {
   //   artTrimPx — shorten a utility panel's painting while keeping its minimum.
   makeModalShell(id, { zIndex = 50, borderColor = UI_CONTROL_DIM,
     textAlign = 'center', wrapBg = '#0002', wrapExtra = '', boxExtra = '', onClose,
-    kind, kindLabel, kindIcon, header = true, story = false, art, artTrimPx = 0, portrait, centerBody = false, fullscreen = false, source, bookPage = false, scrollContent = false } = {}) {
+    kind, kindLabel, kindIcon, header = true, story = false, art, artTrimPx = 0, portrait, fullscreen = false, source, bookPage = false, scrollContent = false } = {}) {
     document.getElementById(id)?.remove();
     // Every dialog opens on a painting: the caller's, or its kind's default.
     // Scene art is a story-sized dialog with a 4:3 image above its copy.
@@ -187,39 +173,27 @@ class SceneModals {
       boxExtra;
     // The 750×220 dragon rail must keep its full height at this panel width.
     box.style.setProperty('--panel-rail-height', `${vSize * 220 / 750}px`);
-    // PIXEL RESOLVE. The painting is a request; its TONE and thumbnail
-    // (ART_TONES / ART_THUMBS, src/art_thumbs.js) are inline. An uncached
-    // painting opens on a solid block of its tone and resolves on a MOSAIC
-    // layer through ever finer baked cuts (ART_CUTS, then the thumbnail; one per
-    // RESOLVE_STEP_MS), then breathes on the last cut while it still waits —
-    // so the wait reads as LOADING, not as a blurry picture. When the
-    // painting lands, the mosaic takes the full thumbnail and the painting
-    // fades in over it on a layer of its own. A cached painting skips all of
-    // it and is simply there. Both layers share the same fitted crop.
+    // Scene painting cross-fade: an uncached painting opens on its inline solid
+    // tone (ART_TONES, src/art_thumbs.js) and fades in once loaded. A cached
+    // painting skips the fade and is immediately visible.
     const artLayer = art ? document.createElement('div') : null;
-    const mosaicLayer = art ? document.createElement('div') : null;
-    let mosaicImg = null;
+    const toneLayer = art ? document.createElement('div') : null;
     // Dynamic pet paintings use the same 4:3 frame as installed scenes.
     const artAspect = kind === 'story' ? 4 / 3 : (art && typeof ART_ASPECTS !== 'undefined' && ART_ASPECTS[art]) || 4 / 3;
     const fullFrameArt = Math.abs(artAspect - 4 / 3) < 0.01;
     const tone = (art && typeof ART_TONES !== 'undefined' && ART_TONES[art]) || '#1a1612';
-    const paintLayer = (el, img) => {
-      el.style.backgroundImage = img ? `url(${img})` : `linear-gradient(${tone}, ${tone})`;
-      el.style.backgroundSize = kind === 'story' ? 'cover' : '100% auto';
-      el.style.backgroundPosition = 'center top';
-      el.style.backgroundRepeat = 'no-repeat';
-      el.style.imageRendering = 'pixelated';
-    };
     if (art) {
-      for (const el of [mosaicLayer, artLayer]) {
-        el.style.cssText =
-          'position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit;';
-      }
-      mosaicLayer.className = 'modal-art-mosaic';
+      const layerCss = 'position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit;';
+      toneLayer.className = 'modal-art-mosaic';
+      toneLayer.style.cssText = `${layerCss}background:${tone};`;
       artLayer.className = 'modal-art';
+      artLayer.style.cssText = layerCss;
+      artLayer.style.backgroundImage = `url(${sceneArtUrl(art)})`;
+      artLayer.style.backgroundSize = kind === 'story' ? 'cover' : '100% auto';
+      artLayer.style.backgroundPosition = 'center top';
+      artLayer.style.backgroundRepeat = 'no-repeat';
+      artLayer.style.imageRendering = 'pixelated';
       box.classList.add('modal-scene');
-      paintLayer(mosaicLayer, mosaicImg);
-      paintLayer(artLayer, sceneArtUrl(art));
       const img = new Image();
       img.src = sceneArtUrl(art);
       if (img.complete) {
@@ -227,21 +201,7 @@ class SceneModals {
       } else {
         artLayer.style.opacity = '0';
         artLayer.style.transition = 'opacity 420ms ease-out';
-        const timers = [];
-        const setCut = (url) => { mosaicImg = url; paintLayer(mosaicLayer, url); };
-        const cuts = mosaicCuts(art);
-        if (cuts) {
-          cuts.slice(0, -1).forEach((url, i) =>
-            timers.push(setTimeout(() => setCut(url), (i + 1) * RESOLVE_STEP_MS)));
-          timers.push(setTimeout(() => mosaicLayer.classList.add('modal-art-waiting'),
-            (cuts.length - 1) * RESOLVE_STEP_MS));
-        }
-        img.onload = () => {
-          timers.forEach(clearTimeout);
-          mosaicLayer.classList.remove('modal-art-waiting');
-          if (cuts) setCut(cuts[cuts.length - 1]);
-          artLayer.style.opacity = '1';
-        };
+        img.onload = () => { artLayer.style.opacity = '1'; };
       }
     }
     let closed = false;
@@ -269,13 +229,12 @@ class SceneModals {
     // callers build their contents with `box.innerHTML = …`, which would
     // silently wipe a header added up front. mount() runs after all of them,
     // so injecting at the top there is the one placement no caller can undo.
-    const k = typeof kind === 'string' ? MODAL_KINDS[kind] : kind;
     let kindNode = null;
     // `header: false` (the ☰ menu): no kind header at all — the list is the
     // whole dialog.
     if (!header || (art && kind === 'story' && (!kindLabel || kindLabel === 'Story'))) {
       // no header
-    } else if (k && art) {
+    } else if (kRow && art) {
       // With a painting, the painting is the hero: the category shrinks to a
       // bare label chip on its top-left corner.
       kindNode = document.createElement('div');
@@ -286,8 +245,8 @@ class SceneModals {
         `background:rgba(20,16,12,.72);border:1px solid ${borderColor}8c;` +
         'font:700 10px var(--font-ui);letter-spacing:.14em;text-transform:uppercase;' +
         `color:${borderColor};`;
-      kindNode.textContent = kindLabel ?? k.label;
-    } else if (k) {
+      kindNode.textContent = kindLabel ?? kRow.label;
+    } else if (kRow) {
       kindNode = document.createElement('div');
       kindNode.className = 'modal-kind';
       kindNode.style.cssText =
@@ -301,7 +260,7 @@ class SceneModals {
         // suits an emoji, and reads as broken for pixel art.
         ico.style.cssText = 'display:flex;align-items:center;line-height:0';
         ico.innerHTML = kindIcon;
-      } else if (k.coinIcon) {
+      } else if (kRow.coinIcon) {
         // The shop kind's glyph is the coin ASSET (MODAL_KINDS row's
         // `coinIcon`), money's one face - pixel art like the hero glyph, so
         // it is not greyed either.
@@ -312,13 +271,13 @@ class SceneModals {
         // in the chrome's own greys rather than pulling colour off the copy —
         // the same treatment the inactive inventory tab glyphs get.
         ico.style.cssText = 'font-size:22px;line-height:1;filter:grayscale(1)';
-        ico.textContent = k.icon;
+        ico.textContent = kRow.icon;
       }
       const lbl = document.createElement('span');
       lbl.style.cssText =
         'font:700 11px var(--font-ui);letter-spacing:.14em;' +
         `text-transform:uppercase;color:${borderColor};`;
-      lbl.textContent = kindLabel ?? k.label;
+      lbl.textContent = kindLabel ?? kRow.label;
       kindNode.appendChild(ico);
       kindNode.appendChild(lbl);
     }
@@ -342,7 +301,7 @@ class SceneModals {
       if (spacer) {
         spacer.className = 'modal-art-spacer';
         spacer.style.cssText = 'position:relative;flex:0 0 auto;';
-        spacer.append(mosaicLayer, artLayer);
+        spacer.append(toneLayer, artLayer);
       }
       const into = document.createElement('div');
       into.className = 'modal-content';
@@ -790,16 +749,17 @@ class SceneModals {
     });
     box.appendChild(btn);
     mount();
-    if (speech) {
-      const opened = performance.now();
-      wrap.addEventListener('click', (e) => {
-        if (e.target.closest('button, a, input, select, textarea') || performance.now() - opened < 2000) return;
-        e.preventDefault();
-        e.stopPropagation();
-        wrap.remove();
-        dismiss();
-      });
-    }
+    if (speech) this._armSpeechDismiss(wrap, () => { wrap.remove(); dismiss(); });
+  }
+
+  _armSpeechDismiss(wrap, onDismiss) {
+    const opened = performance.now();
+    wrap.addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, select, textarea') || performance.now() - opened < 2000) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onDismiss();
+    });
   }
 
   // Watch #game for modal dialogs and mirror their presence onto a
@@ -884,7 +844,6 @@ class SceneModals {
       // "a modal just closed" because when a step completes the answer is not
       // yet knowable: the chest handler credits the step one line BEFORE it
       // opens the reward modal. One frame later it is.
-      if (any && this._pendingStarterCheers?.length) this._starterCheerBehindDialog = true;
       if (!any) this._flushStarterCheers();
     };
     this._modalPadObserver = new MutationObserver(sync);
@@ -984,7 +943,7 @@ class SceneModals {
     const title = kind === 'item' ? itemName(key) : gearName(kind, key, Number(tap.dataset.descTier) || 1);
     this.showMessageModal({ kind: 'spirit', source: tap, title, body: text, okLabel: 'Got it', keepOffer: true });
   }
-  showOfferModal({ headline, title, get, blurb, cost, canAfford, disabledReason, onAccept, repeat, receipt, onCancel, back, acceptLabel = 'Buy', cancelLabel = 'Cancel', secondary, topAction, selector, tabs, forLabel = 'for', getLabel, costLabel, kind, kindLabel, kindIcon, art, portrait, fullscreen = false, source, choices, choice = null, pickHint = 'Tap one to see what it does' }) {
+  showOfferModal({ headline, title, get, blurb, cost, canAfford, disabledReason, onAccept, repeat, receipt, onCancel, back, acceptLabel = 'Buy', cancelLabel = 'Cancel', secondary, topAction, selector, tabs, forLabel = 'for', getLabel, costLabel, kind, kindLabel, kindIcon, art, portrait, source, choices, choice = null, pickHint = 'Tap one to see what it does' }) {
     // What the last accept of a REPEAT offer said (its flashLoot / flash
     // toasts, captured by the accept below): those draw on the map behind
     // this dialog, so the dialog that reopens prints them as its receipt.
@@ -998,7 +957,7 @@ class SceneModals {
       return true;
     };
     const { wrap, box, mount, mkBtn } = this.makeModalShell('offer-modal',
-      { onClose: () => close(), kind, kindLabel, kindIcon, art, portrait, fullscreen, source,
+      { onClose: () => close(), kind, kindLabel, kindIcon, art, portrait, source,
         // Build cards and crafting recipes scroll above a pinned cost and
         // actions; turning pages split the ingredients from Craft.
         scrollContent: (kind === 'build' && choices?.length > 0) || kind === 'craft' });
@@ -1084,10 +1043,7 @@ class SceneModals {
     };
     if (hasChoices) {
       const cardRow = document.createElement('div');
-      // Fullscreen: an even grid of larger cards; otherwise three to a line.
-      cardRow.style.cssText = fullscreen
-        ? 'display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin:10px 0 4px;'
-        : 'display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:2px 0 2px;';
+      cardRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:2px 0 2px;';
       // Cards with no `info` (names and badges only) need just the hint line
       // — and when they price themselves, not even that: the hint sits on
       // the cost line until a card is picked (the dialog's height is what
@@ -1109,10 +1065,8 @@ class SceneModals {
       };
       for (const c of choices) {
         const b = mkBtn((c.iconHTML ? `<div style="font-size:0;margin-bottom:2px">${c.iconHTML}</div>` : '') + c.label,
-          { variant: 'ghost', disabled: !!c.disabled, css: (fullscreen
-            ? 'padding:12px 6px 10px;font:700 13px var(--font-ui);'
-            : 'flex:1 1 30%;min-width:84px;max-width:32.5%;padding:5px 3px 3px;font:700 12px var(--font-ui);')
-            + 'border-radius:7px;' });
+          { variant: 'ghost', disabled: !!c.disabled,
+            css: 'flex:1 1 30%;min-width:84px;max-width:32.5%;padding:5px 3px 3px;font:700 12px var(--font-ui);border-radius:7px;' });
         b.addEventListener('click', (e) => {
           e.stopPropagation();
           if (closed || c.disabled) return;
@@ -1315,7 +1269,7 @@ class SceneModals {
     onDismiss, header, kind = 'treasure', kindIcon, actions, art, portrait, source, cards = false, tier = 0, desc,
     confirmLabel = 'Take', pickHint = 'Tap one to see what it does' }) {
     const { wrap, box, mount, mkBtn } = this.makeModalShell('chest-reward-modal', {
-      zIndex: 55, borderColor: accent, wrapBg: '#000c', art, portrait, centerBody: true,
+      zIndex: 55, borderColor: accent, wrapBg: '#000c', art, portrait,
       kind, kindLabel: header, kindIcon, source,
       wrapExtra: 'animation:chestModalIn 180ms ease-out;',
       boxExtra: `background:#000;border-width:3px;border-radius:14px;padding:12px 14px 10px;font-size:14px;` +
@@ -1430,13 +1384,7 @@ class SceneModals {
     }
     mount();
     if (kind === 'spirit' || kind === 'talk') {
-      if (!hasActions) {
-        const opened = performance.now();
-        wrap.addEventListener('click', (e) => {
-          if (e.target.closest('button, a, input, select, textarea') || performance.now() - opened < 2000) return;
-          e.preventDefault(); e.stopPropagation(); close();
-        });
-      }
+      if (!hasActions) this._armSpeechDismiss(wrap, close);
       return;
     }
     // Sparkle burst around the modal. Spawned AFTER the wrap is in the DOM so

@@ -573,22 +573,6 @@ test('road overlay: displacement inside the 1.5-cell pad scrolls without repaint
   assert.eq(scene.roadGeomGfx.cleared, painted + 1, 'crossing 1.5 cells repaints exactly once');
 });
 
-test('road overlay: a full operation list is spread across bounded 120 Hz slices', () => {
-  function* fullBake() { for (let i = 0; i < 20; i++) yield i; }
-  const work = fullBake();
-  const slices = [];
-  let done = false, clock = 0;
-  const now = () => clock++;
-  while (!done) {
-    const slice = RoadOverlay.runRoadSlice(work, RoadOverlay.ROAD_REBUILD_SLICE_MS, now);
-    slices.push(slice); done = slice.done;
-  }
-  assert.gt(slices.length, 1, 'the bake spans more than one frame');
-  for (const slice of slices)
-    assert.lte(slice.ms, RoadOverlay.ROAD_REBUILD_SLICE_MS, 'no frame exceeds the road slice budget');
-  assert.eq(slices.reduce((n, s) => n + s.steps, 0), 21, 'all 20 operations plus generator completion were consumed');
-});
-
 test('road overlay: canvas passes retain scratch layers between rebuilds (source pin)', () => {
   assert.truthy(/scratch:\s*\[\]/.test(ROAD_OVERLAY_SRC), 'each persistent pass owns a scratch pool');
   assert.truthy(/scratchLayer\(size, pass\.scratch, 0\)/.test(ROAD_OVERLAY_SRC),
@@ -805,368 +789,6 @@ test('road overlay: without the streets module the base band still draws', () =>
   } finally { globalThis.Streets = prev; }
 });
 
-// ── The two procedural tiles ──────────────────────────────────────────────
-// Both are painted by pure functions taking a 2D context, so the real drawing
-// code runs here against a recorder (the same trick tilled_bed.test.js uses on
-// textures.js). No canvas, no DOM.
-
-function roRecorder() {
-  const ops = [];
-  const grad = { addColorStop: (o, c) => ops.push(['addColorStop', o, c]) };
-  const ctx = new Proxy({}, {
-    get: (_, k) => {
-      if (k === 'createRadialGradient' || k === 'createLinearGradient') return (...a) => { ops.push([k, ...a]); return grad; };
-      return (...a) => { ops.push([k, ...a]); };
-    },
-    set: (_, k, v) => { ops.push(['set:' + k, v]); return true; },
-  });
-  return { ctx, ops };
-}
-// The style in force at op index i.
-function roStyleAt(ops, i, which) {
-  let v = null;
-  for (let j = 0; j < i; j++) if (ops[j][0] === 'set:' + which) v = ops[j][1];
-  return v;
-}
-const roAlphaOf = (css) => {
-  const m = /^rgba\([^)]*?,\s*([0-9.]+)\)$/.exec(String(css));
-  return m ? Number(m[1]) : null;
-};
-
-test('weathering tile: fine cracks stay subdued beneath ground objects', () => {
-  const { ctx, ops } = roRecorder();
-  RoadOverlay.paintWeatherTile(ctx, 64);
-  // Every stroked path, with the colour it was stroked in.
-  const strokes = [];
-  for (let i = 0; i < ops.length; i++) {
-    if (ops[i][0] !== 'stroke') continue;
-    const css = roStyleAt(ops, i, 'strokeStyle');
-    let pts = 0;
-    for (let j = i - 1; j >= 0 && ops[j][0] !== 'stroke'; j--)
-      if (ops[j][0] === 'lineTo' || ops[j][0] === 'moveTo') pts++;
-    strokes.push({ css, pts, alpha: roAlphaOf(css) });
-  }
-  const dark = strokes.filter((s) => /rgba\(0,0,0/.test(s.css));
-  const pale = strokes.filter((s) => /rgba\(255,255,255/.test(s.css));
-  assert.gte(dark.length, 3, 'at least three crack paths');
-  assert.eq(pale.length, dark.length, 'each crack gets its pale lip');
-  for (const s of dark) {
-    // Wear stays legible without competing with objects above the road.
-    assert.inRange(s.alpha, 0.15, 0.3, 'a crack stays quiet beneath ground objects');
-    assert.gte(s.pts, 4, 'and jagged, not a straight scratch');
-  }
-  for (const s of pale) assert.lt(s.alpha, 0.3, 'the lip is a hint, not a highlight');
-  assert.eq(roStyleAt(ops, ops.length, 'lineWidth'), 1, 'a crack is one pixel wide');
-});
-
-test('weathering tile: damp patches, lichen blooms and missing stones', () => {
-  const { ctx, ops } = roRecorder();
-  RoadOverlay.paintWeatherTile(ctx, 64);
-  const blooms = ops.filter(([k]) => k === 'createRadialGradient');
-  assert.eq(blooms.length, 5, 'three lichen blooms + two damp patches');
-  const stops = ops.filter(([k]) => k === 'addColorStop');
-  assert.eq(stops.length, blooms.length * 2, 'each bloom falls to nothing at its rim');
-  for (let i = 1; i < stops.length; i += 2)
-    assert.eq(roAlphaOf(stops[i][2]), 0, 'the outer stop is fully transparent');
-  const pale = stops.filter((s) => s[1] === 0 && /255,255,255/.test(s[2]));
-  const dark = stops.filter((s) => s[1] === 0 && /rgba\(0,0,0/.test(s[2]));
-  assert.eq(pale.length, 3, 'three pale lichen blooms');
-  assert.eq(dark.length, 2, 'two dark damp patches');
-  assert.inRange(roAlphaOf(dark[0][2]), 0.1, 0.2, 'damp stays subdued');
-  // The missing stones are filled ellipses, not strokes.
-  assert.eq(ops.filter(([k]) => k === 'ellipse').length, 2, 'two missing-stone pits');
-  const pitFills = ops.map((o, i) => [o, i]).filter(([o]) => o[0] === 'fill')
-    .map(([, i]) => roStyleAt(ops, i, 'fillStyle')).filter((c) => /rgba\(0,0,0/.test(c));
-  assert.eq(pitFills.length, 2, 'both pits are dark');
-  assert.inRange(roAlphaOf(pitFills[0]), 0.15, 0.3, 'pits stay within the quiet ground contrast');
-});
-
-test('weathering tile: it is the same tile every session', () => {
-  const a = roRecorder(), b = roRecorder();
-  RoadOverlay.paintWeatherTile(a.ctx, 64);
-  RoadOverlay.paintWeatherTile(b.ctx, 64);
-  assert.eq(JSON.stringify(a.ops), JSON.stringify(b.ops), 'fixed seed, identical marks');
-});
-
-// Pull the setts out of a clean-tile recording: one sett is a muted stone body fill,
-// a per-stone tone fill and a bevel fill, each over its own rounded path.
-function roSetts(ops) {
-  const setts = [];
-  let move = null, fillStyle = null;
-  for (const [k, ...a] of ops) {
-    if (k === 'set:fillStyle') fillStyle = a[0];
-    else if (k === 'moveTo') move = { x: a[0], y: a[1] };
-    else if (k === 'fill' && fillStyle === '#929087' && move) setts.push({ x: move.x, y: move.y });
-  }
-  return setts;
-}
-
-test('clean tile: recessed mortar under brick-staggered courses', () => {
-  const { ctx, ops } = roRecorder();
-  RoadOverlay.paintCleanTile(ctx, 32);
-  // The mortar goes down FIRST and covers the whole tile — the seams between
-  // the setts are what is left of it.
-  const firstRect = ops.findIndex(([k]) => k === 'fillRect');
-  const firstFill = ops.findIndex(([k]) => k === 'fill');
-  assert.truthy(roStyleAt(ops, firstRect, 'fillStyle').startsWith('rgba(0,0,0,'), 'recessed joints are darker than the faces');
-  assert.truthy(firstRect >= 0 && firstRect < firstFill, 'the wash is laid before any sett');
-  assert.eq(roAlphaOf(roStyleAt(ops, firstRect, 'fillStyle')), RoadOverlay.CLEAN_MORTAR_ALPHA,
-    'mortar at the recessed wash alpha');
-  assert.eq(JSON.stringify(ops[firstRect].slice(1)), JSON.stringify([0, 0, 32, 32]),
-    'over the whole tile');
-  const setts = roSetts(ops);
-  // 6 across × 8 courses. The odd courses are staggered half a sett, so the
-  // one that runs off the right edge is drawn again a tile to the left — a
-  // wrap copy of the same stone, so the pattern meets itself when it repeats.
-  const inTile = setts.filter((s) => s.x >= 0);
-  assert.eq(inTile.length, 48, '48 setts: 6 across, 8 courses');
-  assert.eq(setts.length - inTile.length, 4, 'four wrap copies, one per staggered course');
-  const rows = [...new Set(setts.map((s) => Math.round(s.y * 100)))];
-  assert.eq(rows.length, 8, 'eight courses');
-  const byRow = {};
-  for (const s of inTile) (byRow[Math.round(s.y * 100)] = byRow[Math.round(s.y * 100)] || []).push(s.x);
-  for (const k of Object.keys(byRow)) assert.eq(byRow[k].length, 6, 'six setts per course');
-  // Courses alternate: every other one starts half a sett further east.
-  const starts = Object.keys(byRow).sort((a, b) => a - b).map((k) => Math.min(...byRow[k]));
-  assert.inRange(starts[1] - starts[0] - (32 / 6) / 2, -0.01, 0.01, 'the stagger is half a sett');
-  assert.inRange(starts[2] - starts[0], -0.01, 0.01, 'and it alternates back');
-});
-
-test('clean tile: every sett is a body, a tone and a top bevel', () => {
-  const { ctx, ops } = roRecorder();
-  RoadOverlay.paintCleanTile(ctx, 32);
-  const setts = roSetts(ops);
-  const fills = ops.filter(([k]) => k === 'fill');
-  assert.eq(fills.length, setts.length * 3, 'three fills per sett: body, tone, bevel');
-  // The tone varies stone to stone (neighbours must not read identical), and
-  // the bevel is one constant catch-light along the top of each.
-  const white = [];
-  for (let i = 0; i < ops.length; i++) {
-    if (ops[i][0] !== 'fill') continue;
-    const css = roStyleAt(ops, i, 'fillStyle');
-    if (/rgba\(255,255,255/.test(css)) white.push(roAlphaOf(css));
-  }
-  const bevels = white.filter((a) => a === RoadOverlay.CLEAN_BEVEL_ALPHA);
-  assert.eq(bevels.length, setts.length, 'one bevel per sett');
-  const tones = white.filter((a) => a !== RoadOverlay.CLEAN_BEVEL_ALPHA);
-  assert.eq(tones.length, setts.length, 'one tone per sett');
-  for (const t of tones) assert.inRange(t, 0.025, 0.055, 'the per-stone tone is slight');
-  assert.gt(new Set(tones.map((t) => Math.round(t * 1000))).size, 10, 'the tones actually vary');
-  // Rounded, not square: four quadratic corners per rounded rect.
-  assert.eq(ops.filter(([k]) => k === 'quadraticCurveTo').length, fills.length * 4, 'rounded setts');
-});
-
-test('clean tile: a restored path keeps half the mortar of a street', () => {
-  const road = roRecorder(), path = roRecorder();
-  RoadOverlay.paintCleanTile(road.ctx, 32, RoadOverlay.CLEAN_MORTAR_ALPHA);
-  RoadOverlay.paintCleanTile(path.ctx, 32, RoadOverlay.CLEAN_MORTAR_ALPHA * 0.5);
-  const mortarOf = (r) => {
-    const i = r.ops.findIndex(([k]) => k === 'fillRect');
-    return roAlphaOf(roStyleAt(r.ops, i, 'fillStyle'));
-  };
-  assert.eq(mortarOf(path), mortarOf(road) / 2, 'packed earth has half the mortar');
-  assert.eq(roSetts(path.ops).length, roSetts(road.ops).length, 'the same courses either way');
-});
-
-test('clean tile: it is the same tile every session', () => {
-  const a = roRecorder(), b = roRecorder();
-  RoadOverlay.paintCleanTile(a.ctx, 32);
-  RoadOverlay.paintCleanTile(b.ctx, 32);
-  assert.eq(JSON.stringify(a.ops), JSON.stringify(b.ops), 'fixed seed, identical setts');
-});
-
-// ── The live pass ─────────────────────────────────────────────────────────
-// The dwell preview and the restore shine change every frame, so they go on a
-// Graphics rather than either canvas — projected through the camera-anchored
-// worldMetersToScreen, then compensated for the container's own sub-cell
-// scroll (draw() moves the container, and worldMetersToScreen already
-// accounts for that offset).
-
-function makeLiveGfx() {
-  return {
-    cleared: 0, paths: [], fans: [], style: null, fillColor: null, _cur: null,
-    clear() { this.cleared++; this.paths.length = 0; this.fans.length = 0; },
-    lineStyle(w, c, a) { this.style = { w, c, a }; },
-    fillStyle(c, a) { this.fillColor = { c, a }; },
-    beginPath() { this._cur = { style: this.style, pts: [] }; },
-    moveTo(x, y) { this._cur.pts.push({ x, y }); },
-    lineTo(x, y) { this._cur.pts.push({ x, y }); },
-    strokePath() { this.paths.push(this._cur); this._cur = null; },
-    fillPoints(pts, closeShape) { this.fans.push({ pts, closeShape, fill: this.fillColor }); },
-  };
-}
-// A scene under a PEEK: the container carries the sub-cell scroll (draw() sets
-// it every frame) and worldMetersToScreen carries the camera anchor.
-function makeLiveScene(over) {
-  const gfx = makeLiveGfx();
-  const container = {
-    x: -7, y: 3, children: [], tops: 0,
-    add(o) { this.children.push(o); return this; },
-    bringToTop(o) { this.tops++; return this; },
-  };
-  return Object.assign({
-    cellM: 5,
-    roadGeomContainer: container,
-    _liveGfx: gfx,
-    add: { graphics: () => gfx },
-    // 6.4 px per metre, anchored 100 m east / 200 m south of the world origin.
-    worldMetersToScreen(x, y) { return { x: 176 + (x - 100) * 6.4, y: 176 + (y - 200) * 6.4 }; },
-  }, over || {});
-}
-
-test('road overlay live: runs project through the camera anchor, minus the container scroll', () => {
-  const scene = makeLiveScene();
-  RoadOverlay.drawLive(scene, [{
-    pts: [{ x: 100, y: 200 }, { x: 105, y: 200 }, { x: 105, y: 210 }],
-    tags: { class: 'street' }, alpha: 0.5,
-  }]);
-  const g = scene._liveGfx;
-  assert.eq(g.paths.length, 1, 'one run stroked');
-  const pts = g.paths[0].pts;
-  assert.eq(pts.length, 3, 'every vertex kept');
-  // (100,200) projects to the screen centre; the container sits at (−7, 3), so
-  // the stroke inside it has to be drawn 7 px right and 3 px up of that.
-  assert.eq(pts[0].x, 176 + 7, 'container x offset compensated');
-  assert.eq(pts[0].y, 176 - 3, 'container y offset compensated');
-  assert.eq(pts[1].x, 176 + 5 * 6.4 + 7, 'five metres east');
-  assert.eq(pts[2].y, 176 + 10 * 6.4 - 3, 'ten metres south');
-  assert.eq(g.paths[0].style.w, px(5.5), 'stroked at the way\'s width');
-  assert.eq(g.paths[0].style.c, RO_ROAD_RESTORED, 'default colour is the restored road');
-  assert.eq(g.paths[0].style.a, 0.5, 'the caller owns the alpha');
-});
-
-// ── roundJoinFans ────────────────────────────────────────────────────────
-// The round-cap/join fill NEVER overlaps the stroke it dresses up (a full
-// circle at every vertex would double-composite its alpha over the stroke).
-// Pure, so the exact geometry is pinned without a Phaser Graphics.
-const roadNear = (a, b, eps, m) => assert.inRange(a, b - eps, b + eps, m);
-const nearPt = (p, x, y, eps, m) => {
-  assert.inRange(p.x, x - eps, x + eps, m);
-  assert.inRange(p.y, y - eps, y + eps, m);
-};
-
-test('round join fans: nothing to fill for fewer than two points, no radius, or no points', () => {
-  assert.eq(RoadOverlay.roundJoinFans([{ x: 0, y: 0 }], 5).length, 0, 'one point, no line');
-  assert.eq(RoadOverlay.roundJoinFans([{ x: 0, y: 0 }, { x: 10, y: 0 }], 0).length, 0, 'zero radius');
-  assert.eq(RoadOverlay.roundJoinFans(null, 5).length, 0, 'no points at all');
-});
-
-test('round join fans: a straight line gets exactly two caps, bulging away from the line', () => {
-  const pts = [{ x: 100, y: 200 }, { x: 150, y: 200 }];   // due east
-  const fans = RoadOverlay.roundJoinFans(pts, 4, 8);
-  assert.eq(fans.length, 2, 'a start cap and an end cap, no joins');
-  // Each fan is [centre, ...arc points]; the centre is the line's own vertex.
-  nearPt(fans[0][0], 100, 200, 1e-9, 'start cap centred on the start');
-  nearPt(fans[1][0], 150, 200, 1e-9, 'end cap centred on the end');
-  // The start cap bulges WEST (behind the line's own start); every arc point
-  // is west of the vertex (x <= centre.x) and at radius 4 from it.
-  for (let i = 1; i < fans[0].length; i++) {
-    const p = fans[0][i];
-    assert.lte(p.x, 100 + 1e-9, 'start cap stays behind the line');
-    roadNear(Math.hypot(p.x - 100, p.y - 200), 4, 1e-6, 'on the radius');
-  }
-  // The end cap bulges EAST (ahead of the line's own end).
-  for (let i = 1; i < fans[1].length; i++) {
-    const p = fans[1][i];
-    assert.gte(p.x, 150 - 1e-9, 'end cap stays ahead of the line');
-    roadNear(Math.hypot(p.x - 150, p.y - 200), 4, 1e-6, 'on the radius');
-  }
-});
-
-test('round join fans: a straight-through joint gets no wedge — nothing is missing there', () => {
-  // Three colinear points: the bend angle is zero, so a mitred stroke leaves
-  // no gap on either side, and a wedge here would be pure double-coverage.
-  const pts = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 }];
-  assert.eq(RoadOverlay.roundJoinFans(pts, 4).length, 2, 'still just the two end caps');
-});
-
-test('round join fans: a right-angle bend wedges the OUTER side only, by exactly the turn', () => {
-  // East then south (screen y grows downward): a turn toward the line's own
-  // left, so the gap — and the fan — belongs on its RIGHT.
-  const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
-  const fans = RoadOverlay.roundJoinFans(pts, 4, 8);
-  assert.eq(fans.length, 3, 'two caps plus the one join');
-  const join = fans[2];
-  nearPt(join[0], 100, 0, 1e-9, 'the wedge is centred on the bend');
-  // Every arc point sits on the circle of radius r, and (the outer-side
-  // check) has BOTH x >= 100 and y <= 0 — the quadrant the two segments'
-  // rectangles do NOT cover between them.
-  for (let i = 1; i < join.length; i++) {
-    const p = join[i];
-    roadNear(Math.hypot(p.x - 100, p.y - 0), 4, 1e-6, 'on the radius');
-    assert.gte(p.x, 100 - 1e-6, 'the outer wedge, not the overlapping inner side');
-    assert.lte(p.y, 0 + 1e-6, 'the outer wedge, not the overlapping inner side');
-  }
-  // The wedge spans exactly the turn's own 90°, first to last arc point.
-  const a0 = Math.atan2(join[1].y - 0, join[1].x - 100);
-  const a1 = Math.atan2(join[join.length - 1].y - 0, join[join.length - 1].x - 100);
-  let sweep = a1 - a0;
-  while (sweep > Math.PI) sweep -= 2 * Math.PI;
-  while (sweep < -Math.PI) sweep += 2 * Math.PI;
-  roadNear(Math.abs(sweep), Math.PI / 2, 1e-6, 'swept by exactly the 90° turn');
-});
-
-test('road overlay live: round caps + joins never overlap the stroke — fans, not circles', () => {
-  const scene = makeLiveScene();
-  RoadOverlay.drawLive(scene, [{
-    pts: [{ x: 100, y: 200 }, { x: 105, y: 200 }, { x: 105, y: 210 }],
-    tags: { class: 'street' }, alpha: 0.5,
-  }]);
-  const g = scene._liveGfx;
-  // Cross-checked against the pure function on the SAME projected points and
-  // radius — the run is 5.5 wide (px(5.5)), so radius is half that.
-  const projected = g.paths[0].pts;
-  const expected = RoadOverlay.roundJoinFans(projected, px(5.5) / 2);
-  assert.eq(g.fans.length, expected.length, 'one g.fillPoints call per fan roundJoinFans names');
-  for (let i = 0; i < expected.length; i++) {
-    assert.eq(g.fans[i].pts.length, expected[i].length, `fan ${i} carries every point`);
-    assert.eq(g.fans[i].closeShape, true, `fan ${i} closes back to its centre`);
-    assert.eq(g.fans[i].fill.c, RO_ROAD_RESTORED, `fan ${i} matches the stroke colour`);
-    assert.eq(g.fans[i].fill.a, 0.5, `fan ${i} matches the stroke alpha`);
-  }
-});
-
-test('road overlay live: the Graphics is made once, inside the overlay container', () => {
-  const scene = makeLiveScene();
-  RoadOverlay.drawLive(scene, []);
-  assert.eq(scene.roadLiveGfx, scene._liveGfx, 'kept on the scene');
-  assert.eq(scene.roadGeomContainer.children.length, 1, 'added to the overlay container');
-  assert.truthy(scene.roadGeomContainer.tops > 0, 'and lifted above both band images');
-  RoadOverlay.drawLive(scene, []);
-  assert.eq(scene.roadGeomContainer.children.length, 1, 'not added again');
-});
-
-test('road overlay live: an empty frame clears and strokes nothing', () => {
-  const scene = makeLiveScene();
-  RoadOverlay.drawLive(scene, [{ pts: [{ x: 100, y: 200 }, { x: 110, y: 200 }], tags: {} }]);
-  assert.eq(scene._liveGfx.paths.length, 1, 'a run this frame');
-  assert.eq(scene._liveGfx.fans.length, 2, 'and its two round-cap fans');
-  RoadOverlay.drawLive(scene, []);
-  assert.eq(scene._liveGfx.paths.length, 0, 'gone the next');
-  assert.eq(scene._liveGfx.fans.length, 0, 'fans gone with it');
-  assert.eq(scene._liveGfx.cleared, 2, 'cleared every call');
-  RoadOverlay.drawLive(scene, null);
-  assert.eq(scene._liveGfx.cleared, 3, 'a missing list is not a crash');
-});
-
-test('road overlay live: a path run and an explicit colour', () => {
-  const scene = makeLiveScene();
-  RoadOverlay.drawLive(scene, [
-    { pts: [{ x: 100, y: 200 }, { x: 110, y: 200 }], tags: { class: 'footway' } },
-    { pts: [{ x: 100, y: 210 }, { x: 110, y: 210 }], tags: { class: 'street' }, colour: 0xffffff, alpha: 0.9 },
-  ]);
-  const g = scene._liveGfx;
-  assert.eq(g.paths[0].style.c, RO_PATH_RESTORED, 'a footway defaults to the restored path colour');
-  assert.eq(g.paths[0].style.w, px(2), 'at a footway\'s width');
-  assert.eq(g.paths[1].style.c, 0xffffff, 'the restore shine names its own colour');
-});
-
-test('road overlay live: headless without a Graphics factory, nothing happens', () => {
-  const scene = { cellM: 5, roadGeomContainer: null };
-  RoadOverlay.drawLive(scene, [{ pts: [{ x: 0, y: 0 }, { x: 1, y: 0 }], tags: {} }]);
-  assert.falsy(scene.roadLiveGfx, 'no Graphics conjured out of nothing');
-});
-
 // ── THE RESTORED PATCH IS SOFT ────────────────────────────────────────────
 // A rebuilt stretch is a repair, not a decal: its silhouette is feathered into
 // the dilapidated band under it, and the round caps its ends carry read as a
@@ -1285,10 +907,10 @@ test('restored patch: no blur available means a hard edge, never a fake feather'
 
 test('restored patch: the softening is the LAST thing the pass does', () => {
   const src = ROAD_OVERLAY_SRC;
-  const at = src.indexOf('function* paintRestoredWidthSteps(pass) {');
+  const at = src.indexOf('function paintRestoredWidth(pass) {');
   assert.gt(at, 0, 'found the restored pass');
   const body = src.slice(at, src.indexOf('\n  }\n', at));
-  // Crisp first, feathered last: the setts and the kerb are laid at full
+  // Crisp first, feathered last: the pattern is laid at full
   // opacity and only the finished silhouette is melted into the band.
   const soften = body.indexOf('softenEdge(');
   const lastFill = body.lastIndexOf('patternFill(');
@@ -1296,26 +918,19 @@ test('restored patch: the softening is the LAST thing the pass does', () => {
   assert.gt(soften, lastFill, 'after the setts are laid, never before');
   assert.gt(body.indexOf('ctx.drawImage(layer.canvas'), soften, 'and before the layer lands');
   // The base band keeps its ragged bites; only the restored patch is soft.
-  const baseAt = src.indexOf('function* commitBaseSteps(pass) {');
-  const baseBody = src.slice(baseAt, src.indexOf('\n  }\n', baseAt));
+  const baseAt = src.indexOf('function commitBase(pass) {');
+  const baseBody = src.slice(baseAt, src.indexOf('\n', baseAt));
   assert.falsy(/softenEdge\(/.test(baseBody), 'the dilapidated band is not feathered');
 });
 })();
 
 
-test('road overlay: themed paving uses colored setts and spotty pavement before and after restoration', () => {
+test('road overlay: themed paving uses theme palette color and shipped ROAD-* materials', () => {
   const fills = [];
-  const cx = { fillStyle: '', globalAlpha: 1, beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, closePath() {},
-    fillRect() { fills.push(this.fillStyle); }, fill() { fills.push(this.fillStyle); }, arc() {}, stroke() {}, drawImage() {} };
+  const cx = { fillStyle: '', globalAlpha: 1, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+    fillRect() { fills.push(this.fillStyle); }, fill() { fills.push(this.fillStyle); }, stroke() {}, drawImage() {} };
   RoadOverlay.paintPavementTile(cx, 32, true, true, 'promenade');
-  assert.truthy(fills.includes(StreetVariants.stoneColorFor('promenade')), 'golden bodies, not just mortar');
-  const previousCreate = document.createElement;
-  document.createElement = () => ({ getContext: () => cx });
-  try { for (const restored of [false, true]) {
-    fills.length = 0;
-    RoadOverlay.paintPavementTile(cx, 32, false, restored, 'toadstool');
-    assert.truthy(fills.includes(StreetVariants.VARIANT_BY_ID.toadstool.stone.accent), 'cream mushroom spots on both finishes');
-  } } finally { document.createElement = previousCreate; }
+  assert.truthy(fills.includes(StreetVariants.stoneColorFor('promenade')), 'restored promenade uses its stone color');
 });
 
 test('road overlay: equal pavement colors retain distinct road and path canvas layers', () => {
@@ -1461,47 +1076,6 @@ test('road overlay: MD/LG use fixed class surfaces without variants before and a
 });
 
 
-test('rift pavement: restoration retains weathered stone and replaces cracks with a turquoise border', () => {
-  for (const restored of [false, true]) {
-    const { ctx, ops } = roRecorder();
-    RoadOverlay.paintPavementTile(ctx, 128, false, restored, 'suppressed');
-    const cracks = ops.filter((op, i) => op[0] === 'stroke'
-      && roStyleAt(ops, i, 'strokeStyle') === StreetVariants.SUPPRESSED_STYLE.stone.accent);
-    assert.eq(cracks.length > 0, !restored, 'only weathered paving has cracks');
-  }
-  const real = document.createElement, mask = roRecorder(), target = roRecorder();
-  document.createElement = () => ({ getContext: () => mask.ctx });
-  try {
-    RoadOverlay.paintRiftBorder(target.ctx, 128, [{ w: 24, c: 0, pts: [10, 30, 110, 30] }]);
-    const strokes = mask.ops.map((op, i) => op[0] === 'stroke' ? {
-      width: roStyleAt(mask.ops, i, 'lineWidth'), blend: roStyleAt(mask.ops, i, 'globalCompositeOperation'),
-    } : null).filter(Boolean);
-    assert.eq(strokes[0].width, 24, 'outline follows full road width');
-    assert.eq(strokes[1].width, 21, 'inset removes the middle');
-    assert.eq(strokes[1].blend, 'destination-out', 'glow is confined to the border');
-    assert.truthy(target.ops.some(([op, ink]) => op === 'set:shadowColor'
-      && ink === StreetVariants.SUPPRESSED_STYLE.stone.accent), 'border uses the same turquoise');
-  } finally { document.createElement = real; }
-});
-
-
-test('road overlay: variant seams follow material changes in metre space, excluding gaps and endpoints', () => withStreets(() => {
-  const geometry = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }];
-  const seams = RoadOverlay.variantSeams(geometry, 2, [
-    { a: 25, b: 40, variant: 'berry' },
-    { a: 0, b: 20, variant: 'lantern' },
-    { a: 20, b: 25, variant: 'berry' },
-  ]);
-  assert.eq(seams.length, 1, 'equal adjacent materials have no extra seam');
-  assert.eq(seams[0].x, 20); assert.eq(seams[0].y, 0);
-  assert.eq(Math.hypot(seams[0].nx, seams[0].ny), 1, 'normal is unit length');
-  assert.eq(seams[0].before, 'lantern'); assert.eq(seams[0].after, 'berry');
-  assert.eq(RoadOverlay.variantSeams(geometry, 2, [
-    { a: 0, b: 10, variant: 'lantern' }, { a: 15, b: 40, variant: 'berry' },
-  ]).length, 0, 'no seam across a source gap');
-}));
-
-
 test('road overlay: fixed-road repair removes the old surface while retaining larger-road coverage', () => {
   clearTiles();
   const f = Object.assign(line([{ x: 0, y: 0 }, { x: 128, y: 0 }], { class: 'primary' }), { id: 8901 });
@@ -1515,63 +1089,4 @@ test('road overlay: fixed-road repair removes the old surface while retaining la
   assert.eq(cover[0].style.cap, 'butt', 'the old and new surfaces meet at the exact repair boundary');
   assert.eq(scene.roadRestoredGfx.paths.length, 1);
   assert.eq(scene.roadRestoredGfx.paths[0].style.surface, 'lg');
-});
-
-test('road overlay: replacing an interrupted detail pass releases its old interval clip', () => {
-  const {ctx,ops}=roRecorder();
-  const clip={width:40,startRound:false,endRound:false,owner:'road-a',priority:200,
-    surface:'md',points:[{x:0,y:20},{x:200,y:20}],bounds:[0,0,200,40]};
-  const detail={w:2,c:0x998877,alpha:1,roadWidth:40,blend:'source-atop',clip,
-    pts:[{x:20,y:20},{x:24,y:20}]};
-  const abandoned=RoadOverlay.paintSurfaceDecorSteps(ctx,[detail,detail],256);
-  assert.falsy(abandoned.next().done,'the first detail is drawn within a live clipping scope');
-  assert.eq(ops.filter(op=>op[0]==='save').length,1);
-  assert.eq(ops.filter(op=>op[0]==='restore').length,0);
-  // A replacement can start without ever resuming/closing the discarded job.
-  const start=ops.length;
-  RoadOverlay.paintSurfaceDecor(ctx,[{...detail,clip:null}],256);
-  assert.eq(ops[start][0],'restore','old clipping is removed before replacement ink');
-  assert.eq(ops.filter(op=>op[0]==='save').length,ops.filter(op=>op[0]==='restore').length,
-    'superseded jobs do not leak saved canvas states');
-});
-
-test('road overlay: a walking rebuild abandoned at any yield leaves its back-buffer drawing, not erasing', () => {
-  // A superseded time-sliced job is simply dropped (never resumed or closed).
-  // The width knockout once held 'destination-out' on the pass canvas across
-  // its yields, so a job dropped there left that back-buffer erasing every
-  // later layer: the roads vanished on alternate walking swaps.
-  const realCreate = document.createElement;
-  const canvas = () => { const r = roRecorder(); return { width: 0, height: 0, getContext: () => r.ctx }; };
-  document.createElement = canvas;
-  try {
-    for (const commit of [RoadOverlay.commitBaseSteps, RoadOverlay.commitRestoredSteps]) {
-      const run = (main, limit) => {
-        const pass = { ctx: main.ctx, size: 64, phaseX: 0, phaseY: 0, pats: {}, scratch: [], decorOps: [], erases: [],
-          tex: { refresh() {} }, occluders: [{ w: 30, c: 0, pts: [0, 10, 60, 10] }],
-          ops: [{ w: 8, c: 0x888888, pts: [0, 20, 60, 20] }, { w: 8, c: 0x888888, pts: [0, 30, 60, 30], coverageOnly: true },
-            { w: 20, c: 0x888888, surface: 'md', pts: [0, 40, 60, 40] }, { w: 20, c: 0x888888, surface: 'md', pts: [30, 0, 30, 60] }] };
-        const it = commit(pass);
-        let n = 0;
-        while (n < limit && !it.next().done) n++;
-        return n;
-      };
-      const total = run(roRecorder(), Infinity);
-      for (let cut = 1; cut < total; cut++) {
-        const main = roRecorder();
-        run(main, cut);
-        const start = main.ops.length;
-        run(main, Infinity);
-        // Replay the canvas state machine (save/restore stack) over the whole log.
-        let gco = 'source-over'; const stack = [];
-        for (let i = 0; i < main.ops.length; i++) {
-          const [op, v] = main.ops[i];
-          if (op === 'save') stack.push(gco);
-          else if (op === 'restore') gco = stack.length ? stack.pop() : gco;
-          else if (op === 'set:globalCompositeOperation') gco = v;
-          else if (op === 'drawImage' && i >= start)
-            assert.eq(gco, 'source-over', `layer lands drawing after a job abandoned at yield ${cut}`);
-        }
-      }
-    }
-  } finally { document.createElement = realCreate; }
 });

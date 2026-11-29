@@ -1432,161 +1432,13 @@
   }
   // Keep diagnostic evidence beside the transient line-index set. Only the
   // plain per-line arrays copied into parkingLanes survive tile generation.
-  function lotLineGroup(kind, members) {
-    const lines = members.map(({ f, li }) => {
-      const points = f.geom[li].map(p => `${p.x},${p.y}`);
-      const forward = points.join(';'), backward = points.reverse().join(';');
-      return forward < backward ? forward : backward;
-    });
-    // Tile-local, geometry-owned identity: no feature id, line index, member
-    // iteration order or unrelated access-spine geometry enters the key.
-    return `${kind}:${[...new Set(lines)].sort().join('|')}`;
-  }
-  function markLotLane(out, f, li, reasons, group) {
+  function markLotLane(out, f, li, reasons) {
     let set = out.get(f);
     if (!set) { set = new Set(); set.reasons = new Map(); set.lineGroups = new Map(); out.set(f, set); }
     set.add(li);
     let evidence = set.reasons.get(li);
     if (!evidence) set.reasons.set(li, evidence = new Set());
     for (const reason of reasons) evidence.add(reason);
-    if (group) {
-      let memberships = set.lineGroups.get(li);
-      if (!memberships) set.lineGroups.set(li, memberships = new Set());
-      memberships.add(group);
-    }
-  }
-  // A three-lane parking shape can be encoded as one U-shaped way and a
-  // separate middle row. Recognise only the exact three-leg hairpin, with a
-  // substantial parallel centre row attached to its crossbar and matching
-  // the longer outer leg's far extent. The U's total length may exceed the
-  // ordinary 200 m inference cap; each of its parking rows is still short.
-  function* lotHairpinSteps(cands, mvtToM, out) {
-    const endpoints = _bucketGrid(128), hairpins = [];
-    const joinR = 2 / mvtToM, cosAngle = Math.cos(8 * Math.PI / 180);
-    let count = 0;
-    for (const f of cands) for (let li = 0; li < f.geom.length; li++) {
-      const line = f.geom[li];
-      if (!line || line.length < 2) continue;
-      if ((++count & 63) === 0) yield 'lot lanes: hairpin index';
-      const a = line[0], b = line[line.length - 1];
-      const length = Math.hypot(b.x - a.x, b.y - a.y), metres = length * mvtToM;
-      if (metres >= 45 && metres <= 160 && line.every(p => _segDist(p.x, p.y, a.x, a.y, b.x, b.y) <= joinR)) {
-        const row = { f, li, a, b };
-        for (const p of [a, b]) endpoints.addBox({ row, p }, p.x, p.y, p.x, p.y);
-      }
-      if (line.length !== 4) continue;
-      const [p, q, r, t] = line;
-      const l1 = Math.hypot(p.x - q.x, p.y - q.y), l2 = Math.hypot(t.x - r.x, t.y - r.y);
-      const width = Math.hypot(r.x - q.x, r.y - q.y);
-      if (Math.min(l1, l2) * mvtToM < 45 || Math.max(l1, l2) * mvtToM > 160 || width * mvtToM < 12 || width * mvtToM > 50) continue;
-      const ux = (p.x - q.x) / l1, uy = (p.y - q.y) / l1;
-      if (ux * (t.x - r.x) / l2 + uy * (t.y - r.y) / l2 < cosAngle) continue;
-      if (Math.abs(ux * (r.x - q.x) / width + uy * (r.y - q.y) / width) > Math.sin(8 * Math.PI / 180)) continue;
-      hairpins.push({ f, li, q, r, ux, uy, l1, l2, width });
-    }
-    for (const h of hairpins) {
-      yield 'lot lanes: hairpin rows';
-      const nearby = new Set();
-      // Query along the crossbar, never scan every service way per sample.
-      const steps = Math.ceil(h.width / joinR);
-      for (let i = 0; i <= steps; i++) {
-        const x = h.q.x + (h.r.x - h.q.x) * i / steps, y = h.q.y + (h.r.y - h.q.y) * i / steps;
-        endpoints.near(x, y, joinR * 2, hit => { nearby.add(hit.row); return false; });
-      }
-      for (const row of nearby) {
-        if (row.f === h.f && row.li === h.li) continue;
-        for (const [a, b] of [[row.a, row.b], [row.b, row.a]]) {
-          if (_segDist(a.x, a.y, h.q.x, h.q.y, h.r.x, h.r.y) > joinR) continue;
-          const length = Math.hypot(b.x - a.x, b.y - a.y);
-          if (((b.x - a.x) * h.ux + (b.y - a.y) * h.uy) / length < cosAngle) continue;
-          const across = p => ((p.x - h.q.x) * (h.r.x - h.q.x) + (p.y - h.q.y) * (h.r.y - h.q.y)) / h.width;
-          const margin = 6 / mvtToM;
-          if ([a, b].some(p => across(p) < margin || across(p) > h.width - margin)) continue;
-          const along = p => (p.x - h.q.x) * h.ux + (p.y - h.q.y) * h.uy;
-          const lo = along(a), hi = along(b), shorter = Math.min(h.l1, h.l2), longer = Math.max(h.l1, h.l2);
-          if (Math.min(hi, shorter) - Math.max(lo, 0) < shorter * 0.8 || Math.abs(hi - longer) * mvtToM > 10) continue;
-          const group = lotLineGroup('parking_hairpin', [h, row]);
-          for (const item of [h, row]) {
-            markLotLane(out, item.f, item.li, ['parking_hairpin'], group);
-          }
-        }
-      }
-    }
-  }
-  // A missing parking POI can leave a clear comb of lot rows behind. Require
-  // three substantial, straight, overlapping rows on the SAME side of one
-  // long access spine. Short parallel courtyard stubs alone prove nothing.
-  // The spine is evidence only; it remains a road, as do explicit driveways.
-  function* lotRowCombSteps(cands, mvtToM, out) {
-    const rows = [], spines = _bucketGrid(128), groups = new Map();
-    const joinR = 2 / mvtToM, cosAngle = Math.cos(8 * Math.PI / 180);
-    let serial = 0;
-    for (const f of cands) for (let li = 0; li < f.geom.length; li++) {
-      const line = f.geom[li];
-      if (!line || line.length < 2) continue;
-      if ((++serial & 63) === 0) yield 'lot lanes: comb index';
-      let length = 0;
-      for (let i = 1; i < line.length; i++) length += Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
-      const metres = length * mvtToM;
-      if (metres > 100) {
-        const spine = { f, li };
-        for (let i = 1; i < line.length; i++) {
-          const a = line[i - 1], b = line[i];
-          spines.addBox({ spine, a, b }, Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y));
-        }
-      }
-      if (metres < 45 || metres > 100) continue;
-      const a = line[0], b = line[line.length - 1], chord = Math.hypot(b.x - a.x, b.y - a.y);
-      if (chord < length * 0.98 || line.some(p => _segDist(p.x, p.y, a.x, a.y, b.x, b.y) > joinR)) continue;
-      rows.push({ f, li, a, b });
-    }
-    for (const row of rows) {
-      yield 'lot lanes: comb joins';
-      const ends = [row.a, row.b].map(p => {
-        const hit = new Set();
-        spines.near(p.x, p.y, joinR, s => {
-          if (_segDist(p.x, p.y, s.a.x, s.a.y, s.b.x, s.b.y) <= joinR) hit.add(s.spine);
-          return false;
-        });
-        return hit;
-      });
-      for (let end = 0; end < 2; end++) for (const spine of ends[end]) {
-        if (ends[1 - end].has(spine)) continue; // a through connector, not a row
-        const a = end ? row.b : row.a, b = end ? row.a : row.b;
-        const length = Math.hypot(b.x - a.x, b.y - a.y);
-        let group = groups.get(spine); if (!group) groups.set(spine, group = []);
-        group.push({ ...row, a, b, ux: (b.x - a.x) / length, uy: (b.y - a.y) / length });
-      }
-    }
-    for (const group of groups.values()) {
-      if (group.length < 3) continue;
-      // Each seed checks one common direction/overlap, preventing a chain of
-      // gradually turning or staggered driveways from qualifying as a comb.
-      for (const seed of group) {
-        yield 'lot lanes: comb rows';
-        const along = p => p.x * seed.ux + p.y * seed.uy;
-        const lo = along(seed.a), hi = along(seed.b);
-        const aligned = group.filter(row => {
-          if (row.ux * seed.ux + row.uy * seed.uy < cosAngle) return false;
-          const rlo = along(row.a), rhi = along(row.b);
-          return Math.min(hi, rhi) - Math.max(lo, rlo) >= 0.8 * Math.max(hi - lo, rhi - rlo);
-        }).map(row => ({ row, across: -row.a.x * seed.uy + row.a.y * seed.ux })).sort((a, b) => a.across - b.across);
-        let run = [];
-        const flush = () => {
-          if (run.length >= 3) {
-            const group = lotLineGroup('connected_rows', run.map(({ row }) => row));
-            for (const { row } of run) markLotLane(out, row.f, row.li, ['connected_rows'], group);
-          }
-          run = [];
-        };
-        for (const entry of aligned) {
-          const gap = run.length ? (entry.across - run[run.length - 1].across) * mvtToM : 0;
-          if (run.length && (gap < 6 || gap > 28)) flush();
-          run.push(entry);
-        }
-        flush();
-      }
-    }
   }
   // Map: transportation feature → Set of its LINE indices that are inferred
   // lot lanes (tagged aisles are not in it — isLotLane answers those from
@@ -1639,8 +1491,6 @@
         nLot++;
       }
     }
-    yield* lotRowCombSteps(cands, mvtToM, out);
-    yield* lotHairpinSteps(cands, mvtToM, out);
     if (!nLot && !nAisle) return out;
     const step = LOT_SAMPLE_M / mvtToM;
     for (const f of cands) {
@@ -6205,9 +6055,12 @@
       roadMask, roadClass, quietMask });
     const tierInput = { tx, ty, cellsPerEdge: w, tileEdgeM, layers, spawnWhy, roadClass, grid };
     const tierGeography = yield* global.GameplayTiers.prepareTileSteps(tierInput);
-    const initialTierField = yield* global.GameplayTiers.buildTileSteps(tierInput, tierGeography);
-    const gameplayTiers = initialTierField.tiers, gameplayReasons = initialTierField.reasons, waterEdges = initialTierField.waterEdges;
-    registerGameplayTiers(grid, spawnWhy, gameplayTiers, waterEdges);
+    const hasParkingLanes = !!layersByName['transportation']?.parkingLanes?.length;
+    let initialTierField = null;
+    if (hasParkingLanes) {
+      initialTierField = yield* global.GameplayTiers.buildTileSteps(tierInput, tierGeography);
+      registerGameplayTiers(grid, spawnWhy, initialTierField.tiers, initialTierField.waterEdges);
+    }
     // Preserve physical landcover before any Nexus or road-theme paint.
     // The per-player Home overlay uses this; shared cave inputs stay untouched.
     const variantBaseGrid = grid.slice();
@@ -6229,9 +6082,12 @@
     // through the baseline passes, then apply this already-planned paint.
     const zonePlannedGrid = grid.slice();
     grid.set(variantBaseGrid);
-    const finalTierField = yield* global.GameplayTiers.buildTileSteps({ ...tierInput, zone }, tierGeography);
-    gameplayTiers.set(finalTierField.tiers);
-    gameplayReasons.set(finalTierField.reasons);
+    const needFinalTiers = !initialTierField || !!(zone && (zone.coverage || zone.idx));
+    const finalTierField = needFinalTiers
+      ? yield* global.GameplayTiers.buildTileSteps({ ...tierInput, zone }, tierGeography)
+      : initialTierField;
+    const gameplayTiers = finalTierField.tiers, gameplayReasons = finalTierField.reasons, waterEdges = finalTierField.waterEdges;
+    registerGameplayTiers(grid, spawnWhy, gameplayTiers, waterEdges);
     // Replace polygon grass on final field terrain with one clustered cover
     // pass. Other plants keep their identities underneath the cover; the
     // shared spawn gate and special Nexus/Road Variant replacement still apply.
@@ -6333,9 +6189,9 @@
       // the two answer the same question, and the tier alone gets it wrong on
       // exactly the cells players notice (the flanks of a big road, the
       // whole of a parking lot).
+      const _mrGateOpts = { spawnWhy, gameplayTiers };
       const _mrIsBlocked = (ix, iy, ground = grid) =>
-        !isSpawnCell(ground, w, h, ix, iy, { spawnWhy, gameplayTiers }, 'minor');
-      const _onRoadOrBuilding = (tc, ix, iy) => _mrIsBlocked(ix, iy);
+        !isSpawnCell(ground, w, h, ix, iy, _mrGateOpts, 'minor');
       // The grid is indexed in the TILE's cell basis — cell width =
       // tileEdgeM / cellsPerEdge, NOT the global CELL_M (5 m). Round-up
       // from cellsPerEdge × CELL_M to tileEdgeM produces ~0.03 m of
@@ -6372,46 +6228,14 @@
         if (_mrSkipKind(o.kind)) return false;
         const { ix, iy } = paintCellOf(o.x, o.y);
         if (ix < 0 || ix >= w || iy < 0 || iy >= h) return false;   // off-tile objects belong to a neighbour pass
-        const here = ground[iy * w + ix];
-        // Quiet land, private grounds and unverified piers host nothing — not even a POI chest
-        // (a farm shop or kiosk): the mask's whole promise is that
-        // nothing there asks to be walked to.
-        if (!isSpawnCell(ground, w, h, ix, iy, { spawnWhy, gameplayTiers }, 'minor')) return true;
-        // Blanket cull: nothing but a POI chest may sit on a road tier or a
-        // building footprint. A chest is a real-world destination deliberately
-        // placed at its coordinates — and a POI inside a building is allowed
-        // (the player taps the building floor to activate it). House/tower
-        // sprites ARE the building and were already skipped via _mrSkipKind.
+        if (_mrIsBlocked(ix, iy, ground)) return true;
         if (o.kind !== 'chest') {
-          if (_onRoadOrBuilding(here, ix, iy)) return true;
-          // One-cell building moat for ground scatter — anything closer sits
-          // visually inside the house/tower sprite's overhang. Trees are
-          // EXEMPT: yard trees genuinely grow against house walls (and the
-          // home grove the early game's wood supply depends on rings the
-          // player's own house), and a tall canopy beside a wall reads
-          // naturally where a rock on the foundation reads as junk.
-          const _mrIsTree = isTreeLike(o.kind);
-          if (!_mrIsTree && nearBuildingCell(ground, w, h, ix, iy)) return true;
-          // Synthesized concrete POI pads (the hospital cross)
-          // repaint cells AFTER scatter spawns ran — e.g. a residential rock
-          // cluster's cell becomes COMMERCIAL pad, skipping the RESIDENTIAL
-          // spawn gate below. Nothing but the chest belongs on its plaza.
+          // One-cell building moat for ground scatter — trees are exempt.
+          if (!isTreeLike(o.kind) && nearBuildingCell(ground, w, h, ix, iy)) return true;
+          // Synthesized concrete POI pads and the chest's one-cell frontage stay clear.
           if (poiPadCells.has(iy * w + ix)) return true;
-          // Keep the chest's one-cell frontage clear too.
           if (nearPoiCell(_mrSpawnOpts.pois, ix, iy)) return true;
         }
-        if (o.kind === 'mineralrock') {
-          if (_mrIsBlocked(ix, iy, ground)) return true;
-        }
-        // THE SPAWN GATE, as a MINOR spawn (flora, rocks, scenery — they may
-        // stand on SUPPRESSED ground): whatever its FINAL cell's land refuses
-        // goes — a yard behind a house, restricted or sensitive land. Terrain-
-        // based, NOT tied to which polygon spawned the thing: a wilderness
-        // ROCK or INDUSTRIAL cluster can drop a rock that ends up on a
-        // residential cell after the grid is fully painted. A POI chest is
-        // the place itself (isSpawnCell's note) and reads only the quiet land
-        // above. Forts, castles, houses and towers are already exempt above.
-        if (o.kind !== 'chest' && landRefused(spawnWhy, iy * w + ix)) return true;
         return false;
       };
       streetRockRefused = _mrDrop;
@@ -6450,19 +6274,9 @@
         const { ix, iy } = paintCellOf(wp.x, wp.y);
         let drop = false;
         if (wp._yard) {
-          // A yard plant grows among the rocks, so it goes by the ROCK's rule
-          // (one lane): _mrDrop's road/band, building moat, POI plaza and
-          // frontage tests, plus the rock's blocked-terrain test.
-          drop = _mrDrop(wp)
-            || (ix >= 0 && ix < w && iy >= 0 && iy < h && _mrIsBlocked(ix, iy));
+          drop = _mrDrop(wp);
         } else if (ix >= 0 && ix < w && iy >= 0 && iy < h) {
-          const wtc = grid[iy * w + ix];
-          // Concrete POI pads stay bare — a shrub/marigold that survived the
-          // biome filter (rocky-family crops) still doesn't belong on the plaza.
-          if (_onRoadOrBuilding(wtc, ix, iy)) drop = true;
-          else if (poiPadCells.has(iy * w + ix)) drop = true;
-          // The spawn gate, a MINOR spawn (quiet land folded in).
-          else if (landRefused(spawnWhy, iy * w + ix)) drop = true;
+          if (_mrIsBlocked(ix, iy) || poiPadCells.has(iy * w + ix)) drop = true;
         }
         if (!drop) wildplants[wpKeep++] = wp;
       }
@@ -8677,112 +8491,9 @@
     return rebuildTileWithBin(x, y, frameLat);
   }
 
-  // ── THE LIVE PRIVATE-GROUND VETO (Sep 2026) — per-player things ONLY ──────
-  // What the vector tiles cannot say — a fence line, a walled or gated
-  // private area — the live Overpass API can. But a live fetch is NETWORK
-  // LUCK (one player's lands, another's fails), so it may never decide
-  // anything generated (CLAUDE.md: every player sees the SAME world). It is
-  // one more REASON on the spawn gate for the things that are per-player
-  // already: a coin burst's cells, a bounty pack's seats, anything
-  // walkableDestination finds. Without a known mask, failed/pending fetches
-  // impose no veto; a known mask stays active while its refresh is pending.
-  // Cached per tile in IndexedDB under PRIVATE_VETO_IDB_PREFIX as a
-  // frame-free cell mask on the tile's own grid (cellsPerEdgeForTile), and
-  // re-asked after PRIVATE_VETO_TTL_MS. Fetched beside the tile's Overpass
-  // decoration (warmOverpass: the tile the player stands in).
-  const PRIVATE_VETO_IDB_PREFIX = 'pvt1';
-  const PRIVATE_VETO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-  const PRIVATE_BARRIERS = 'fence|wall|hedge|retaining_wall|guard_rail|city_wall';
-  const _privateVeto = new Map();          // `${x}_${y}` → Uint8Array (1 = vetoed)
-  const _privateVetoInflight = new Map();
-  function buildPrivateVetoQL(x, y) {
-    const bb = `(${tileLat(y + 1)},${tileLon(x)},${tileLat(y)},${tileLon(x + 1)})`;
-    const sels = [
-      `way["barrier"~"^(${PRIVATE_BARRIERS})$"]`,
-      'way["access"~"^(private|no)$"][!"highway"]',
-    ];
-    return `[out:json][timeout:20];(` + sels.map((q) => q + bb + ';').join('') + `);out geom;`;
-  }
-  // Overpass `out geom` ways → the tile's veto mask. A barrier stamps its
-  // line; a CLOSED private way stamps its area (and its edge).
-  function privateVetoMask(elements, x, y) {
-    const N = cellsPerEdgeForTile(y);
-    const mask = new Uint8Array(N * N);
-    const toMvt = (pt) => {
-      const px = lonLatToWorldPx(pt.lon, pt.lat, Z);
-      return { x: (px.x / TILE_PX - x) * TILE_EXTENT, y: (px.y / TILE_PX - y) * TILE_EXTENT };
-    };
-    const mvtToCell = N / TILE_EXTENT;
-    const set = (cx, cy) => { if (cx >= 0 && cy >= 0 && cx < N && cy < N) mask[cy * N + cx] = 1; };
-    for (const el of elements || []) {
-      if (!el || el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) continue;
-      const line = el.geometry.filter((g) => g && g.lat != null && g.lon != null).map(toMvt);
-      if (line.length < 2) continue;
-      forEachLineCell(line, 1, mvtToCell, set);
-      const tags = el.tags || {};
-      const g0 = el.geometry[0], gz = el.geometry[el.geometry.length - 1];
-      const closed = g0.lat === gz.lat && g0.lon === gz.lon;
-      if (closed && !tags.barrier && line.length >= 4) {
-        const it = forEachPolygonCellSteps(N, N, [line], mvtToCell, set);
-        while (!it.next().done) { /* drain: a small polygon, off the frame path */ }
-      }
-    }
-    return mask;
-  }
-  // The IndexedDB answer already read this session, until its own `until`:
-  // the veto is warmed on every 20 m walk check, and each read structured-
-  // clones the tile's whole mask. key -> { until, mask }.
-  const _privateVetoRead = new Map();
-  function fetchPrivateVeto(x, y) {
-    const key = `${PRIVATE_VETO_IDB_PREFIX}/${Z}/${x}/${y}`;
-    const k = `${x}_${y}`;
-    if (_privateVetoInflight.has(key)) return _privateVetoInflight.get(key);
-    const p = Promise.resolve().then(async () => {
-      const cached = _privateVetoRead.get(key) || await idbGet(key);
-      if (cached) {
-        _privateVetoRead.set(key, cached);
-        // A previously observed fence remains useful during a refresh or an
-        // outage. Only a complete new answer can replace its mask.
-        if (cached.mask) _privateVeto.set(k, cached.mask);
-        if (Date.now() < Math.max(cached.until || 0, cached.retryUntil || 0)) return cached.mask || null;
-      }
-      if (typeof fetch !== 'function') return cached?.mask || null;
-      await overpassAcquire();
-      try {
-        const { json, until: retryUntil } = await requestOverpass(buildPrivateVetoQL(x, y));
-        if (json) {
-          const mask = privateVetoMask(json.elements, x, y);
-          const value = { mask, until: Date.now() + PRIVATE_VETO_TTL_MS };
-          _privateVeto.set(k, mask);
-          _privateVetoRead.set(key, value);
-          await idbPut(key, value);
-          return mask;
-        }
-        const value = { mask: cached?.mask || null, until: cached?.until || 0, retryUntil };
-        _privateVetoRead.set(key, value);
-        await idbPut(key, value);
-        return value.mask;
-      } finally { overpassRelease(); }
-    }).finally(() => _privateVetoInflight.delete(key));
-    _privateVetoInflight.set(key, p);
-    return p;
-  }
-  function warmPrivateVeto(x, y) {
-    if (!overpassLiveEnabled()) return Promise.resolve(null);
-    return fetchPrivateVeto(x, y).catch(() => null);
-  }
-  // Is local cell (ix, iy) of tile (tx, ty) fenced or private ground, as far
-  // as this player's live fetch knows? Synchronous; unknown is false.
-  function privateVetoAt(tx, ty, ix, iy) {
-    const m = _privateVeto.get(`${tx}_${ty}`);
-    if (!m) return false;
-    const N = cellsPerEdgeForTile(ty);
-    return ix >= 0 && iy >= 0 && ix < N && iy < N && m[iy * N + ix] === 1;
-  }
-  // Tests / tools: install or clear a tile's veto mask directly.
-  function setPrivateVeto(tx, ty, mask) {
-    if (mask) _privateVeto.set(`${tx}_${ty}`, mask); else _privateVeto.delete(`${tx}_${ty}`);
-  }
+  // Live Overpass private-ground veto was retired; keep no-op stub for callers.
+  function privateVetoAt() { return false; }
+
   // Schedule a background Overpass fetch for one tile. Call this only for the
   // tile the player is currently in — not for every neighbour loaded on startup.
   //
@@ -8796,8 +8507,6 @@
   // save reset wipes the IDB — stayed treeless until the next full reload.
   function warmOverpass(x, y, lat) {
     if (!overpassLiveEnabled()) return Promise.resolve(false);
-    // The live private-ground veto rides the same tile (per-player things only).
-    warmPrivateVeto(x, y);
     // A READY tile that was built WITH its bin has nothing left to learn from
     // this: the answer below is false whatever the fetch returns. It is asked
     // on every 20 m walk check, and the fetch's first step structured-clones
@@ -10387,7 +10096,7 @@
     registerGameplayTiers, gameplayTiersOf, waterEdgesOf, isShoreWaterCell, spawnTierAt, landRefused, stampExclusionRock, stampSpawnWhySteps, isPrivateWay, isPublicPier, churchyardBufferM, SPAWN_FRONTAGE,
     SPAWN_SENSITIVE_BUFFER_M,
     RESTRICTED_LAND, KINDERGARTEN_LAND, COMMERCIAL_GROUND, NEAREST_POI_MAX_M, COMMERCIAL_POI_KIND, commercialPoiKind, commercialPoiField, POI_PUBLIC, POI_PRIVATE, FARM_TYPES, FARM_EDGE_CELLS, WATER_EDGE_PROOF, WATER_BANK_DIRECTIONS, BEHIND_HOUSE_MAX_CELLS, CAVE_MOUTH_RELOCATE_CELLS, PUBLIC_NEAR,
-    PRIVATE_VETO_IDB_PREFIX, privateVetoMask, privateVetoAt, setPrivateVeto, warmPrivateVeto, buildPrivateVetoQL,
+    privateVetoAt,
     SENSITIVE_POI, isSensitivePoi, worshipFaith, QUIET_LAND, isQuietLand, stampQuietLandSteps, stampPoiDensity, poiDensityCounts, assignScholarFallback, seedChestTiers, TIER_SEED_QUOTA, spawnAmbientCratesSteps, surfaceTreasureSteps, shoreTreasureSteps, SURFACE_INTERACTABLE_ROWS, surfaceInteractableRows, interactableRoll, gatePostsAt, placeGatesAndBoards, POI_GATE_CLASS, POI_INFO_CLASS, SX_NOT_A_PLACE, POI_USEFUL, parkPoiLayer, setDepth, tidyFootprintCells,
     ARENA_DEPTH, SKY_DEPTH, FLOOR_PROFILES, DEFAULT_FLOOR_PROFILE, floorProfile, undergroundTerrain, undergroundClearings, caveQuarryGemsFrom, stampCaveQuarryRocks, caveChestsFrom, CAVE_CHEST_SEEK_CELLS, capCaveChests, CAVE_LOWEST_TIER_CHEST_LIMIT,
     caveTorchSites, caveTorchesFrom, CAVE_TORCH_P, spawnCaveMushrooms, CAVE_PASSES, runCavePass, runCavePassSteps, cavePassLevel, spawnCaveRocks,

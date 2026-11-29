@@ -229,22 +229,19 @@ test('zone variants: seeded scatter has declared mix without dependence on trave
     assert.gt(differences, 100, 'different anchors produce different scatter');
   }
 });
-test('zone variants: Mushroom Grove repeats the promoted Hilbert layout across signed coordinates', () => {
-  const row = V.byId('mushroom_grove'), b = row.background, config = b.generator;
-  assert.eq(b.type, 'procedural_layout');
-  assert.eq(config.width, 29); assert.eq(config.height, 29);
-  assert.eq(V.poiOrigin(row).join(','), '14,14');
-  const generated = TerrainLayouts.assign(TerrainLayouts.generate(config), config, b.materials);
-  const expected = new Map(generated.map(p => [`${p.cx},${p.cy}`, p]));
-  const counts = count(row, 0, 0, 29, 29, 'a');
-  assert.eq(counts.giant_mushroom, 133); assert.eq(counts.mushroom, 89);
+test('zone variants: Mushroom Grove repeats its 6x6 motif across signed coordinates', () => {
+  const row = V.byId('mushroom_grove'), b = row.background;
+  assert.eq(b.type, 'repeat_motif');
+  assert.eq(b.repeatCells.join(','), '6,6');
+  assert.eq(V.poiOrigin(row).join(','), '3,3');
+  assert.eq(V.sample(row, 3, 3, 'a'), null, 'POI center stays clear');
+  const counts = count(row, 0, 0, 6, 6, 'a');
+  assert.eq(counts.giant_mushroom, 6); assert.eq(counts.mushroom, 4);
   assert.eq(Object.keys(counts).length, 2, 'only giant and small mushrooms');
-  for (let y = 0; y < 29; y++) for (let x = 0; x < 29; x++) {
-    const point = expected.get(`${x},${y}`), material = point?.material || null;
-    assert.eq(V.sample(row, x, y, 'a'), material, 'same cells and types as the shared generator');
-    for (const [dx, dy] of [[-29, 29], [29, -58]]) {
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) {
+    const material = V.sample(row, x, y, 'a');
+    for (const [dx, dy] of [[-6, 6], [12, -18]]) {
       assert.eq(V.sample(row, x + dx, y + dy, 'other-anchor'), material, 'canonical phase wraps independently of observer');
-      assert.eq(V.placement(row, x + dx, y + dy)?.scale, point?.scale, 'size follows the repeated seat');
     }
   }
 });

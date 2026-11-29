@@ -58,19 +58,4 @@
     assert.eq(c._abilityNextT, undefined, 'no invalid active-support timer');
     assert.eq(c._abilityWindupUntil, undefined, 'no active-support wind-up');
   });
-  test('slime trail: worn and restored paving share glossy pools', () => {
-    const fills = [];
-    const cx = { globalAlpha: 1, save() { this.alpha = this.globalAlpha; }, restore() { this.globalAlpha = this.alpha; },
-      beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, closePath() {}, arc() {}, drawImage() {}, stroke() {},
-      fill() { fills.push(this.fillStyle); }, fillRect() { fills.push(this.fillStyle); } };
-    const old = document.createElement;
-    document.createElement = () => ({ getContext: () => cx });
-    try { for (const restored of [false, true]) {
-      fills.length = 0;
-      RoadOverlay.paintPavementTile(cx, 32, true, restored, row.id);
-      assert.truthy(fills.includes(row.stone.accent), 'slime reflections');
-      assert.truthy(fills.includes('#efffc9'), 'wet highlights');
-      assert.eq(cx.globalAlpha, 1);
-    } } finally { document.createElement = old; }
-  });
 })();

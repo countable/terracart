@@ -496,7 +496,7 @@ test('books: every saved page has a named volume and a consistent author voice',
   assert.eq(PLAY_TIP_VOLUMES.length, PLAY_TIPS.length);
   for (const id of PLAY_TIP_VOLUMES) {
     const volume = BOOK_VOLUMES[id];
-    assert.truthy(volume && volume.title && volume.author && volume.voice, id);
+    assert.truthy(volume && volume.title && volume.author, id);
   }
   assert.eq(PLAY_TIP_ASIDES[0], undefined);
   assert.eq(PLAY_TIPS[10], 'Your wandering shadow can scout ahead. It cannot put your weight behind a blow. Plant your own boots where the fighting is. Strike true.');

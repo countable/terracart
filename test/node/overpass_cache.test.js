@@ -3,7 +3,7 @@
   function fixture({ store = new Map(), unavailable = false, response, now = 100 * HOUR } = {}) {
     const requests = [], reads = [];
     const source = WORLDGEN_SRC.slice(WORLDGEN_SRC.indexOf('  const OVERPASS_MAX_CONCURRENT'),
-      WORLDGEN_SRC.indexOf('  function warmPrivateVeto'));
+      WORLDGEN_SRC.indexOf('  function privateVetoAt'));
     const env = {
       Date: { now: () => now, parse: Date.parse },
       idbGet: async key => { reads.push(key); return unavailable ? null : store.get(key); },
@@ -16,7 +16,7 @@
       emptyBin: () => ({ trees: [] }), ovpNote() {}, cellsPerEdgeForTile: () => 2,
       tileLat: y => y, tileLon: x => x,
     };
-    const api = new Function(...Object.keys(env), source + '\nreturn { fetchOverpassBin, fetchPrivateVeto, _privateVeto };')(...Object.values(env));
+    const api = new Function(...Object.keys(env), source + '\nreturn { fetchOverpassBin };')(...Object.values(env));
     return { ...api, requests, reads, store, advance: amount => { now += amount; } };
   }
 
@@ -34,15 +34,14 @@
     assert.eq(reloaded.requests.length, 0);
   });
 
-  test('Overpass cache: endpoint refusal suppresses other tiles and query kinds across reloads', async () => {
+  test('Overpass cache: endpoint refusal suppresses other tiles across reloads', async () => {
     const response = async () => ({ ok: false, status: 429, headers: { get: () => '28800' } });
     const f = fixture({ response });
     assert.eq(await f.fetchOverpassBin(1, 2, 49), null);
     assert.eq(f.requests.length, 2);
     assert.eq(f.store.get('ovp2/14/1/2').until, 108 * HOUR, 'longer Retry-After wins over six hours');
-    await f.fetchPrivateVeto(3, 4);
     await f.fetchOverpassBin(5, 6, 49);
-    assert.eq(f.requests.length, 2, 'both query kinds share endpoint cooldowns');
+    assert.eq(f.requests.length, 2, 'other tiles share endpoint cooldowns');
     const reloaded = fixture({ store: f.store, response });
     await reloaded.fetchOverpassBin(7, 8, 49);
     assert.eq(reloaded.requests.length, 0, 'new tiles honor persistent endpoint backoff');
@@ -65,7 +64,6 @@
     assert.eq(good.requests.length, 1);
     const bad = fixture({ unavailable: true, response: async () => { throw new Error('offline'); } });
     await bad.fetchOverpassBin(1, 2, 49); await bad.fetchOverpassBin(1, 2, 49);
-    await bad.fetchPrivateVeto(3, 4);
     assert.eq(bad.requests.length, 2);
     bad.advance(HOUR + 1);
     await bad.fetchOverpassBin(1, 2, 49);
@@ -77,26 +75,5 @@
     assert.eq(await f.fetchOverpassBin(1, 2, 49), null);
     assert.truthy(f.store.get('ovp2/14/1/2')._failed);
     assert.eq(f.requests.length, 2);
-  });
-
-  test('Overpass cache: a stale private mask stays active while refreshing and survives failure/reload', async () => {
-    const mask = new Uint8Array([1, 0, 0, 1]), store = new Map([['pvt1/14/1/2', { mask, until: 1 }]]);
-    let release;
-    const wait = new Promise(resolve => { release = resolve; });
-    const f = fixture({ store, response: async () => { await wait; return { ok: false, status: 503 }; } });
-    const pending = f.fetchPrivateVeto(1, 2);
-    assert.eq(pending, f.fetchPrivateVeto(1, 2), 'cache reads and refresh share one promise');
-    for (let i = 0; i < 20; i++) await Promise.resolve();
-    assert.eq(f._privateVeto.get('1_2'), mask, 'old mask installed before network settles');
-    release();
-    assert.eq(await pending, mask);
-    assert.eq(store.get('pvt1/14/1/2').mask, mask, 'failed refresh does not overwrite good data');
-    const reloaded = fixture({ store });
-    assert.eq(await reloaded.fetchPrivateVeto(1, 2), mask);
-    assert.eq(reloaded.requests.length, 0);
-    reloaded.advance(HOUR + 1);
-    const fresh = await reloaded.fetchPrivateVeto(1, 2);
-    assert.eq(fresh[0], 0, 'a complete empty answer can remove an old fence');
-    assert.eq(store.get('pvt1/14/1/2').until, 101 * HOUR + 1 + 30 * 24 * HOUR);
   });
 })();

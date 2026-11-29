@@ -1553,7 +1553,7 @@
       const map = FloorSandbox.read();
       back.href = map.returnUrl || 'tools/floor-viewer.html?seed=' + map.seed;
       back.textContent = map.scenario ? 'Return to variant planner' : 'Return to floor viewer';
-      if (map.title) title.textContent = map.title;
+      if (map.title) title.textContent += ' · ' + map.title;
       const reload = document.createElement('button');
       reload.textContent = 'Restart this map';
       reload.onclick = () => {

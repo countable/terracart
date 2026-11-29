@@ -35,7 +35,7 @@
     assert.eq(entry.extraTreasures[0].id, hoard.id);
     const enemies=entry.creatures.filter(c => c._surfaceSpawn);
     assert.gt(enemies.length,0,'the corridor supplies its own signature enemy');
-    assert.truthy(enemies.every(c => c.kind===HabitatSpawns.SIGNATURE_ENEMIES['Roads and paths:pilgrim'].kind
+    assert.truthy(enemies.every(c => c.kind===HabitatSpawns.DENSITY_ROWS['Roads and paths:pilgrim'].find(r => r.signature).kind
       && c._spawnOwner==='Roads and paths:pilgrim'),'every enemy comes from this corridor, never the underlying Park');
     assert.falsy(entry.creatures.some(c => c.id.startsWith('plant_')));
     assert.gt(entry.creatures.filter(c => c.kind === 'crow').length, 0, 'fauna still share the road variant area');

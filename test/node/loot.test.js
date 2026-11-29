@@ -347,7 +347,7 @@ test('materials: chest rewards spend their tier and bracket budget', () => {
   for (const tier of [1, 2, 4]) for (const bracket of [0, 1, 3]) {
     for (let i = 1; i <= 100; i++) {
       const r = resolveChestReward('roadside', { tier, bracket, jackpotApplied: 0 }, SAVE(), seeded(i), { tier: 1 });
-      if (!r || r.group !== 'materials' || !BUNDLE_IDS.includes(r.id)) continue;
+      if (!r || r.group !== 'materials' || !['wood', 'rubble'].includes(r.id)) continue;
       seen++;
       assert.eq(r.kind, 'item');
       assert.eq(r.qty, ChestThemes.quantity(r.id, tier, bracket),
@@ -355,25 +355,6 @@ test('materials: chest rewards spend their tier and bracket budget', () => {
     }
   }
   assert.gt(seen, 30, 'sampled actual material rewards');
-});
-
-test('bundle: the legacy material class obeys the common budget and single-item override', () => {
-  // The tooling still exposes this synthetic class; isolate it from class selection.
-  const key = 'test:budget-bundle';
-  try {
-    for (const singleItem of [false, true]) {
-      LOOT_CONTEXTS[key] = { classBias: { bundle: 1 }, chainSteps: 2, chainMax: 1, maxTier: 1, singleItem };
-      for (let i = 1; i <= 100; i++) {
-        const r = pickReward(key, SAVE(), seeded(i));
-        assert.truthy(r && r.cls === 'bundle', 'material bundle resolves');
-        assert.includes(BUNDLE_IDS, r.id);
-        assert.gte(r.qty, 1);
-        assert.lte(r.qty, 12, 'budget cannot bypass the material cap');
-        if (singleItem) assert.eq(r.qty, 1, 'single-item contexts award exactly one material');
-        else assert.gte(r.qty, ChestThemes.quantity(r.id, 1, 2), 'two chain steps fund two budget brackets');
-      }
-    }
-  } finally { delete LOOT_CONTEXTS[key]; }
 });
 
 test('road: each card rolls only its own group — cash, seed or supply, boots or magic', () => {
