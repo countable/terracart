@@ -42,8 +42,7 @@ def tile(source, col, row):
     return source, [col * 16, row * 16, 16, 16]
 
 
-# Stable semantic ordering: condition rows, context rows, buff rows, shrine
-# boons. Shared source rectangles intentionally share an atlas frame.
+# Keep existing frame numbers stable when adding icons.
 ICONS = {
     'burning': (*spell('Fire', 'Fireball'), 'Orange flame'),
     'poison': (*tile(RA, 27, 5), 'Purple poison flask'),
@@ -63,8 +62,6 @@ ICONS = {
     'torch': ('extra_assets/Pixel Plains/PP Interiors Pack/Torch 1.png', [0, 0, 16, 32], 'Lit flame torch'),
     'frostAura': (*spell('Ice', 'Frostball_Cast'), 'Frost orb and surrounding aura'),
     'blight': (*tile(RPG, 32, 12), 'Violet blight skull'),
-    # Shares the trap pin's frame: the ring's wearer outran their own fire.
-    'cometSnuffed': (*effect('Speed_Down'), 'Red slow-down boot'),
     'speed': (*effect('Speed_Up'), 'Boot with increase arrow'),
     'protection': (*effect('Protect_Up'), 'Protective blue barrier'),
     'immortal': (*effect('Resistance_Up'), 'Resistance cycle with increase arrow'),
@@ -82,8 +79,6 @@ ICONS = {
     'dawnfruit': (*tile(RA, 21, 2), 'Bright golden fruit'),
     'lettuce': (*effect('Luck_Up'), 'Lucky green clover'),
     'fish': (*tile(RA, 16, 4), 'Blue fish'),
-    'bike': (*effect('Speed_Up'), 'Travel speed boot'),
-    'barrow': (*effect('Speed_Up'), 'Travel speed boot'),
     'field_scope': (*tile(RA, 20, 22), 'Blue discovery reticle'),
     'wayfarer': (*tile(RA, 20, 24), 'Golden directions reticle'),
     'compass': (*tile(RA, 20, 26), 'Green compass reticle'),
@@ -96,6 +91,13 @@ ICONS = {
     'regen': (*effect('Health_Up'), 'Mending heart with increase arrow'),
     'wand': (*effect('Magic_Up'), 'Red magic wand with increase arrow'),
     'starlight': (FLORA, [14 * 16, 4 * 16, 16, 16], 'Glowing starflower'),
+    'venom': (*tile('assets/Enemy/spr_mini_monsters_spritesheet.png', 21, 16), 'Shadow scorpion'),
+    'mute': (*effect('Magic_Down'), 'Wand with decrease arrow'),
+    'slime_form': ('assets/Enemy/Slime Green.png', [0, 0, 32, 32], 'Green slime'),
+    'petrified': (*tile('assets/ArtTrials/RogueObjects/stone.png', 0, 0), 'Stone'),
+    'cometSnuffed': (*tile('assets/Icons/RPG icons/Extras/Rings.png', 2, 2), 'Comet Ring'),
+    'bike': (*tile('assets/Objects/Approved/bike_rack.png', 0, 0), 'Bike rack'),
+    'barrow': ('assets/Objects/Approved/wheelbarrow.png', [0, 0, 24, 24], 'Wheelbarrow'),
 }
 
 
@@ -139,16 +141,12 @@ def main():
     parser.add_argument('--source-root')
     args = parser.parse_args()
     sources = source_root(args.source_root)
-    frames, unique, entries = {}, {}, []
+    frames, artwork, entries = {}, {}, []
     for semantic, (source, rect, meaning) in ICONS.items():
         recolor = RECOLOR.get(semantic)
-        key = (source, tuple(rect), recolor)
-        if key in unique:
-            frames[semantic] = unique[key]
-            continue
         frame = len(entries)
-        unique[key] = frames[semantic] = frame
-        path = sources / source
+        frames[semantic] = frame
+        path = (ROOT if source.startswith('assets/') else sources) / source
         image = Image.open(path).convert('RGBA')
         x, y, w, h = rect
         assert x >= 0 and y >= 0 and x + w <= image.width and y + h <= image.height, source
@@ -158,6 +156,10 @@ def main():
         ink = crop.crop(bounds)
         if recolor:
             ink = RECOLORS[recolor](ink)
+        key = (ink.size, ink.tobytes())
+        if key in artwork:
+            raise ValueError(f'{semantic} repeats the artwork for {artwork[key]}')
+        artwork[key] = semantic
         assert max(ink.size) <= CELL, semantic + ': source frame exceeds cell'
         entries.append({'frame': frame, 'source': source,
                         'sourceSha256': hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -180,7 +182,8 @@ def main():
                             '16x16 RPG Pack v3.0: original supplemental packed source.',
                             'Dungeon Gathering Full Ver. 1.1: enduring blue flame torch.',
                             'Pixel Plains PP Interiors Pack: lit flame torch.',
-                            'Rogue Adventure flora props (in-repo): glowing starflower.'],
+                            'Rogue Adventure flora and objects: glowing starflower and stone.',
+                            'In-game sprites: shadow scorpion, green slime, Comet Ring, bike rack and wheelbarrow.'],
                 'entries': entries}
     (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     (ROOT / 'src/status_icons.js').write_text(

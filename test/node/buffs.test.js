@@ -111,7 +111,8 @@
     assert.truthy(/this\._syncStatusRow\(\);/.test(app.match(/\n  _tickConditions\(\) \{\n([\s\S]*?)\n  \}\n/)[1]), 'driven every frame from the condition tick');
     assert.truthy(/#status-row \{\n  position: fixed;\n  top: calc\(8px \+ env\(safe-area-inset-top, 0px\) \+ var\(--hud-chip-h\) \+ 6px\);/.test(app),
       'seated one chip height under the HUD row');
-    assert.truthy(/body\.modal-open #status-row \{ visibility: hidden; \}/.test(app), 'dialogs cover the status overlay across stacking contexts');
+    assert.truthy(app.includes('body.modal-open:not(.speech-open) #status-row { visibility: hidden; }'), 'full panels hide the timers while speech bubbles keep their anchor visible');
+    assert.truthy(app.includes('body.modal-open #status-row button.status-chip { pointer-events: none; }'), 'the dialog receives taps while open');
     assert.truthy(app.includes('grid-template-columns: repeat(auto-fill, minmax(36px, 1fr))'), 'icon-wide columns wrap extra chips');
     assert.truthy(app.includes('gap: 4px; padding: 0; margin: 0;'), 'the wrapper has no padding');
     assert.truthy(app.includes('z-index: 10; pointer-events: none;'), 'the overlay passes taps through above the HUD');
@@ -137,11 +138,14 @@
     assert.truthy(/_showStatusHelp\(el\) \{[\s\S]*?kind: 'spirit'[\s\S]*?source: el/.test(app), 'in the Dragon Spirit bubble, pointing at the chip');
   });
 
-  test('buffs: every effect has an atlas icon', () => {
-    for (const row of [...Object.values(Buffs.KINDS), ...Object.values(Conditions.DEFINITIONS)]) {
+  test('buffs: each buff and condition has a distinct atlas icon', () => {
+    const used = new Set();
+    for (const [id, row] of [...Object.entries(Buffs.KINDS), ...Object.entries(Conditions.DEFINITIONS)]) {
       const frame = StatusIcons.frames[row.icon];
-      assert.truthy(Number.isInteger(frame), `icon ${row.icon}`);
+      assert.truthy(Number.isInteger(frame), `icon for ${id}`);
       assert.truthy(frame >= 0 && frame < StatusIcons.cols * StatusIcons.height / StatusIcons.cellSize);
+      assert.falsy(used.has(frame), `${id} reuses frame ${frame}`);
+      used.add(frame);
     }
   });
 

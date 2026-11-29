@@ -661,9 +661,10 @@ pixels and decorative details do not define additional tap cells.
   through; every chip is a button. An action chip (the portal's Return) acts;
   any other opens a Dragon Spirit speech bubble at the chip naming the effect,
   its time left and what it does (`Conditions.describe`, `Buffs.describe`, a
-  boss chip's `effect`), with numbers read from the owning rows. The row floats above HUD controls
-  and below dialogs, with no objective-dependent repositioning. Chips show pixel icons and
-  countdowns; names and drains stay in accessible labels and hover text. One chip per
+  boss chip's `effect`), with numbers read from the owning rows. The timers stay
+  visible behind speech bubbles, which receive taps until dismissed. The row floats above HUD controls
+  and below dialogs, with no objective-dependent repositioning. Each buff and condition has
+  its own pixel icon beside its countdown. Names and drains stay in accessible labels and hover text. One chip per
   row of `Conditions.DEFINITIONS` (poison, burning, a trap's pin) and of `Buffs.KINDS`
   (`src/buffs.js`: a potion, powder, torch, coffee, the bike, the compass, a
   shrine boon — its expiry field, word and ink). A new timed effect is a

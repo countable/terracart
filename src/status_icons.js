@@ -4,7 +4,7 @@ globalThis.StatusIcons = Object.freeze({
   "cellSize": 32,
   "cols": 8,
   "width": 256,
-  "height": 192,
+  "height": 224,
   "frames": {
     "burning": 0,
     "poison": 1,
@@ -24,7 +24,6 @@ globalThis.StatusIcons = Object.freeze({
     "torch": 15,
     "frostAura": 16,
     "blight": 17,
-    "cometSnuffed": 6,
     "speed": 18,
     "protection": 19,
     "immortal": 20,
@@ -42,8 +41,6 @@ globalThis.StatusIcons = Object.freeze({
     "dawnfruit": 32,
     "lettuce": 33,
     "fish": 34,
-    "bike": 18,
-    "barrow": 18,
     "field_scope": 35,
     "wayfarer": 36,
     "compass": 37,
@@ -55,6 +52,13 @@ globalThis.StatusIcons = Object.freeze({
     "work": 43,
     "regen": 44,
     "wand": 45,
-    "starlight": 46
+    "starlight": 46,
+    "venom": 47,
+    "mute": 48,
+    "slime_form": 49,
+    "petrified": 50,
+    "cometSnuffed": 51,
+    "bike": 52,
+    "barrow": 53
   }
 });

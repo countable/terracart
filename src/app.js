@@ -1506,7 +1506,7 @@ const STATUS_ROW_CSS = `
 #status-row .status-time { color: #fff4dc; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #status-row button.status-chip { cursor: pointer; pointer-events: auto; }
 #status-row :focus-visible { outline: 2px solid #ffe066; outline-offset: -2px; }
-body.modal-open #status-row { visibility: hidden; }
+body.modal-open:not(.speech-open) #status-row { visibility: hidden; }
 body.modal-open #status-row button.status-chip { pointer-events: none; }
 body.booting #status-row { visibility: hidden; }
 `;
