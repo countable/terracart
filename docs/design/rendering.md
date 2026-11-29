@@ -1454,7 +1454,8 @@ the reach rim within the existing player-light radius.
   keeps its sub-cell seat in the junction corner (`StreetSigns.cornerSeats`). The
   sign record alone owns the tap, the cell and the shadow; a tap on its drawn
   triangles from a neighbouring cell names it (`Render.tallPropHit`) and still
-  lists the headings and route names. `RENDER_SPEC.roadsign` keeps the
+  lists the headings and route names, with a Look button per named street
+  variant ([presentation](presentation.md)). `RENDER_SPEC.roadsign` keeps the
   contact-shadow flag and the sprite fallback: the post alone, baked from the
   same rows (`makeRoadSignTextures`) where the mesh path is unavailable.
 - Small-road and path vector bands carry a variant-coloured 8% tint beneath
