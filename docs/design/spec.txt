@@ -524,8 +524,8 @@ FISHING
    its cells are always stocked. Pinned by `starter_pond.test.js`.
  - FISH LIVE IN SECRET SPOTS (Sep 2026): a water cell holds one fish or none,
    hashed off the cell (`items.js` `fishSpotStocked`), so every player has the
-   same spots and nothing on screen marks them. Landing a fish empties the
-   spot forever (`save.fishedSpots`). An empty cast may still turn up junk, a
+   same spots. Landing a fish empties the spot forever (`save.fishedSpots`)
+   and leaves a faint ripple. An empty cast may still turn up junk, a
    slime or treasure (`rollEmptyCast`). A stocked spot always bites: the
    scarcity is the spots, not the strike.
  - Cast TIME is locked — bare hands slow, any rod fast, regardless of tier (an

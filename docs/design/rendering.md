@@ -184,7 +184,8 @@ floors, source road paving and mountain edges keep their owners.
 `tools/build_rogue_objects.py` exports native objects,
 source assembly provenance and measured bounds; `WorldArtProfile` selects the
 active Rogue object module without per-frame canvases or pixel reads. Water uses
-the calm study palette, without animated ripples.
+the calm study palette. A faint, stationary double ripple marks the centre
+of each fished-out cell, including sewer channels.
 Retired tree/water and Dreamland profile notes are preserved in
 `extra_assets/inactive/docs/art/legacy-map-art-profiles.md`. Their renderer
 switches and historical source assets are outside the runtime load path.
