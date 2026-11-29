@@ -310,6 +310,12 @@ art, movement and hostility still resolve through the shared roster and
 
 ### Restoration, services and recent encounters
 
+`first-home` starts one cell north of a wreck with stone in your bag and
+no prior restorations. Tap the wreck and choose **Rebuild Home**. The first
+repair establishes Home there. Visit the second wreck to see the ordinary
+building choices. This station uses a temporary game and starts fresh on
+reload. Its directory link preserves your saved slots.
+
 Open `index.html?sandbox=true&sandboxZone=restoration` for two untouched
 wrecks, ranked smithies (T1-T3), a trader, Seed/Supply Shops, the Book Shop,
 Pet Shop and a turret. Use the stocked Magic Hammer on a wreck, then use a
@@ -383,6 +389,15 @@ measuring raw damage, then equip/apply them for immunity comparisons.
 
 ### Recent combat mechanics
 
+`wands` starts with the Wand of Grass selected. Tap the two farmland cells
+immediately east to sow grass, or equip the Wand of Fear and choose **Cast**
+near the practice targets. The kit includes all six scroll wands. Reloading
+this station clears the two sowing cells and refills wand charges.
+
+`bush-ambush` starts four cells south of a moss slime hiding in a shrub.
+Choose the Damage test kit and walk north to spring the ambush. The shrub
+five cells west of the occupied one is empty. Reload to repeat after defeat.
+
 Open `index.html?sandbox=true&sandboxScene=PRACTICE` to start in the test yard
 east of the farm. Any named scene in `src/sandbox.js` can be selected with
 `sandboxScene`; unknown names fall back to Player Spawn.
@@ -446,6 +461,10 @@ a scene's `routes` table, then update this coverage matrix and
 `test/node/sandbox_coverage.test.js`.
 
 ## Browser probes
+
+Run `node test/sandbox-stations.cjs http://localhost:8000/` against the local
+game server to exercise first Home repair, wand sowing and casting, bush ambush
+and fixture reloads in Chromium. Append `--mobile` for a phone viewport.
 
 With the local HTTP server running, use the following scripts (Python Playwright
 and Chromium required). Each creates an isolated browser save and writes JSON

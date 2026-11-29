@@ -515,6 +515,7 @@
     name: 'RESTORATION', label: 'RESTORATION · ENCOUNTERS', w: 16, h: 40, fill: T.GRASS,
     ambientFlora: false, spawn: { dx: 4, dy: 13 },
     subLabels: [{ label: 'RANKED SHOPS', dx: 7, dy: 3 },
+      { label: 'WEST WRECK', dx: 3, dy: 13 },
       { label: 'RESTORE A WRECK', dx: 7, dy: 13 }, { label: 'RECENT ENEMIES', dx: 7, dy: 25 },
       { label: 'MAGIC SHOP', dx: 5, dy: 10 }],
     populate(s) {
@@ -1525,7 +1526,7 @@
         && !CARRIED_ITEM_SPEC[stack.id]?.projectileReduction);
       scene.buildInventoryDOM?.();
     }
-    if (SandboxDestinations.find(destinationKey)?.id === 'wands') {
+    if (global.Sandbox.destination?.id === 'wands') {
       seedWandPractice(scene, centreEntry, playerCellIX, playerCellIY);
     }
 
@@ -1537,7 +1538,7 @@
     const origin = tileCellToAbs(scene, centreTX, centreTY,
       gridOriginIX + yard.lx, gridOriginIY + yard.ly);
     installHazardFloors(scene, centreTX, centreTY);
-    const labDepth = SandboxDestinations.find(params.get('sandboxZone'))?.depth;
+    const labDepth = global.Sandbox.destination?.depth;
     if (labDepth >= 1 && labDepth <= 3) {
       scene.depth = scene.save.depth = labDepth;
       WorldGen.setDepth(labDepth);
@@ -1546,7 +1547,7 @@
     installControls(params);
     scene._sandboxHazardOrigin = origin;
     scene._sandboxHazardFixtures = null;
-    if ((scene.depth >= 1 && scene.depth <= 3) || SandboxDestinations.find(params.get('sandboxZone'))?.scene === 'HAZARDS'
+    if ((scene.depth >= 1 && scene.depth <= 3) || global.Sandbox.destination?.scene === 'HAZARDS'
         || params.get('sandboxScene')?.toUpperCase() === 'HAZARDS') seedHazardState(scene, origin);
   }
 
@@ -1749,10 +1750,12 @@
       centreTX, centreTY, cellM);
     seedMechanicsState(scene, centreEntry);
 
-    seedHouseState(save, centreEntry);
-
-    // The fixture Home stands clear of the test houses beside spawn.
-    {
+    if (global.Sandbox.destination?.id === 'first-home') {
+      // Give the opening its starting position. Repairing a wreck establishes Home.
+      save.starterCratesAt = playerWorldM(scene);
+      HomeArea.setOrigin(save.starterCratesAt.x, save.starterCratesAt.y);
+    } else {
+      seedHouseState(save, centreEntry);
       const { cellIX, cellIY } = sceneCell('PLAZA', 0, 3);
       const { x, y } = cellCenter(cellIX, cellIY);
       scene._makeStarterTrailer(x, y);
@@ -2011,7 +2014,9 @@
     entry.wildplants = entry.wildplants.filter(plant => !sownIds.has(plant.id));
     delete save.wandCharges;
     save.selSlot = save.inv.findIndex(stack => stack.id === grassWand);
+    save.selGear = null;
     save.invCat = invCatForItem(grassWand);
+    scene._invCatPage = INV_CAT_BY_KEY[save.invCat].page;
     const position = scene.invDisplayEntriesForCat(save.invCat).findIndex(slot => slot.idx === save.selSlot);
     save.invPage = Math.floor(position / 5);
     scene.buildInventoryDOM();
@@ -2129,6 +2134,10 @@
   }
 
   global.Sandbox = { detect, install };
+  if (detect()) {
+    const params = new URLSearchParams(location.search);
+    global.Sandbox.destination = SandboxDestinations.find(params.get('sandboxZone') || params.get('sandboxScene'));
+  }
   // Pure hooks keep coverage tests on the same builder the browser installs.
   global.Sandbox.buildForTest = buildForTest;
   global.Sandbox.seedCoverageState = seedCoverageState;

@@ -13,7 +13,7 @@
 <body><main>
 <a href="../design/">← Design dashboards</a>
 <h1>Sandbox test directory</h1>
-<p>Jump straight to an existing test setup in a new tab with its stocked test kit. The switches below affect every sandbox link. Reset clears all local game saves and settings each time the linked sandbox loads, including on reload. Opening stories, location setup, tutorials and activation panes are skipped by default.</p>
+<p>Open a test setup in a new tab with a stocked kit. Reset clears all local game saves and settings each time the sandbox loads. Fresh-session setups keep your saved slots and start over on reload. Opening stories, location setup, tutorials and activation panes are skipped by default.</p>
 <fieldset class="launch-options">
   <legend>Sandbox launch options</legend>
   <label><input id="reset" type="checkbox" checked> Reset local game saves</label>
@@ -36,7 +36,7 @@ const groups = [
   {id:'nexuses', title:'Nexuses and restoration', scenes:['ZONES','QUARRY','FLINT_FIELD','RESTORATION'], note:'Existing authored nexus layouts, restoration shops and recent enemy encounters. Old stones includes an awakened temple challenge.'},
   {id:'terrain', title:'Terrains and town', scenes:['PLAZA','FOREST','ORCHARD','ROCK','BARNYARD','PADDOCK','BEACH','MARSH','FARMLAND','RESIDENTIAL','CIVIC','SMALLHOUSE','RECREATION']},
   {id:'roads', title:'Road variants and paths', scenes:[]},
-  {id:'combat', title:'Combat test stations', scenes:['COMBAT','PRACTICE'], note:'Use Full kit for equipment-assisted checks, or Damage test to remove armour, carried shields and jewellery. Enemies use normal AI and can leave their stations.'},
+  {id:'combat', title:'Combat test stations', scenes:['COMBAT','PRACTICE','BUSHES'], note:'Use Full kit for equipment-assisted checks, or Damage test to remove armour, carried shields and jewellery. Enemies use normal AI and can leave their stations.'},
   {id:'hazards', title:'Surface hazards and stairs', scenes:['HAZARDS']},
   {id:'floors', title:'Other floors · authored labs', scenes:[], note:'L1 mining and hazard fixtures, plus the L2 deep hazard lab. Cave entrance above provides the normal stairs route.'},
   {id:'other', title:'Other setups', scenes:[]},
@@ -105,8 +105,10 @@ function updateLaunchLinks() {
   }
   for (const link of directory.querySelectorAll('a')) {
     const destination = new URL(link.href);
+    // A fresh-session fixture already starts empty. Keep the player's saved slots.
+    const freshSave = SandboxDestinations.find(destination.searchParams.get('sandboxZone'))?.freshSave;
     for (const option of launchOptions) {
-      destination.searchParams.set(option.parameter, page.searchParams.get(option.parameter));
+      destination.searchParams.set(option.parameter, option.id === 'reset' && freshSave ? 'false' : page.searchParams.get(option.parameter));
     }
     link.href = destination.href;
   }

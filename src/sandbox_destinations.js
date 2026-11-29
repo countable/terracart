@@ -21,6 +21,7 @@
     { id: 'strip-mine', label: 'Strip mine', scene: 'QUARRY', sub: 'STRIP MINE' },
     { id: 'ruins', label: 'Ruin walls', scene: 'QUARRY', sub: 'RUIN WALLS' },
     { id: 'restoration', label: 'Restoration and recent enemies', scene: 'RESTORATION' },
+    { id: 'first-home', label: 'Rebuild your first Home (fresh session)', scene: 'RESTORATION', sub: 'WEST WRECK', freshSave: true },
     { id: 'meadow', label: 'Meadow', scene: 'ZONES', sub: 'MEADOW' },
     { id: 'crater', label: 'Destroyed crater', scene: 'ZONES', sub: 'CRATER', aliases: ['quarry-crater'] },
     { id: 'whirlwind', label: 'Whirlwind warning and knockback', scene: 'HAZARDS', sub: 'WHIRLWIND' },
