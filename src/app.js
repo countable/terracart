@@ -2160,9 +2160,11 @@ class MapScene extends Phaser.Scene {
   // One read per feet-cell change (playerToWorldCell — never the camera
   // anchor): the tile's street marks (StreetVariants.dress) and its MAJOR band
   // (entry.roadClass) say which street this is, and the first entry onto each
-  // variant, old trade road or ancient highway tells its story once per save
-  // (_storySplashOnce, keyed and painted by the row's `story` stem); a later
-  // entry after being off it for STREET_FLASH_GAP_MS gets its map line. The
+  // old trade road or ancient highway tells its story once per save
+  // (_storySplashOnce, keyed and painted by the row's `story` stem); a
+  // street variant's first entry only marks it met (its painting is a
+  // roadsign's Look). A later entry after being off it for
+  // STREET_FLASH_GAP_MS gets its map line; a variant's first entry does too. The
   // same cell says whether a Burned Row's tar pit or iron stakes are under
   // the body: `_slowHere`, which _bodyHold reads as the SLOW reason.
   _tickStreetFeet() {
@@ -2230,8 +2232,11 @@ class MapScene extends Phaser.Scene {
     if (!row) { this._streetStoryHere = null; return; }
     if (row.story === this._streetStoryHere) return;
     this._streetStoryHere = row.story;
-    const seen = this.save.storySeen && this.save.storySeen[row.story];
-    if (!seen) {
+    // A street VARIANT's painting waits at a roadsign's Look (StreetVariants
+    // .lookStory); its first entry only marks it met and says its line.
+    if (StreetVariants.isVariantRow(row)) {
+      if (StreetVariants.markMet(this.save, row)) persistSave(this.save);
+    } else if (!(this.save.storySeen && this.save.storySeen[row.story])) {
       this._storySplashOnce(row.story, { art: row.art || row.story, title: row.title, body: row.body });
       return;
     }

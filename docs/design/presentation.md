@@ -752,10 +752,15 @@ pixels and decorative details do not define additional tap cells.
   and two-second delay. Neighbours enter the story at the first
   reward, headed “The survivors are watching”; later rewards use the thank-you
   heading. The first repair and first gift remain separate moments.
-- A street variant tells its story once, on the feet's first entry
-  (`_tickStreetFeet`). After that its map line (`StreetVariants` row `flash`)
-  pops when a street of that kind enters the lit reach (`_tickStreetSight`,
-  on its nearest lit cell) or the feet step onto it, on one per-story
+- A street variant never pops its painting. The feet's first entry
+  (`_tickStreetFeet`) or first restore (`_scenicWalkStory`) only marks it met
+  in `save.storySeen` (`StreetVariants.markMet`) and says its map line
+  (`StreetVariants` row `flash`). A roadsign's directions dialog carries one
+  "Look: <title>" button per variant it names, its own road first
+  (`StreetVariants.signLooks`), which opens that variant's painting and story;
+  its Back returns to the directions. After it is met the map line pops when
+  a street of that kind enters the lit reach (`_tickStreetSight`, on its
+  nearest lit cell) or the feet step onto it, on one per-story
   `STREET_FLASH_GAP_MS` clock.
   Medium roads tell the Old Trade Road story; large roads tell the Ancient
   Highway story. Their identities come from the mapped road class and have
