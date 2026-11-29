@@ -32,7 +32,7 @@
     assert.eq(Inventory.count(f.save, 'potato_seed'), 1);
   }));
   test('seed action: house repairs and manual work block planting before resolving the target', () => {
-    for (const state of ['_wreckRepair', '_workProgress']) fixture(f => {
+    for (const state of ['_repairWork', '_workProgress']) fixture(f => {
       f.scene[state] = {};
       f.scene.cellAt = () => { throw new Error('busy action must not resolve a planting target'); };
       assert.falsy(plantSelectedSeed(f.scene));

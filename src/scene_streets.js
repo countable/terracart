@@ -16,6 +16,15 @@ const STREET_SWEEP_STEP_CELLS = 0.25;
 // to pay anything.
 const TAP_RELIGHT_FRESH_LINE = 'These lamps are already lit.';
 
+const ROAD_REPAIR_MS = 1500;
+
+function drawRepairHammer(tool, x, y, scale, angle) {
+  tool.clear().setPosition(x, y).setRotation(angle).setScale(scale);
+  tool.fillStyle(0x765d43, 1).fillRect(-1, -10, 3, 12);
+  tool.fillStyle(0xb9bdba, 1).fillRect(-5, -14, 10, 5);
+  tool.fillStyle(0xe0ddd1, 1).fillRect(-5, -14, 10, 1);
+}
+
 class SceneStreets {
   // ─── STREET RESTORATION ──────────────────────────────────────────────────
   // The road band is DILAPIDATED by default (road_overlay.js's base pass).
@@ -34,6 +43,7 @@ class SceneStreets {
     if (typeof Streets === 'undefined') return;
     if (!Trail.repairEnabled(this.save)) { this._resetStreetSight(); return; }
     this._openTrailIntroIfDue();
+    if (this._repairWork?.kind === 'road') return;
     // No ring, no automatic repair: the street waits for a tap.
     if (!Gear.roadAutoRepair(this.save)) { this._resetStreetSight(); return; }
     const surface = (this.depth ?? 0) === 0;
@@ -51,7 +61,7 @@ class SceneStreets {
   }
 
   // `hit` (optional, a _roadSectionAt answer) is the section the asking tap
-  // landed on: Yes mends it straight away, under the introduction.
+  // landed on. Show the introduction when the first repair finishes.
   _offerRoadRepair(hit) {
     if (Trail.repairEnabled(this.save)) return false;
     this.showConfirmModal({ id: 'road-repair-confirm', kind: 'note',
@@ -60,10 +70,8 @@ class SceneStreets {
         if (Trail.repairEnabled(this.save)) return;
         this._trailIntroAt = 0;
         this._resetStreetSight();
-        // The accepted tap opens the introduction now, not through the
-        // idle ceremony queue or the legacy first-metres delay.
+        if (hit && this._tapRoadSection(hit)) return;
         this._showTrailIntro();
-        if (hit) this._tapRoadSection(hit);
         this._sweepStreets();
       },
     });
@@ -108,7 +116,7 @@ class SceneStreets {
     for (const L of this._streetLampsForTile(tx, ty, entry)) {
       if (L.lineKey === lineKey && Streets.covers(section, L.s) && !HomeVariant.contains(this, L.x, L.y)) lamps++;
     }
-    return { key: `${tileKey}|${lineKey}`, meta, section, todo, lamps };
+    return { key: `${tileKey}|${lineKey}`, wx, wy, meta, section, todo, lamps };
   }
 
   // Mend the tapped section (`hit`, a _roadSectionAt answer). Restored lamps
@@ -117,10 +125,27 @@ class SceneStreets {
   _tapRoadSection(hit, sx, sy) {
     if (!hit || (this.depth ?? 0) !== 0 || this._driftingHome || this.isTooFast?.()
         || !(reachRadiusM(this) > 0)) return false;
-    const now = Date.now();
-    const { meta, todo } = hit;
-    const addedM = todo.length ? this._restoreStreetRuns([{ key: hit.key, meta, intervals: todo }], now, true) : 0;
-    if (addedM > 0) return true;
+    if (hit.todo.length) {
+      this._runRepairAnimation('road', ROAD_REPAIR_MS, (work, tool) => {
+        const p = this.worldMetersToScreen(hit.wx, hit.wy);
+        if (!p) return false;
+        const feet = playerWorldM(this);
+        this._playDirected(this.player, 'idle', hit.wx - feet.x, hit.wy - feet.y);
+        const scale = Math.max(1, this.player.displayHeight / 30);
+        const beat = work.elapsed / ROAD_REPAIR_MS * 4;
+        const swing = (1 - Math.cos(beat * Math.PI * 2)) / 2;
+        drawRepairHammer(tool, p.x - 11 * scale, p.y - 5 * scale, scale, -0.45 + swing * 2.45);
+        const strike = Math.floor(beat + 0.5);
+        if (strike > 0 && strike !== work.strike) {
+          work.strike = strike;
+          this._burstAtWorld('stone', hit.wx, hit.wy, { count: 4 });
+        }
+      }, () => {
+        if (!Trail.repairEnabled(this.save)) this._showTrailIntro();
+        this._restoreStreetRuns([{ key: hit.key, meta: hit.meta, intervals: hit.todo }], Date.now(), true);
+      });
+      return true;
+    }
     if (hit.lamps > 0) {
       if (this.flash) this.flash(TAP_RELIGHT_FRESH_LINE, sx, sy);
       return true;
@@ -597,7 +622,6 @@ class SceneStreets {
   // movement/idle rendering. Nothing is charged until the final callback.
   _afterWreckGather(fn, house) {
     if (!this.events?.on || !this.player || !this.add?.graphics || !house) { fn(); return; }
-    if (this._wreckRepair) return;
     const bg = this._houseBlastGeometry(house);
     const pad = (this.cellM || 1) * 0.35;
     const w = bg.halfW + pad, h = bg.halfH + pad;
@@ -609,27 +633,7 @@ class SceneStreets {
     const corners = [null, { x: bg.x + w, y: bg.y + h },
       { x: bg.x + w, y: bg.y - h }, { x: bg.x - w, y: bg.y - h }];
     const origin = playerWorldM(this);
-    const work = this._wreckRepair = { elapsed: 0, depth: this.depth, strike: -1 };
-    const tool = this.add.graphics().setDepth(this.player.depth + 1);
-    this.playerWorldContainer?.add(tool);
-    const finish = (complete) => {
-      if (this._wreckRepair !== work) return;
-      this._wreckRepair = null;
-      this.events.off('postupdate', tick);
-      this.events.off('shutdown', cancel);
-      tool.destroy();
-      if (!this.player?.scene && this.player?.active === false) return;
-      const p = this.playerScreen();
-      this.player.setPosition(p.x, p.y + this.playerBodyDy()).setRotation(this.playerBodyRotation());
-      this.player.anims.timeScale = 1;
-      this.playerShadow?.setPosition(p.x, p.y - 1);
-      if (complete) fn();
-    };
-    const cancel = () => finish(false);
-    const tick = (_time, delta) => {
-      if (this.depth !== work.depth || Combat.playerDowned(this.save.energy)) { cancel(); return; }
-      work.elapsed += Math.max(0, delta || 0);
-      if (work.elapsed >= WRECK_GATHER_MS) { finish(true); return; }
+    this._runRepairAnimation('wreck', WRECK_GATHER_MS, (work, tool) => {
       const stepMs = WRECK_GATHER_MS / sides.length;
       const step = Math.min(3, Math.floor(work.elapsed / stepMs));
       const phase = work.elapsed / stepMs - step;
@@ -646,28 +650,56 @@ class SceneStreets {
       }
       work.at = at;
       const p = this.worldMetersToScreen(at.x, at.y);
-      if (!p) { cancel(); return; }
+      if (!p) return false;
       this._playDirected(this.player, running ? 'walk' : 'idle', direction.x, direction.y);
       this.player.anims.timeScale = running ? 2.6 : 1;
       const swing = running ? 0 : Math.sin((phase - 0.42) / 0.58 * Math.PI * 4);
       this.player.setPosition(p.x, p.y + this.playerBodyDy() - Math.abs(swing) * 2);
       this.playerShadow?.setPosition(p.x, p.y - 1);
-      tool.clear();
-      if (!running) {
+      if (running) tool.clear();
+      else {
         const center = this.worldMetersToScreen(bg.x, bg.y);
         const side = center && center.x < p.x ? -1 : 1;
         const scale = Math.max(1, this.player.displayHeight / 30);
-        tool.setPosition(p.x + side * 6 * scale, p.y + this.playerBodyDy());
-        tool.setRotation(side * (-0.65 + swing * 0.9)).setScale(scale);
-        tool.fillStyle(0x765d43, 1).fillRect(-1, -10, 3, 12);
-        tool.fillStyle(0xb9bdba, 1).fillRect(-5, -14, 10, 5);
-        tool.fillStyle(0xe0ddd1, 1).fillRect(-5, -14, 10, 1);
+        drawRepairHammer(tool, p.x + side * 6 * scale, p.y + this.playerBodyDy(), scale,
+          side * (-0.65 + swing * 0.9));
         const strike = step * 2 + Math.floor((phase - 0.42) / 0.58 * 2);
         if (strike !== work.strike) {
           work.strike = strike;
           this._burstAtWorld('timber', at.x, at.y, { count: 3 });
         }
       }
+    }, fn);
+  }
+
+  _runRepairAnimation(kind, durationMs, draw, fn) {
+    if (this._repairWork) return;
+    const work = this._repairWork = { kind, elapsed: 0, depth: this.depth, strike: -1 };
+    const tool = this.add.graphics().setDepth(this.player.depth + 1);
+    this.playerWorldContainer?.add(tool);
+    const finish = (complete) => {
+      if (this._repairWork !== work) return;
+      this._repairWork = null;
+      this.events.off('postupdate', tick);
+      this.events.off('shutdown', cancel);
+      tool.destroy();
+      if (!this.player?.scene && this.player?.active === false) return;
+      const p = this.playerScreen();
+      this.player.setPosition(p.x, p.y + this.playerBodyDy()).setRotation(this.playerBodyRotation());
+      this.player.anims.timeScale = 1;
+      this.playerShadow?.setPosition(p.x, p.y - 1);
+      if (complete) fn();
+    };
+    const cancel = () => finish(false);
+    // Phaser's first delta can include loading time from before the tap.
+    // Start the road clock on its first visible hammer pose.
+    let firstRoadFrame = kind === 'road';
+    const tick = (_time, delta) => {
+      if (this.depth !== work.depth || Combat.playerDowned(this.save.energy)) { cancel(); return; }
+      if (firstRoadFrame) firstRoadFrame = false;
+      else work.elapsed += Math.max(0, delta || 0);
+      if (work.elapsed >= durationMs) { finish(true); return; }
+      if (draw(work, tool) === false) cancel();
     };
     this.events.on('postupdate', tick);
     this.events.once('shutdown', cancel);

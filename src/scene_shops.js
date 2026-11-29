@@ -1632,7 +1632,7 @@ class SceneShops {
       blurb: 'Rebuild the castle, then complete its quest to unlock the castellan’s tithe.',
       cost: (have, ok) => `${need} stone` + (ok ? '' : ` (have ${have})`),
       acceptLabel: 'Restore',
-      stillLocked: () => Houses.isCastleWreck(this.save, house) && !this._wreckRepair,
+      stillLocked: () => Houses.isCastleWreck(this.save, house) && !this._repairWork,
       onCommit: () => this._afterWreckGather(() => {
         if (!Houses.restoreCastle(this.save, house)) return;
         this._clampSelSlot();

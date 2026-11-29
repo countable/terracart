@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-7aad4c9c';
+    window.__shellVersion = 'shell-23f4ad8e';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=bde33861" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=a26ea589" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -3375,11 +3375,11 @@
   <script src="src/dragon_story.js?v=fdbbf931"></script>
   <script src="src/memory_story.js?v=888c607a"></script>
   <script src="src/pet_stories.js?v=be3d42cf"></script>
-  <script src="src/interact.js?v=c8603376"></script>
+  <script src="src/interact.js?v=69211a58"></script>
   <script src="src/play_tips.js?v=9d704c1c"></script>
   <script src="src/lighting.js?v=2bc80d4c"></script>
   <script src="src/safety.js?v=7972cffc"></script>
-  <script src="src/render.js?v=72e595d4"></script>
+  <script src="src/render.js?v=60a53b5b"></script>
   <script src="src/gas_render.js?v=968b9603"></script>
   <script src="src/weather_codes.js?v=d29f48ce"></script>
   <script src="src/multiplayer.js?v=29bfb15b"></script>
@@ -3423,7 +3423,7 @@
   <script src="src/npc_benefits.js?v=54b55ca6"></script>
   <script src="src/scene_creatures.js?v=7b5a8c4e"></script>
   <script src="src/scene_fire.js?v=4015a94c"></script>
-  <script src="src/scene_shops.js?v=b0d5c0ab"></script>
+  <script src="src/scene_shops.js?v=5f6b9e8c"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_hud.js?v=218e4dcb"></script>
   <script src="src/scene_create.js?v=92c0d179"></script>
@@ -3434,7 +3434,7 @@
   <script src="src/scene_pets.js?v=1889eb42"></script>
   <script src="src/scene_venues.js?v=99c87515"></script>
   <script src="src/scene_furniture.js?v=bf458cfa"></script>
-  <script src="src/scene_streets.js?v=40262cee"></script>
+  <script src="src/scene_streets.js?v=5dab03f6"></script>
   <script src="src/scene_boss.js?v=6bf1d37f"></script>
   <script>window.__boot?.mark('scripts parsed');</script>
   <script>
@@ -3505,7 +3505,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=bde33861';
+      const APP_SRC = 'src/app.js?v=a26ea589';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
         'src/sandbox_destinations.js?v=5806a223',

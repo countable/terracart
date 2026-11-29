@@ -749,8 +749,8 @@ pixels and decorative details do not define additional tap cells.
 - The first road-repair panel shows the Hood working alone: “You Start Fixing
   The Roads” / “They are the arteries of civilization.” New saves repair no
   roads until the player taps a damaged road and accepts “Road is in disrepair.
-  Fix it?” Yes mends the tapped section and opens that story immediately;
-  No leaves roads untouched and a later tap can ask again. The story's existing
+  Fix it?” Yes starts the hammer animation and opens the story when the section is mended.
+  Choosing No leaves roads untouched and a later tap can ask again. The story's existing
   `trail.greeted` flag remembers consent; saves with restored metres, prizes,
   or a streets epoch count as having consented. After consent each road tap
   mends (or relights) its section without asking. Automatic repair belongs to

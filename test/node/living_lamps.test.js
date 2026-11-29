@@ -83,6 +83,7 @@ test('street lamps: tapping a mended section flashes already lit without double-
     s.playerM = { x: L.x, y: L.y };
     const hit = s._roadSectionAt(L.x, TILE_EDGE_M / 2);
     assert.gt(hit.lamps, 0);
+    s._runRepairAnimation = (kind, duration, draw, done) => done();
     assert.truthy(s._tapRoadSection(hit));
     const repaired = s.save.trail.metres;
     assert.gt(repaired, 0);
