@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-d89c44e4';
+    window.__shellVersion = 'shell-297fd388';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -796,6 +796,7 @@
       margin: 0; padding: 0; min-width: 0; background: none; border: 0;
       box-shadow: none; max-height: none; overflow: visible;
     }
+    #sandbox-controls > a { display: block; padding: 8px; color: var(--gold); }
     .menu-items button {
       background: transparent; color: var(--bone); border: 0;
       text-align: left; padding: 4px 8px; border-radius: 4px;
@@ -1398,7 +1399,7 @@
     #howto-mode-current span { font-weight: 400; color: #bbb; }
     #howto button#howto-close[hidden] { display: none; }
   </style>
-  <link rel="stylesheet" href="css/compass_hud.css?v=0471122a">
+  <link rel="stylesheet" href="css/compass_hud.css?v=2765f17a">
   <link rel="stylesheet" href="css/compass_inventory.css?v=d0bde0dc">
   <link rel="stylesheet" href="css/compass_panels.css?v=2d89a58a">
   <link rel="stylesheet" href="css/speech_bubbles.css?v=04301845">
@@ -1467,7 +1468,7 @@
            so the main list stays short. Their markup lives in #menu-pages,
            hidden, and is moved into the page dialog while it shows; every
            id-bound handler (buildSavesMenu, the debug buttons, the teleport
-           presets, the sandbox lab) finds its element by id as before. -->
+           presets) finds its element by id as before. -->
       <button id="load-game">Load game ›</button>
       <button id="dev-tools">Developer ›</button>
       <div id="menu-pages" hidden>
@@ -1499,12 +1500,12 @@
         </div>
       </details>
       </div>
-  <!-- The floor under the ☰ button: "Depth N" underground, blank at ground
-       level (app.js updateHUD). -->
-  <div id="depth-tag" aria-live="polite"></div>
       <button class="danger" id="reset-save" style="border-top:1px solid #333;margin-top:2px;padding-top:8px;">Reset this game</button>
     </div>
   </details>
+  <!-- The floor under the ☰ button: "Depth N" underground, blank at ground
+       level (app.js updateHUD). -->
+  <div id="depth-tag" aria-live="polite"></div>
   <div id="hud"></div>
   <!-- Boot loading overlay. Deliberately NOT a .game-modal itself: the
        progress bar isn't a dialog and must not trip the modal-open HUD gate.
@@ -3451,15 +3452,15 @@
   <script src="src/rogue_prop_profile.js?v=db5c63e0"></script>
   <script src="src/street_decoration_art.js?v=7375796d"></script>
   <script src="src/rogue_objects.js?v=bb5a3ec9"></script>
-  <script src="src/sandbox_destinations.js?v=49311083"></script>
-  <script src="src/sandbox.js?v=c465f53e"></script>
+  <script src="src/sandbox_destinations.js?v=4068dd3b"></script>
+  <script src="src/sandbox.js?v=909309cc"></script>
   <script src="src/sandbox_scenarios.js?v=277dff08"></script>
-  <script src="src/floor_sandbox.js?v=096db8be"></script>
+  <script src="src/floor_sandbox.js?v=b58a07e4"></script>
   <script src="src/sandbox_art.js?v=ec5360fe"></script>
   <script src="src/testtools.js?v=5767ffd9"></script>
   <script src="src/geo.js?v=dfe73244"></script>
   <script src="src/art_thumbs.js?v=b9b16b37"></script>
-  <script src="src/modal_shell.js?v=b5a99969"></script>
+  <script src="src/modal_shell.js?v=c7d0f010"></script>
   <script src="src/scene_geo.js?v=6947857c"></script>
   <script src="src/npc.js?v=66ac38c6"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>

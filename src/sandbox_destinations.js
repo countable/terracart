@@ -10,10 +10,10 @@
     { id: 'bee-hive', label: 'Daily honey and defenders', scene: 'HIVES', sub: 'DAILY HONEY' },
     { id: 'mushroom-hive', label: 'Mushroom house spawning and clearing', scene: 'HIVES', sub: 'MUSHROOM HOUSE' },
     { id: 'services', label: 'Service counters', scene: 'SERVICES' },
-    ...[['inn', 'INN'], ['chapel', 'CHAPEL'], ['training', 'TRAINING'], ['sports-service', 'SPORTS'],
+    ...[['inn', 'INN'], ['chapel', 'CHAPEL'], ['book-club', 'BOOK CLUB'], ['training', 'TRAINING', ['sports-service', 'sports']],
       ['guild', 'GUILD'], ['curio', 'CURIO'], ['general-store', 'GENERAL STORE'],
-      ['book-club', 'BOOK CLUB'], ['apothecary', 'APOTHECARY'], ['bank', 'BANK']]
-      .map(([id, sub]) => ({ id, label: sub, scene: 'SERVICES', sub })),
+      ['scriptorium', 'SCRIPTORIUM'], ['apothecary', 'APOTHECARY'], ['bank', 'BANK']]
+      .map(([id, sub, aliases]) => ({ id, label: sub, scene: 'SERVICES', sub, aliases })),
     ...['SWOOP', 'TRAPS', 'LUNGE', 'THEFT', 'FLEE', 'ENGULF', 'SPLIT', 'BREATH', 'BLAST', 'ELITE', 'POSSESSED', 'ASCENDANT']
       .map(sub => ({ id: `combat-${sub.toLowerCase()}`, label: sub, scene: 'COMBAT', sub })),
     { id: 'plaza', label: 'Player plaza', scene: 'PLAZA', aliases: ['grass', 'home'] },
@@ -21,6 +21,7 @@
     { id: 'strip-mine', label: 'Strip mine', scene: 'QUARRY', sub: 'STRIP MINE' },
     { id: 'ruins', label: 'Ruin walls', scene: 'QUARRY', sub: 'RUIN WALLS' },
     { id: 'restoration', label: 'Restoration and recent enemies', scene: 'RESTORATION' },
+    { id: 'first-home', label: 'Rebuild your first Home (fresh session)', scene: 'RESTORATION', sub: 'WEST WRECK', freshSave: true },
     { id: 'meadow', label: 'Meadow', scene: 'ZONES', sub: 'MEADOW' },
     { id: 'crater', label: 'Destroyed crater', scene: 'ZONES', sub: 'CRATER', aliases: ['quarry-crater'] },
     { id: 'whirlwind', label: 'Whirlwind warning and knockback', scene: 'HAZARDS', sub: 'WHIRLWIND' },
@@ -30,7 +31,9 @@
     { id: 'hazards-cave', label: 'Cave hazard lab', scene: 'HAZARDS', depth: 2 },
     { id: 'hazards-deep', label: 'Deep hazard lab', scene: 'HAZARDS', depth: 3 },
     { id: 'practice', label: 'Combat practice', scene: 'PRACTICE' },
+    { id: 'wands', label: 'Grass and scroll wands', scene: 'PRACTICE', sub: 'WAND PRACTICE' },
     { id: 'forage', label: 'Herbs and poisonberries', scene: 'FORAGE' },
+    { id: 'bush-ambush', label: 'Moss slime bush ambush', scene: 'BUSHES' },
     { id: 'poisonberries', label: 'Poisonberry harvest and feeding', scene: 'FORAGE', sub: 'POISONBERRIES' },
     { id: 'herbs', label: 'Herbs and grass regrowth', scene: 'FORAGE', sub: 'HERBS AND REGROWTH' },
     { id: 'brewing', label: 'Magic Shop brewing', scene: 'RESTORATION', sub: 'MAGIC SHOP' },

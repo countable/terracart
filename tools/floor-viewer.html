@@ -35,13 +35,20 @@
   #tag { color: #cfc9bc; }
   #tag b { color: #9fb8a4; }
   #status { color: #c9b98a; }
-  #regionLabels { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+  #regionLabels { overflow: hidden; z-index: 1; pointer-events: none; }
   .region-label { position: absolute; transform: translate(-50%, -50%);
     color: #fff; font: 600 11px/1.2 system-ui, sans-serif; white-space: pre; text-align: center;
     text-shadow: 0 1px 2px #000, 0 2px 4px #000; }
   .poi-label { color: #ffe4aa; }
   .road-label { color: #e3d5b5; background: #14181acc; border-radius: 3px; padding: 2px 4px; }
-  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #cv, #regionLabels { position: fixed; inset: 0 0 0 var(--sidebar-width);
+    width: calc(100% - var(--sidebar-width)); height: 100%; }
+  #cv { image-rendering: pixelated; }
+  @media (max-width: 700px) and (orientation: portrait) {
+    :root { --map-height: min(75vw, 50dvh); }
+    #cv, #regionLabels { inset: 0 0 auto; width: 100%; height: var(--map-height); }
+    #bar { inset: var(--map-height) 0 0; width: 100%; border: 0; border-top: 1px solid #3a4146; }
+  }
 </style></head>
 <body>
 <div id="bar">
@@ -217,8 +224,12 @@
       function add(key, source, spec) {
         const frames = new Map();
         const t = {
-          getSourceImage: () => source, getContext: () => source.getContext('2d'), refresh() {},
-          add(name, index, x, y, width, height) { frames.set(String(name), { x, y, width, height }); },
+          getSourceImage: () => source, getContext: () => source.getContext('2d'),
+          get context() { return source.getContext('2d'); }, refresh() {},
+          add(name, sourceIndex, x, y, width, height) {
+            frames.set(String(name), { x, y, width, height, sourceIndex,
+              cutX: x, cutY: y, cutWidth: width, cutHeight: height });
+          },
           remove(name) { frames.delete(String(name)); },
           get: name => frames.get(String(name ?? '__BASE')) || frames.get('0') || frames.get('__BASE'),
         };
@@ -364,11 +375,9 @@
     const list = sprites[floor === 0 ? 0 : depth] || [];
     const home = entries[0]?.viewerSave?.starterCratesAt;
     const safetyRadius = HomeVariant.RADIUS_M;
-    const Wpx = cv.width = innerWidth, Hpx = cv.height = innerHeight;
-    const left = document.getElementById('bar').getBoundingClientRect().right;
-    const availableWidth = Wpx - left;
-    const s = Math.max(1, Math.floor(Math.min(availableWidth / R.WIDTH, Hpx / R.HEIGHT)));
-    const offX = left + Math.floor((availableWidth - R.WIDTH * s) / 2), offY = 0;
+    const Wpx = cv.width = cv.clientWidth, Hpx = cv.height = cv.clientHeight;
+    const s = Math.max(1, Math.floor(Math.min(Wpx / R.WIDTH, Hpx / R.HEIGHT)));
+    const offX = Math.floor((Wpx - R.WIDTH * s) / 2), offY = 0;
     ctx.fillStyle = '#14181a'; ctx.fillRect(0, 0, Wpx, Hpx);
     ctx.imageSmoothingEnabled = false;
     ctx.save(); ctx.beginPath(); ctx.rect(offX, offY, R.WIDTH * s, R.HEIGHT * s); ctx.clip();
@@ -518,19 +527,27 @@
         const el = document.createElement('span');
         el.className = 'region-label' + (label.poi ? ' poi-label' : label.road ? ' road-label' : ''); el.textContent = label.text;
         if (label.objectId) el.dataset.objectId = label.objectId;
-        el.style.left = (offX + label.x * s) + 'px';
-        el.style.top = (offY + label.y * s) + 'px';
         labelLayer.appendChild(el);
-        const halfWidth = el.getBoundingClientRect().width / 2;
-        el.style.left = Math.max(halfWidth + 4, Math.min(Wpx - halfWidth - 4, offX + label.x * s)) + 'px';
-        // Keep object and road captions legible beside region names and each other.
-        if (label.poi || label.road) for (let attempt = 0; attempt < 8; attempt++) {
-          const box = el.getBoundingClientRect();
-          if (!occupiedLabels.some(b => box.left < b.right + 3 && box.right + 3 > b.left
-              && box.top < b.bottom + 3 && box.bottom + 3 > b.top)) break;
-          el.style.top = (parseFloat(el.style.top) - 15) + 'px';
+        const { width, height } = el.getBoundingClientRect();
+        const left = Math.max(4, Math.min(Wpx - width - 4, offX + label.x * s - width / 2));
+        const right = left + width;
+        const bottomLimit = offY + R.HEIGHT * s - height;
+        const anchorTop = Math.max(offY, Math.min(bottomLimit, offY + label.y * s - height / 2));
+        const nearby = occupiedLabels.filter(b => left < b.right + 3 && right + 3 > b.left);
+        // Try the closest free space above or below overlapping captions.
+        const candidates = [anchorTop, ...nearby.flatMap(b => [b.top - height - 3, b.bottom + 3])];
+        const slot = candidates.filter(y => y >= offY && y <= bottomLimit)
+          .sort((a, b) => Math.abs(a - anchorTop) - Math.abs(b - anchorTop))
+          .find(y => nearby.every(b => y >= b.bottom + 3 || y + height + 3 <= b.top));
+        // A road caption far from its path would identify the wrong street.
+        if (label.road && (slot === undefined || Math.abs(slot - anchorTop) > 2 * s)) {
+          el.remove();
+          continue;
         }
-        occupiedLabels.push(el.getBoundingClientRect());
+        const top = slot ?? anchorTop;
+        el.style.left = (left + width / 2) + 'px';
+        el.style.top = (top + height / 2) + 'px';
+        occupiedLabels.push({ left, right, top, bottom: top + height });
       }
     }
     const selected = currentSelection(depth);

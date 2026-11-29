@@ -553,14 +553,16 @@ pixels and decorative details do not define additional tap cells.
   Every dialog uses one vertically scrolling `.modal-copy` viewport, including
   books, speech, X-mark rewards, chests and wrecks. Text keeps its original size;
   there are no measured columns or Previous/Next overflow controls. Keyboard
-  focus naturally reveals actions below the fold. Build and crafting offers
+  focus stays in the open dialog. Tab and Shift+Tab cycle through its controls
+  and reveal actions below the fold. Build and crafting offers
   pin their price/action footer below the scrolling content. Selected build
   cards expose their pressed state to assistive technology. Named recipe
   selectors choose an offer without buying it. Narrative event sequences
   retain their authored steps; they are not overflow pages.
   The saved games ("Load game") and developer tools ("Developer") remain
   separate menu views with a Back row, their markup moved out of the hidden
-  `#menu-pages` holder and home again. Viewport changes refit the bounded art.
+  `#menu-pages` holder and home again. The underground depth tag sits below the menu button and stays visible
+  while the menu is closed. Viewport changes refit the bounded art.
   Framed opening stories without titles keep their separate 14-pixel rail gap.
   `css/compass_panels.css` seats this same shell as a mechanical sheet that
   slides up from the compass and extends to the viewport floor without a
