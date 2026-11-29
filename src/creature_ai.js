@@ -549,7 +549,7 @@ function ghostSunExposureAt(scene, wall) {
 // a biome boundary during pursuit does not make a ghost disappear.
 function ghostSurfaceEligible(scene, x, y, cell) {
   const habitat = EnemyRoster.get('ghost').surface;
-  const home = scene._starterTrailAnchor?.() || scene.save?.starterCratesAt || scene.startWorldM;
+  const home = EnemySpawns.homeAnchor(scene);
   if (!home || !Number.isFinite(home.x) || !Number.isFinite(home.y)) return false;
   const distance = Math.hypot(x - home.x, y - home.y);
   if (distance < habitat.minDistance || (habitat.maxDistance != null && distance >= habitat.maxDistance)) return false;

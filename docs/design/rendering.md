@@ -672,8 +672,7 @@ hop (the slimes) keeps its own beat, paced by the sim’s step.
   the DOM controls never zoom or rotate. Gameplay ranges and loading stay
   based on `VIEW_CELLS`; taps convert back through `_unzoomPt`.
   The opening shot uses the same camera: after two seconds with the map
-  unobscured it begins easing back to the selected resting zoom. Pending Home
-  placement never holds the camera in the close-up.
+  unobscured it eases from a close view of the player to the selected resting zoom.
 - Once Phaser selects its renderer, software Canvas uses a 1× backing store:
   the logical pixel-art grid. WebGL retains its 2× memory budget. This avoids
   CPU-bound high-DPR rasterization during map rotation without changing CSS

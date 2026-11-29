@@ -540,107 +540,15 @@ class SceneShops {
     });
   }
 
-  // The "starter shop" is the building closest to the player's spawn — the
-  // player's Home. Tap it to sell from your stash; the starter blacksmith
-  // (nearest house to Home) handles wooden-tool crafting. Pick it once and
-  // memoize in save.starterShopId so reloads + roaming keep the same shop.
+  // The repair ledger establishes Home. Looking up a building must never
+  // claim it, even on the first render or while reloading a distant Home.
   isStarterShop(house) {
-    if (!house || !house.id) return false;
-    this.ensureStarterShopId();
-    return this.save.starterShopId === house.id;
+    return !!house?.id && house.id === this.ensureStarterShopId();
   }
 
-  // Resolve (and self-heal) save.starterShopId: the player's Home. Home is
-  // placed round the player's ACTUAL location — their first GPS fix — NOT the
-  // fixed map origin (startWorldM, anchored at START_LAT/LON): a player who
-  // starts far from START_LAT would get a trailer off-screen near the origin.
-  //
-  // Once a GPS fix is in and every tile the viewport overlaps is ready, Home
-  // waits for the first compass reading, then adopts a building within three
-  // cells of the player or places a new 2×2 house on open ground (_placeHome).
-  // Buildings and their footprints are preserved. A save whose
-  // Home is an adopted house keeps it while that house is loaded, so Home is
-  // stable across roaming and reloads even while its tile is unloaded. Cheap after it
-  // locks in via the _starterShopOk early-out; called lazily (isStarterShop)
-  // and every frame from Render.drawObjects.
   ensureStarterShopId() {
-    if (globalThis.FloorSandbox?.isScenario()) return; // preserve the authored preview
-    if (this._starterShopOk) return;
-    // A fresh save is still waiting to anchor its home origin to the first GPS
-    // fix (startGps reloads once it arrives) — don't place the trailer yet, it
-    // would be positioned against the provisional origin we're about to drop.
-    if (this._homeCapturePending) return;
-    // A synthetic trailer from a prior session — restore it and lock in.
-    if (this.save.starterTrailer && this.save.starterShopId === this.save.starterTrailer.id) {
-      this.ensureStarterTrailerObject();
-      this._starterShopOk = true;
-      // Heal a save whose home capture failed (no save.home): anchor the
-      // starter crate trail on Home, where the player actually is — the
-      // origin-keyed anchor would sit on a tile that never loads.
-      this._setStarterCratesAt(this.save.starterTrailer.x, this.save.starterTrailer.y);
-      return;
-    }
-    // Once origin capture has settled, every playable start needs Home —
-    // including denied/unavailable GPS and teleport presets on desktop. Those
-    // sessions never receive gpsM. Use the body at the settled origin instead;
-    // the capture-pending gate above still protects a fresh GPS start.
-    const anchor = this.gpsM || this.playerM;
-    if (!anchor) return;
-    const ax = this.startWorldM.x + anchor.x;
-    const ay = this.startWorldM.y + anchor.y;
-    // Half the visible map viewport (a VIEW_CELLS square centred on the
-    // player), each way, in world metres.
-    const HALF_VIEW_M = (VIEW_CELLS / 2) * this.cellM;
-    // An adopted house from an older save that is still loaded → keep it
-    // (stable across roaming, even once it scrolls off-screen). A stale far
-    // memo simply isn't loaded near the new spawn, so we place Home below.
-    // _setStarterCratesAt on each lock-in below is the no-home heal: it
-    // no-ops for anchored saves, and freezes the crate trail at the player's
-    // real position for a save whose home capture failed (see
-    // _starterTrailAnchor).
-    const cur = this.save.starterShopId;
-    if (cur != null && cur !== 'starter_trailer') {
-      for (const e of WorldGen.tileCache.values()) {
-        if (!(e.objects || []).some(o => o.kind === 'house' && o.id === cur)) continue;
-        this._starterShopOk = true;
-        this._setStarterCratesAt(ax, ay);
-        return;
-      }
-      // A saved adopted Home stays put while its tile is unloaded.
-      return;
-    }
-    // Don't place Home until every tile the viewport overlaps is ready —
-    // otherwise the footing sweep (clearHomeFooting) and the firepit's ground
-    // test would read a half-streamed map. The viewport is tiny next to a
-    // tile, so this is the player's own tile, plus its neighbours when they
-    // sit near a tile edge (all kept loaded by ensureTilesAround). Check the
-    // four viewport corners.
-    const tileReadyAt = (offMx, offMy) => {
-      const { tx, ty } = localMetersToTile(this, anchor.x + offMx, anchor.y + offMy);
-      const t = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-      return t && (!t.status || t.status === 'ready');
-    };
-    for (const ox of [-HALF_VIEW_M, HALF_VIEW_M])
-      for (const oy of [-HALF_VIEW_M, HALF_VIEW_M])
-        if (!tileReadyAt(ox, oy)) return;        // a viewport tile is still streaming — wait
-    // Wait for an actual heading before committing a new Home. The sandbox
-    // has no device requirement; existing saved Homes returned above.
-    // A device that never reports one (desktop, a phone whose motion
-    // permission lapsed on a reload) gets Home north-up after the same
-    // grace the firepit waits (HomeArea.FIREPIT_COMPASS_GRACE_MS).
-    const heading = this._homeInitialHeading ?? this._deviceCompass?.deg ?? this.compassDeg;
-    if (!Number.isFinite(heading) && !this._sandboxMode) {
-      const now = performance.now();
-      this._homeHeadingWaitT0 ??= now;
-      if (now - this._homeHeadingWaitT0 < HomeArea.FIREPIT_COMPASS_GRACE_MS) return;
-    }
-    // Search from the actual GPS position, independent of the loot anchor.
-    if (!this._placeHome(ax, ay,
-      typeof HeadingUp !== 'undefined' && HeadingUp.enabled ? (heading || 0) : 0, true)) return;
-    this._starterShopOk = true;
-    this._setStarterCratesAt(ax, ay);
+    return this.save.starterShopId;
   }
-
 
   // The line and tier a themed shop (role key 'shop') sells: its place in
   // the save's restore order of shops, through Shops.themeAt — seed, supply,
@@ -1796,6 +1704,11 @@ class SceneShops {
 
   presentCastleRestoreModal(sx, sy, house) {
     if (!Houses.isCastleWreck(this.save, house)) return;
+    if (!this.save.starterShopId) {
+      this.showMessageModal({ kind: 'build', title: 'A ruined castle',
+        body: 'Repair a ruined house to make a Home first. Then you can rebuild this castle.' });
+      return;
+    }
     const need = Houses.CASTLE_RESTORE_STONE;
     const have = Inventory.ownedCount(this.save, 'rubble');
     this.showOfferModal({

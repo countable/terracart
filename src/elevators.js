@@ -7,6 +7,12 @@
   const PARTS_STORY = 'You found the elevator parts for this floor! Now you can return here from home.';
   const dungeonFloor = depth => Number.isInteger(depth) && depth > 0;
 
+  const homeKey = (save, home) => `${save.starterShopId || 'home'}@${home.x},${home.y}`;
+  function travelPosition(save, home) {
+    const seat = save.homeElevator;
+    return home && seat?.homeKey === homeKey(save, home) ? seat : home;
+  }
+
   function isRepaired(save) { return save?.elevators?.repaired === true; }
   function hasParts(save) { return save?.elevators?.partsFound === true; }
   function normalize(save) {
@@ -64,5 +70,5 @@
     return true;
   }
   root.Elevators = { REPAIR_COST, FLOORS, CHESTS_REQUIRED, PARTS_STORY, normalize,
-    hasParts, partsDue, recordChest, isRepaired, unlockedFloors, canRepair, repair };
+    hasParts, partsDue, recordChest, isRepaired, unlockedFloors, canRepair, repair, homeKey, travelPosition };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

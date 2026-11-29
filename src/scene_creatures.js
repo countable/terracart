@@ -590,16 +590,8 @@ class SceneCreatures {
     // on lot cells (residential / wasteland) — only near a public anchor (road/path, public area,
     // or POI). The `_spawnOpts` POI-anchor list was already built at the top of
     // this method for creature placement; reuse it here.
-    // Guaranteed starter trail: when this tile holds the starter-trail
-    // anchor, place the starter crates along the nearest road. The anchor is
-    // the player's HOME (frozen in save.starterCratesAt — see
-    // _starterTrailAnchor), NOT raw startWorldM: a save whose home capture
-    // failed keeps the default projection origin while the player actually
-    // plays somewhere else entirely, and the old origin-keyed check then put
-    // the crates on a tile that never loads. When the anchor can't resolve
-    // yet (fresh save still waiting on its first GPS fix), no tile places
-    // the trail now — it retro-places the moment the anchor freezes (home
-    // capture reloads the page; Home adoption calls _setStarterCratesAt).
+    // Centre supplies and starter residents on the initial GPS fix. If it
+    // arrives after these tiles, _setStarterCratesAt places them then.
     const tx0 = tx * this.tileEdgeM, ty0 = ty * this.tileEdgeM;
     const _trailAnchor = this._starterTrailAnchor();
     const isStarterTile = !!_trailAnchor &&

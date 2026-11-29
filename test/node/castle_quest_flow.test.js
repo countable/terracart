@@ -11,7 +11,7 @@
   Object.assign(methods, (0, eval)('({' + SCENE_SRC.slice(expiryStart + 1, expiryEnd + 4) + '})'));
   const house = key => ({ id: 'tower:' + key, kind: 'tower', castle: key });
   const scene = () => Object.assign(Object.create(methods), {
-    save: { money: 0, claimedCastles: {}, restoredCastles: {}, inv: [] }, offers: [], guardChecks: 0,
+    save: { starterShopId: 'home', money: 0, claimedCastles: {}, restoredCastles: {}, inv: [] }, offers: [], guardChecks: 0,
     _castleKey: Houses.castleKey,
     talkRestored(x, y, h) { this.save.restoredCastles[h.castle] = true; this.showQuestBoard(x, y, h); },
     _afterWreckGather(fn) { this.finishWork = fn; },
@@ -67,6 +67,19 @@
     assert.falsy(s.save.unlockedForts['other-fort']);
     assert.eq(Inventory.count(s.save, 'wood'), 30 - need);
 
+  });
+
+  test('castle restoration: the first repair is reserved for a ruined house', () => {
+    const s = scene();
+    delete s.save.starterShopId;
+    Inventory.add(s.save, 'rubble', 9);
+    let message;
+    s.showMessageModal = panel => { message = panel; };
+    s.showQuestBoard(0, 0, house('archive'));
+    assert.truthy(message.body.includes('Home'));
+    assert.eq(s.offers.length, 0);
+    assert.falsy(Houses.restoreCastle(s.save, house('archive')));
+    assert.eq(Inventory.count(s.save, 'rubble'), 9);
   });
 
   test('castle restoration: 9 stone precedes quest assignment and never grants the tithe', () => {

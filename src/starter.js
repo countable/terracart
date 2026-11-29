@@ -29,32 +29,16 @@
   ];
 
 
-  // Resolve — and freeze — the world-metre anchor of the starter crate
-  // trail (save.starterCratesAt).
-  //
-  // Healthy saves anchor at the projection origin: either the captured home
-  // (save.home — the player's first GPS fix) or, for sessions that will play
-  // out at the default origin anyway (no geolocation at all), the default
-  // home. But a save whose home capture failed — the old 20 s GPS timeout,
-  // a denied prompt, a failed write — keeps the DEFAULT origin while the
-  // player actually plays somewhere else entirely; keying the crates off
-  // startWorldM then dropped them on a tile that never even loads ("my
-  // starting crates are not showing up"), even though Home itself anchors
-  // on the player's real position. For those saves the anchor resolves
-  // later, off the same Home adoption point (_setStarterCratesAt calls in
-  // ensureStarterShopId / startGps), and retro-places onto the loaded tile.
+  // Resolve the starting area before the first surface tile is built.
+  // The boot gate already captured the initial GPS fix as the map origin.
+  // A late first fix freezes the anchor in setStarterCratesAt instead.
   function starterTrailAnchor(scene) {
-    const sv = scene.save;
-    if (sv.starterCratesAt && Number.isFinite(sv.starterCratesAt.x)) return sv.starterCratesAt;
-    if (scene._sandboxMode) return null;     // sandbox curates its own loot
-    // Origin is trustworthy: a captured home, or a save that hasn't anchored
-    // anything anywhere else and isn't waiting on a capture reload.
-    if (_saveHome || (!scene._homeCapturePending && !sv.starterShopId)) {
-      sv.starterCratesAt = { x: scene.startWorldM.x, y: scene.startWorldM.y };
-      if (typeof persistSave === 'function') persistSave(sv);
-      return sv.starterCratesAt;
-    }
-    return null;  // unresolved — frozen on home-capture reload or Home adoption
+    const anchor = HomeArea.startPosition(scene);
+    if (!anchor || anchor === scene.save.starterCratesAt) return anchor;
+    if (scene._sandboxMode) return null;
+    scene.save.starterCratesAt = { x: anchor.x, y: anchor.y };
+    if (typeof persistSave === 'function') persistSave(scene.save);
+    return scene.save.starterCratesAt;
   }
 
   // The pest (slime + crow) amnesty around home, in cells of the tile being
@@ -72,12 +56,8 @@
     if (!sv || sv.hasHarvested) return null;   // first crop is in: the map is itself again
     // Hard mode never had the grace: the pests are in the yard from minute one.
     if (typeof Difficulty !== 'undefined' && !Difficulty.get().pestAmnesty) return null;
-    // The frozen trail anchor is where the player actually started; startWorldM
-    // is the projection origin, which is the same thing until a save's home
-    // capture puts them somewhere else (see _starterTrailAnchor).
-    const a = (sv.starterCratesAt && Number.isFinite(sv.starterCratesAt.x))
-      ? sv.starterCratesAt : scene.startWorldM;
-    if (!a || !Number.isFinite(a.x)) return null;
+    const a = HomeArea.startPosition(scene);
+    if (!a) return null;
     // In THIS tile's cells (its row's grid), which is what the spawner asks in.
     const cellM = rowCellM(scene, ty);
     const cx = Math.floor((a.x - tx * scene.tileEdgeM) / cellM);
@@ -97,10 +77,20 @@
   function setStarterCratesAt(scene, x, y) {
     const sv = scene.save;
     if (scene._sandboxMode) return;
-    if (sv.starterCratesAt && Number.isFinite(sv.starterCratesAt.x)) return;
+    if (Number.isFinite(sv.starterCratesAt?.x) && Number.isFinite(sv.starterCratesAt.y)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     sv.starterCratesAt = { x, y };
+    HomeArea.setOrigin(x, y);
     if (typeof persistSave === 'function') persistSave(sv);
     if ((scene.depth || 0) !== 0) return;     // tileCache is repointed underground
+    // A late fix can arrive after the surface has already spawned. Apply
+    // the same terrain rules as spawnInTile before seating the starter kit.
+    for (const [key, entry] of WorldGen.tileCache) {
+      if (!entry._spawned) continue;
+      const [, tx, ty] = key.split('/').map(Number);
+      HomeArea.applySoftwood(entry.objects);
+      HomeArea.suppressExclusionRock(entry, tx, ty, scene.tileEdgeM);
+    }
     HomeVariant.refresh(scene);
     const home = scene._starterTileEntry();
     if (home) {
@@ -855,7 +845,8 @@
     const homeCells = new Set();
     const wagon = scene.save.starterTrailer;
     if (wagon && !wagon.adopted && Number.isFinite(wagon.x)) {
-      const w = f.cellOf(wagon.x, wagon.y), { minCell, maxCell } = HomeArea.HOUSE;
+      const w = f.cellOf(wagon.x, wagon.y), { maxCell } = HomeArea.HOUSE;
+      const minCell = wagon.singleCell ? 0 : HomeArea.HOUSE.minCell;
       for (let dy = minCell; dy <= maxCell; dy++) for (let dx = minCell; dx <= maxCell; dx++) homeCells.add((w.ix + dx) + ',' + (w.iy + dy));
     }
     const pit = scene.save.homeFirepit;
@@ -956,12 +947,9 @@
   // A starter chest (`chest_start_*`: the supply crates and the relic chest)
   // standing where Home's footing sweep (scene_venues.js clearHomeFooting)
   // would clear it moves to the nearest legal cell instead of being swept
-  // with its loot. The trail is laid before Home exists, and Home turns its
-  // footing into the first compass heading (HomeArea.placementOffsets), so
-  // the trail's own moat (HomeArea.inFooting, north-up) cannot know where the
-  // house and pit will land: at most headings the doorstep potato crate sat
-  // on the turned house's sweep or the pit's cell and was deleted on every
-  // build. `swept(cellIX, cellIY)` is the sweep's own footing test. Seats
+  // with its loot. The trail predates Home; either the first repair or a
+  // later move can bring Home's doorstep or firepit onto a crate's cell.
+  // `swept(cellIX, cellIY)` is the sweep's own footing test. Seats
   // obey the trail's rules — the spawn gate on live occupancy, no way, water,
   // building, default footing or starter plot — and prefer the doorstep
   // radius, then the cell nearest the old one, so a rebuild (which lays the
@@ -1420,6 +1408,8 @@
     // plants on its old seat, retain its ID and move only that story record to
     // the first eligible nearby cell in fixed ring order.
     const avoidPlayer = (rec) => {
+      // Furniture placed inside the repaired starter wreck shares its cell.
+      if (rec.id === scene.save.starterShopId) return true;
       if (!playerClaims.some(o => Number.isFinite(o.x) && Number.isFinite(o.y) &&
           SpawnOwnership.overlaps(scene, rec, o))) return true;
       const sourceX = rec.sourceX ?? rec.x, sourceY = rec.sourceY ?? rec.y;
@@ -2075,11 +2065,10 @@
     if (ss.thiefWreck || typeof Lairs === 'undefined') return;
     const anchor = scene.save.starterCratesAt || scene._starterTrailAnchor?.();
     if (!anchor || !(scene.tileEdgeM > 0)) return;
-    const home = scene.homeWorldPos?.() || anchor;
     const quiet = Difficulty.get().quietHomeM || 0;
     const entries = [...WorldGen.tileCacheFor(0)];
     const previous = scene._starterThiefSearch;
-    if (previous && previous.homeX === home.x && previous.homeY === home.y
+    if (previous && previous.homeX === anchor.x && previous.homeY === anchor.y
       && previous.quiet === quiet && previous.entries.length === entries.length
       && entries.every(([key, entry], i) => {
         const before = previous.entries[i];
@@ -2087,7 +2076,7 @@
           && before.opts === entry._spawnOpts && before.shapes === entry.buildingShapes
           && before.shapeCount === (entry.buildingShapes?.length || 0);
       })) return;
-    scene._starterThiefSearch = { homeX: home.x, homeY: home.y, quiet,
+    scene._starterThiefSearch = { homeX: anchor.x, homeY: anchor.y, quiet,
       entries: entries.map(([key, entry]) => ({ key, entry, spawned: entry._spawned, opts: entry._spawnOpts,
         shapes: entry.buildingShapes, shapeCount: entry.buildingShapes?.length || 0 })) };
     const candidates = [], frames = new Map();
@@ -2100,8 +2089,7 @@
       for (const bucket of index.buckets.values()) for (const cand of bucket) {
         if (cand.tier !== 9 || !cand.key || scene.save.restoredHouses?.[cand.key]) continue;
         const distance = Math.hypot(cand.wx - anchor.x, cand.wy - anchor.y);
-        if (!EnemySpawns.homeAllows('thief', distance)
-          || Math.hypot(cand.wx - home.x, cand.wy - home.y) < quiet) continue;
+        if (distance < quiet || !EnemySpawns.homeAllows('thief', distance)) continue;
         candidates.push({ cand, entry, distance });
       }
     }

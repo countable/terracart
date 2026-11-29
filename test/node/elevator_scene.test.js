@@ -7,14 +7,14 @@
   };
   const makeMethods = new Function('Elevators', 'HomeArea', 'document',
     `return { ${lift('openElevator(stair) {')} };`);
-  function picker(depth, unlocked, lift = {}) {
+  function picker(depth, unlocked, lift = {}, hasHome = true) {
     const buttons = [];
     const anchor = { x: 10, y: 20 }, home = { x: 80, y: 90 };
-    const methods = makeMethods({ unlockedFloors: () => unlocked, ...lift }, { worldM: anchor },
+    const methods = makeMethods({ travelPosition: Elevators.travelPosition, unlockedFloors: () => unlocked, ...lift }, { worldM: anchor },
       { createElement: () => ({ style: {} }) });
     const trips = [];
-    const scene = Object.assign({ depth, save: {},
-      _elevatorHomePosition: () => home,
+    const scene = Object.assign({ depth, save: { starterShopId: hasHome ? 'home' : null },
+      _elevatorHomePosition: () => hasHome ? home : anchor,
       changeDepth: (delta, position) => trips.push({ delta, position }),
       makeModalShell: () => ({ wrap: { remove() {} }, box: { appendChild() {} }, mount() {},
         mkBtn(label, opts) {
@@ -27,13 +27,21 @@
     return { buttons, trips, scene, anchor, home };
   }
   test('elevator: a broken lift offers no trip Home; a served floor does', () => {
+    const early = picker(6, [6], {}, false);
+    assert.eq(early.buttons.map(b => b.label).join(','), 'Starting area,Leave');
+    early.buttons[0].click();
+    assert.eq(early.trips[0].delta, -6);
+    assert.eq(early.trips[0].position.x, early.anchor.x);
+    assert.eq(early.trips[0].position.y, early.anchor.y);
+    assert.falsy(early.anchor.elevator);
     const broken = picker(6, []);
     assert.eq(broken.buttons.map(b => b.label).join(','), 'Leave');
     const served = picker(6, [6]);
     assert.eq(served.buttons.map(b => b.label).join(','), 'Home,Leave');
     served.buttons[0].click();
     assert.eq(served.trips[0].delta, -6);
-    assert.eq(served.trips[0].position, served.home);
+    assert.eq(served.trips[0].position.x, served.home.x);
+    assert.eq(served.trips[0].position.y, served.home.y);
   });
   test('elevator: unaffordable repair is a disabled primary and Leave is secondary, with no Home while broken', () => {
     const p = picker(1, [], { isRepaired: () => false, canRepair: () => false, REPAIR_COST: { wood: 9, rubble: 9 } });
@@ -49,14 +57,16 @@
     assert.eq(p.buttons.map(b => b.label).join(','), 'Home,Floor 1,Floor 7,Leave');
     p.buttons[2].click();
     assert.eq(p.trips[0].delta, 4);
-    assert.eq(p.trips[0].position, p.anchor);
+    assert.eq(p.trips[0].position.x, p.home.x);
+    assert.eq(p.trips[0].position.y, p.home.y);
   });
   test('elevator: surface offers unlocked floors and passes descent through changeDepth', () => {
     const p = picker(0, [2, 4]);
     assert.eq(p.buttons.map(b => b.label).join(','), 'Floor 2,Floor 4,Leave');
     p.buttons[1].click();
     assert.eq(p.trips[0].delta, 4);
-    assert.eq(p.trips[0].position, p.anchor);
+    assert.eq(p.trips[0].position.x, p.home.x);
+    assert.eq(p.trips[0].position.y, p.home.y);
   });
   test('elevator: stale selections recheck unlock and departure floor', () => {
     const floors = [2];
@@ -68,6 +78,17 @@
     p.scene.depth = 1;
     p.buttons[0].click();
     assert.eq(p.trips.length, 0);
+  });
+  test('elevator: a return trip only uses the landing belonging to the current Home', () => {
+    const p = picker(1, [1]);
+    p.scene.save.homeElevator = { homeKey: 'home@0,0', x: 0.5, y: 1.5 };
+    p.buttons[0].click();
+    assert.eq(p.trips[0].position.x, p.home.x);
+    assert.eq(p.trips[0].position.y, p.home.y);
+    p.scene.save.homeElevator.homeKey = Elevators.homeKey(p.scene.save, p.home);
+    p.buttons[0].click();
+    assert.eq(p.trips[1].position.x, 0.5);
+    assert.eq(p.trips[1].position.y, 1.5);
   });
   test('elevator: surface seat survives rebuilds, respects owned cells and follows Home', () => {
     const cell = (scene, x, y) => ({ cellIX: Math.floor(x), cellIY: Math.floor(y) });
@@ -91,7 +112,7 @@
     const unlocked = [];
     const scene = Object.assign({ depth: 0, save: { starterShopId: 'home', planted: [] },
       home: { x: 10.5, y: 10.5 }, _elevatorHomePosition() { return this.home; },
-    }, makePlacement({ unlockedFloors: () => unlocked }, world, ownership,
+    }, makePlacement({ homeKey: Elevators.homeKey, unlockedFloors: () => unlocked }, world, ownership,
       { onDepth: () => true }, toTile, cell, toTile, point, offset, () => {}));
     scene.ensureHomeElevatorObject();
     assert.eq(entry.objects.length, 0, 'no surface elevator until a floor unlocks');

@@ -11,7 +11,7 @@
     const siteHouses = Object.assign({}, Houses, { wreckOffer: () => offer });
     const present = method('presentWreckRestoreModal', { Houses: siteHouses });
     let modal;
-    const save = { restoredHouses: {}, inv: [{ id: 'magic_hammer', count: 1 }], discovered: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['m' + i, true])) };
+    const save = { starterShopId: 'home', restoredHouses: {}, inv: [{ id: 'magic_hammer', count: 1 }], discovered: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['m' + i, true])) };
     for (let i = 0; i < 30; i++) save.restoredHouses['old-' + i] = 'plain';
     const scene = {
       save, showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '',
@@ -33,7 +33,10 @@
       _afterWreckGather() { worked = true; },
     };
     method('presentWreckRestoreModal').call(scene, 0, 0, { kind: 'house', tier: 9, id: 'loan-site' });
-    assert.falsy(modal.choices.find(c => c.key === 'plain').canAfford);
+    assert.eq(modal.title, 'Rebuild your Home');
+    assert.falsy(modal.choices);
+    assert.falsy(modal.secondary);
+    assert.falsy(modal.canAfford);
     modal.onAccept('plain');
     assert.falsy(worked); assert.falsy(scene.save.restoredHouses['loan-site']);
   });
@@ -49,13 +52,15 @@
     assert.truthy(house, 'fixture finds a contract site');
     const scene = {
       save, showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '', flash() {},
-      _afterWreckGather: fn => fn(), _clampSelSlot() {}, buildInventoryDOM() {}, questEvent() {},
+      _afterWreckGather: fn => fn(), _finishHomeRepair() {}, _clampSelSlot() {}, buildInventoryDOM() {}, questEvent() {},
       _houseBlastGeometry: () => ({ x: 0, y: 0 }), _blastAt() {},
       flashLoot(text) { flashes.push(text); },
     };
     method('presentWreckRestoreModal').call(scene, 0, 0, house);
     modal.onAccept('plain');
     assert.eq(save.money, 50);
+    assert.eq(save.firstHomeId, house.id);
+    assert.eq(save.starterShopId, house.id);
     assert.truthy(flashes.includes('+50 contract'));
     modal.onAccept('plain');
     assert.eq(save.money, 50, 'a stale action cannot repeat the contract');

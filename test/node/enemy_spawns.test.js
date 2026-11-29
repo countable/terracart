@@ -102,11 +102,9 @@
     assert.truthy(EnemySpawns.homeAllows('slime', 0), 'and something lives at Home');
     assert.eq(EnemySpawns.maxTierAt(0), 1); assert.eq(EnemySpawns.maxTierAt(300), 2); assert.eq(EnemySpawns.maxTierAt(900), 3);
   });
-  test('enemy spawns: the quiet home hides non-slime garrison guards near Home on easy only', () => {
+  test('enemy spawns: the easy quiet area stays on the starting fix before and after obtaining Home', () => {
     const previous = Difficulty.mode();
-    // The safe area measures from the starter anchor; put that a world away so
-    // this test sees the quiet home alone.
-    const scene = { save: {}, startWorldM: { x: 0, y: 0 }, _starterTrailAnchor: () => ({ x: -1e6, y: 0 }), homeWorldPos: () => ({ x: 0, y: 0 }) };
+    const scene = { save: { starterCratesAt: { x: 0, y: 0 } }, startWorldM: { x: 1e6, y: 0 }, homeWorldPos: () => null };
     const guard = (kind, at) => ({ id: `g_${kind}_${at}`, kind, x: at, y: 0, lair: `L${at}`, lairX: at, lairY: 0 });
     const quietM = Difficulty.PROFILES.easy.quietHomeM;
     assert.gt(quietM, 0);
@@ -116,14 +114,14 @@
       assert.falsy(EnemySpawns.surfaceActive(scene, near), 'a guard by Home is asleep for you (a T2 the safe area would allow at this distance)');
       assert.falsy(Combat.isEnemy(near), 'and cannot be targeted');
       assert.falsy(EnemySpawns.surfaceActive(scene, guard('giant_skeleton', 10)));
-      assert.truthy(EnemySpawns.surfaceActive(scene, guard('slime', 10)), 'a wreck\'s slimes stay');
+      assert.truthy(EnemySpawns.surfaceActive(scene, guard('slime', 100)), 'a wreck\'s slimes stay');
       assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', quietM + 1)), 'past the ring the fort is held');
       const chaser = guard('skeleton', quietM + 1);
-      chaser.x = 0;
-      assert.truthy(EnemySpawns.surfaceActive(scene, chaser), 'measured from the ruin, so a chaser does not vanish');
-      scene.homeWorldPos = () => null;
-      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), 'no Home, no quiet ring');
-      scene.homeWorldPos = () => ({ x: 0, y: 0 });
+      chaser.x = quietM - 20;
+      assert.truthy(EnemySpawns.surfaceActive(scene, chaser), 'crossing the quiet radius during pursuit does not hide a guard');
+      scene.homeWorldPos = () => ({ x: 1000, y: 0 });
+      assert.falsy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), 'repairing a distant Home keeps the original quiet area');
+      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 1000)), 'the repaired Home does not acquire a second quiet area');
       Difficulty.setMode('hard');
       assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), 'hard has no quiet home');
     } finally { Difficulty.setMode(previous); }

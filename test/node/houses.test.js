@@ -78,7 +78,7 @@ test('buildOptions: the catalogue unlocks by how many wrecks already stand', () 
   const from = Object.fromEntries(Houses.BUILD_OPTIONS.map((r) => [r.key, r.from]));
   assert.eq(JSON.stringify(from), JSON.stringify({ plain: 1, wizard: 30, blacksmith: 2, workshop: 2, shop: 3, trader: 5, turret: 8, petshop: 12, bookshop: 15 }), 'the ladder');
   const mem = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['memory:' + i, 1]));
-  const keys = (order, save = { restoredHouses: {}, discovered: {} }) => Houses.buildOptions(save, plainHouse, order).map((r) => r.key).join();
+  const keys = (order, save = { restoredHouses: {}, discovered: {} }) => Houses.buildOptions({ starterShopId: 'home', ...save }, plainHouse, order).map((r) => r.key).join();
   assert.eq(keys(0), 'plain', 'the first restore is a House and nothing else');
   assert.eq(keys(1), 'plain,blacksmith:1,workshop', 'the second adds the smithy and workshop');
   assert.eq(keys(2), 'plain,blacksmith:1,workshop,shop:seed:1,shop:supply:1,shop:potion:1', 'the third adds the available T1 shop lines; Relic starts at T2');
@@ -104,13 +104,13 @@ test('buildOptions: the catalogue unlocks by how many wrecks already stand', () 
   const km = keys(9, magic).split(',');
   assert.falsy(km.includes('shop:potion:1'), 'the T1 Magic Shop stands: no second');
   assert.truthy(km.includes('shop:potion:3') && km.includes('shop:seed:1'), 'the T3 one, and every other line, still');
-  assert.eq(Houses.buildOptions({ restoredHouses: {}, bookshopId: 'b' }, plainHouse, 20).map((r) => r.key).includes('bookshop'), false, 'one Book Shop per save');
-  assert.eq(Houses.buildOptions({ restoredHouses: {}, petshopId: 'p' }, plainHouse, 20).map((r) => r.key).includes('petshop'), false, 'one Pet Shop per save');
+  assert.eq(Houses.buildOptions({ starterShopId: 'home', restoredHouses: {}, bookshopId: 'b' }, plainHouse, 20).map((r) => r.key).includes('bookshop'), false, 'one Book Shop per save');
+  assert.eq(Houses.buildOptions({ starterShopId: 'home', restoredHouses: {}, petshopId: 'p' }, plainHouse, 20).map((r) => r.key).includes('petshop'), false, 'one Pet Shop per save');
   assert.eq(Houses.restoredCount({ restoredHouses: { a: 'plain', b: 'shop' } }), 2, 'the order is the ledger\'s size');
   for (const row of Houses.BUILD_OPTIONS) {
     assert.truthy(row.blurb && row.art && row.role, `${row.key} carries its blurb, painting and role`);
   }
-  for (const r of Houses.buildOptions({ restoredHouses: {}, discovered: mem(5) }, plainHouse, 9)) {
+  for (const r of Houses.buildOptions({ starterShopId: 'home', restoredHouses: {}, discovered: mem(5) }, plainHouse, 9)) {
     if (r.ranked) assert.truthy(Number.isInteger(r.tier) && r.tier >= 1, `${r.key} carries its numeric rank`);
     else assert.falsy(r.tier, `${r.key} has no rank`);
   }
@@ -120,6 +120,18 @@ test('buildOptions: the catalogue unlocks by how many wrecks already stand', () 
   assert.eq(Houses.buildOption('petshop').solo, 'pet'); assert.eq(Houses.buildOption('bookshop').solo, 'book');
   assert.eq(Houses.BUILD_OPTIONS[1].key, 'wizard', 'the tower\'s row sits right after the House so canon leads the type screen');
   assert.eq(Shops.roleLabel('turret'), 'Turret');
+});
+
+test('first Home: an older save with repairs but no Home claims its next wreck', () => {
+  const save = { restoredHouses: { prior: 'plain', forge: 'blacksmith' } };
+  const site = { kind: 'house', tier: 9, id: 'new-site' };
+  const options = Houses.buildOptions(save, site);
+  assert.eq(options.length, 1);
+  assert.truthy(options[0].playerHome);
+  assert.eq(Houses.restoreAs(save, site, 'workshop'), null);
+  assert.truthy(Houses.restoreAs(save, site, options[0].key).playerHome);
+  assert.eq(save.starterShopId, site.id);
+  assert.eq(save.restoredHouses.prior, 'plain');
 });
 
 test('ranks: one card per rank the memory ladder has unlocked — T2 at five memories, a rank every five, T7 at thirty', () => {
@@ -147,7 +159,7 @@ test('ranks: one card per rank the memory ladder has unlocked — T2 at five mem
 test('buildCost: the House ladder, stones per tier for shops, a flat five for a turret', () => {
   const save = { restoredHouses: {}, discovered: { 'memory:0': 1, 'memory:1': 1, 'memory:2': 1, 'memory:3': 1, 'memory:4': 1 } };
   const h = { kind: 'house', tier: 9, id: 'h' };
-  const by = (key, order = 9) => Houses.buildOptions(save, h, order).find((r) => r.key === key);
+  const by = (key, order = 9) => Houses.buildOptions({ starterShopId: 'home', ...save }, h, order).find((r) => r.key === key);
   assert.eq(Houses.buildCost(save, h, by('plain')).qty, Houses.wreckRestoreCost(save, h).qty, 'a House is the ladder');
   assert.eq(Houses.buildCost(save, h, null).qty, Houses.wreckRestoreCost(save, h).qty, 'no card: the ladder');
   assert.eq(JSON.stringify(Houses.BUILD_ROCKS_PER_TIER), JSON.stringify({ trader: 2, shop: 3, blacksmith: 4 }));
@@ -235,7 +247,7 @@ test('buildTypes: the catalogue grouped by type in table order — a row per ope
   assert.eq(Houses.typeKey(by['shop:seed'].ranks[1]), 'shop:seed');
   assert.eq(Houses.typeKey(Houses.buildOption('petshop')), 'petshop');
   // The wizard's tower sits right after the House while its story offers it.
-  const story = { restoredHouses: Object.fromEntries(Array.from({ length: 29 }, (_, i) => ['w' + i, 'plain'])), discovered: {} };
+  const story = { starterShopId: 'w0', restoredHouses: Object.fromEntries(Array.from({ length: 29 }, (_, i) => ['w' + i, 'plain'])), discovered: {} };
   const so = types(story);
   assert.eq(so[0], 'plain'); assert.eq(so[1], 'wizard', 'canon leads the type screen');
   assert.eq(Houses.offerCards, undefined, 'the slotted offer window is gone');
@@ -246,7 +258,7 @@ test('buildTypes: the catalogue grouped by type in table order — a row per ope
 });
 
 test('buildOptions: the T1 Blacksmith card is suggested until the lane has a smithy', () => {
-  const by = (save, key, order = 9) => Houses.buildOptions(save, plainHouse, order).find((r) => r.key === key);
+  const by = (save, key, order = 9) => Houses.buildOptions({ starterShopId: 'home', ...save }, plainHouse, order).find((r) => r.key === key);
   assert.truthy(by({ restoredHouses: {} }, 'blacksmith:1').suggested({ restoredHouses: {} }));
   const five = { restoredHouses: {}, discovered: { a: 1, b: 1, c: 1, d: 1, e: 1 } };
   assert.falsy(by(five, 'blacksmith:2').suggested(five), 'only the T1 card');
@@ -441,7 +453,7 @@ test('workshop restoration persists its role and uses the ordinary wreck price',
 test('castle restoration: nine stone repairs the whole footprint without claiming the quest', () => {
   const key = Array.from({ length: 100 }, (_, i) => `b_${i}_0`).find(k => !Houses.isCitadelKey(k));
   const a = { kind: 'tower', id: 'a', castle: key }, b = { ...a, id: 'b' };
-  const save = SaveState.defaults({});
+  const save = SaveState.defaults({ starterShopId: 'home' });
   Inventory.add(save, 'rubble', 8);
   assert.truthy(Houses.isBuildingWreck(save, a));
   assert.falsy(Houses.restoreCastle(save, a));

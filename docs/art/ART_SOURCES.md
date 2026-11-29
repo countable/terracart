@@ -154,7 +154,8 @@ are recorded separately in `opening_frames`. The book page and title splash
 retain their special-purpose shapes. Copy belongs below the art; no text zone is baked in.
 
 `node tools/gen_story_art.js --reprocess <key>` exports an approved master
-losslessly at its recorded runtime width, without another palette conversion.
+at its recorded runtime width, without another palette conversion. The wake-up
+pair uses quality-85 WebP for the mobile opening. Other approved masters export losslessly.
 A missing approved master is an error, never a fallback to an older image.
 For new edits, follow [the art direction brief](art-direction-brief.md) and use
 the unchanged masters listed in [story-style-references.json](story-style-references.json).

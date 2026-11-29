@@ -143,7 +143,7 @@
     });
   });
 
-  test('starter arrow: "Rebuild a neighbour" points at the nearest wreck', () => {
+  test('starter arrow: "Rebuild your home" points at the nearest wreck', () => {
     const cost = __starterArrow._wreckRestoreCost(null);
     const wreck = (cx, cy, id, tier) => Object.assign(
       { kind: 'house', id, tier: tier ?? 9 }, cellCentre(cx, cy));
@@ -165,7 +165,7 @@
     });
   });
 
-  test('starter arrow: "Rebuild a neighbour" without the materials points at the crates', () => {
+  test('starter arrow: "Rebuild your home" without the materials points at the crates', () => {
     const scene = makeScene({ save: { inv: [] } });
     const wreck = Object.assign({ kind: 'house', id: 'h_target', tier: 9 }, cellCentre(5, 5));
     withTiles([wreck, crate(8, 8, 1)], () => {
@@ -206,19 +206,11 @@
     });
   });
 
-  test('starter arrow: "Cash out at Home" points at the trail anchor', () => {
-    const anchor = { x: 140, y: 210 };
-    const scene = makeScene({ save: { starterCratesAt: anchor } });
-    withTiles([crate(2, 2, 1)], () => {
-      const g = scene._starterGuidanceGoal(STEP.sell);
-      assert.eq(g.x, anchor.x, 'Home (x)');
-      assert.eq(g.y, anchor.y, 'Home (y)');
-      // No frozen anchor → the projection origin is Home (same resolution
-      // rule as _slimeFreeZone).
-      const bare = makeScene({ startWorldM: { x: 70, y: 70 } });
-      const g2 = bare._starterGuidanceGoal(STEP.sell);
-      assert.eq(g2.x, 70, 'falls back to startWorldM (x)');
-      assert.eq(g2.y, 70, 'falls back to startWorldM (y)');
-    });
+  test('starter arrow: selling points to the repaired Home away from the starting supplies', () => {
+    const home = { x: 140, y: 210 };
+    const scene = makeScene({ save: { starterCratesAt: cellCentre(1, 1) }, homeWorldPos: () => home });
+    assert.eq(scene._starterGuidanceGoal(STEP.sell), home);
+    scene.homeWorldPos = () => null;
+    assert.eq(scene._starterGuidanceGoal(STEP.sell), null);
   });
 })();

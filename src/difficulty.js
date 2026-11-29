@@ -19,7 +19,7 @@
     [EASY]: {
       id: EASY,
       label: 'Easy mode',
-      blurb: 'Guided steps, supply crates, a quiet home.',
+      blurb: 'Guided steps, supply crates, a quiet starting area.',
       // ── Tutorial ──
       tutorial: true,           // starter ladder chip + green rim dot + step rewards
       starterCrates: true,      // the supply-crate trail (seeds, rockfruit, wood)
@@ -45,12 +45,12 @@
       // figure, up to LAIR_MAX_PER_STRUCTURE).
       lairGuardMax: 2,
       // THE QUIET HOME: a garrison guard of anything but the plain slime
-      // whose ruin sits within this many metres of THIS player's Home is
+      // whose ruin sits within this many metres of this player's start is
       // hidden for them (EnemySpawns.surfaceActive — the same per-player
       // "hide, never re-roll" lane as the pest amnesty). The ruin is still
       // held for everyone else (and the safe area, EnemySpawns.homeAllows,
       // hides it near Home in every mode when it is too strong); a wreck's
-      // slimes stay. 0 = off. Metres, off the live Home.
+      // slimes stay. 0 = off.
       quietHomeM: 350,
       // ── Economy ──
       buyMul: 1,                // over buyMarkupRange — the trader / castle markup

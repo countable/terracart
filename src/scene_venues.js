@@ -1071,7 +1071,6 @@ class SceneVenues {
 
   homeWorldPos() {
     if ((this.depth || 0) !== 0) return null;
-    this.ensureStarterShopId();
     const homeId = this.save.starterShopId;
     if (!homeId) return null;
     const st = this.save.starterTrailer;
@@ -1182,7 +1181,7 @@ class SceneVenues {
   }
 
   // Shared nonmutating site search for placement and move confirmation.
-  _newHomeSite(x, y, heading = 0, searchLoaded = false) {
+  _newHomeSite(x, y, heading = 0) {
     const at = worldMetersToAbsCell(this, x, y);
     const offset = HomeArea.placementOffsets(heading).wagon;
     for (let r = 0; r <= 3; r++) {
@@ -1193,44 +1192,47 @@ class SceneVenues {
         if (this._homeSiteClear(m.x, m.y)) return m;
       }
     }
-    // Initial Home must not disappear because the immediate surroundings are
-    // paved or flooded. Search all ready surface tiles for the nearest legal
-    // footing; moves keep their local search so they cannot jump far away.
-    let best = null, bestDistance = Infinity;
-    if (searchLoaded) for (const [key, entry] of WorldGen.tileCache) {
-      if (!entry?.grid || (entry.depth || 0) !== 0
-          || (entry.status && entry.status !== 'ready')) continue;
-      const [, tx, ty] = key.split('/').map(Number);
-      const n = entry.cellsPerEdge || this.cellsPerTile;
-      for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) {
-        const mx = tx * this.tileEdgeM + (ix + 0.5) * this.cellM;
-        const my = ty * this.tileEdgeM + (iy + 0.5) * this.cellM;
-        const distance = (mx - x) ** 2 + (my - y) ** 2;
-        if (distance >= bestDistance || !this._homeSiteClear(mx, my)) continue;
-        best = { x: mx, y: my }; bestDistance = distance;
-      }
-    }
-    return best;
+    return null;
   }
 
-  // Adopt a nearby building as-is. Only open starts receive a new 2×2 Home.
-  // Both initial placement and "Move Home here" use this path.
-  _placeHome(x, y, heading = 0, searchLoaded = false) {
+  // Claim the exact wreck that was repaired. Mapped houses already own
+  // their cells. A provisioned wreck needs a footprint at its saved seat.
+  _finishHomeRepair(house) {
+    const { id, x, y, tier, address } = house;
+    const { tx, ty } = worldMetersToTile(this, x, y);
+    const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
+    const adopted = !!entry?.buildingShapes?.some(shape => shape.key === id);
+    const site = { id, x, y, tier, address, adopted };
+    if (!adopted) {
+      site.door = this._homeDoorSideToStreet(x, y) || HomeArea.doorSide();
+      if (!this._homeSiteClear(x, y)) site.singleCell = true;
+    }
+    this.save.starterTrailer = site;
+    if (!adopted) this._stampHomeFootprint(site);
+    this._starterTrailerObj = null;
+    this.ensureStarterTrailerObject();
+    this.ensureHomeElevatorObject();
+    Furniture.recompute(this);
+  }
+
+  // Move an established Home to a nearby building or a clear 2×2 site.
+  _placeHome(x, y, heading = 0) {
     const existing = this._nearbyHomeBuilding(x, y);
     if (existing && Object.values(this.save.npcHomes || {}).some(home => home.houseId === existing.id)) return false;
-    const wagon = existing ? null : this._newHomeSite(x, y, heading, searchLoaded);
+    const wagon = existing ? null : this._newHomeSite(x, y, heading);
     if (!existing && !wagon) return false;
     this.save.homeFirepit = null;
     this.save.homeFirepitPending = true;
     this.save.homePlacementHeading = heading;
     this._homePosMemo = null;
     if (existing) {
-      this.save.starterShopId = existing.id;
-      this.save.starterTrailer = existing._homeFootprint
-        ? { id: existing.id, x: existing.x, y: existing.y, tier: existing.tier, adopted: true } : null;
+      const { id, x, y, tier, address } = existing;
+      this.save.starterShopId = id;
+      this.save.starterTrailer = { id, x, y, tier, address, adopted: true };
       this._starterTrailerObj = null;
       this.ensureStarterTrailerObject();
     } else this._makeStarterTrailer(wagon.x, wagon.y);
+    this.ensureHomeElevatorObject();
     Furniture.recompute(this);
     return true;
   }
@@ -1238,9 +1240,6 @@ class SceneVenues {
   // A real compass reading unlocks placement once per save. Heading changes
   // never move the saved layout after its initial placement.
   _onFirstCompass() {
-    if (!Number.isFinite(this._homeInitialHeading) && Number.isFinite(this._deviceCompass?.deg)) {
-      this._homeInitialHeading = this._deviceCompass.deg;
-    }
     if (this.save.homeCompassDetected) return;
     this.save.homeCompassDetected = true;
     this.save.homeFirepitPending = true;
@@ -1423,8 +1422,8 @@ class SceneVenues {
         // The 2×2 footprint's centre lies half a cell northwest of its anchor.
         this._starterTrailerObj = { kind: 'house', x: st.x, y: st.y,
           tier: st.tier, id: st.id, address: st.address, _synthetic: true, _homeFootprint: !!st.adopted,
-          footDx: st.adopted ? 0 : (HomeArea.HOUSE.minCell + HomeArea.HOUSE.maxCell) / 2,
-          footDy: st.adopted ? 0 : (HomeArea.HOUSE.minCell + HomeArea.HOUSE.maxCell) / 2 };
+          footDx: st.adopted || st.singleCell ? 0 : (HomeArea.HOUSE.minCell + HomeArea.HOUSE.maxCell) / 2,
+          footDy: st.adopted || st.singleCell ? 0 : (HomeArea.HOUSE.minCell + HomeArea.HOUSE.maxCell) / 2 };
       }
       const obj = this._starterTrailerObj;
       const { tx, ty } = worldMetersToTile(this, obj.x, obj.y);
@@ -1449,8 +1448,9 @@ class SceneVenues {
   // centre carries the ring, so the walls are drawn once.
   _stampHomeFootprint(st) {
     const hc = worldMetersToAbsCell(this, st.x, st.y);
-    const stamp = `${st.id}@${hc.cellIX},${hc.cellIY}:2x2`;
-    const { minCell, maxCell } = HomeArea.HOUSE, t = {};
+    const minCell = st.singleCell ? 0 : HomeArea.HOUSE.minCell;
+    const { maxCell } = HomeArea.HOUSE, t = {};
+    const stamp = `${st.id}@${hc.cellIX},${hc.cellIY}:${minCell}`;
     const byTile = new Map();
     for (let dy = minCell; dy <= maxCell; dy++) for (let dx = minCell; dx <= maxCell; dx++) {
       const c = absCellOffset(this, hc.cellIX, hc.cellIY, dx, dy);
@@ -1479,9 +1479,9 @@ class SceneVenues {
       if (e.clearedShapes) e.clearedShapes = e.clearedShapes.filter(sh => sh.key !== st.id);
       if (rec.centre) {
         const ox = rec.tx * this.tileEdgeM, oy = rec.ty * this.tileEdgeM;
-        const ring = HomeArea.houseRingM(st.x, st.y, this.cellM);
+        const ring = HomeArea.houseRingM(st.x, st.y, this.cellM, minCell);
         const door = HomeArea.doorPointM(st.x, st.y, this.cellM,
-          st.door || HomeArea.doorSide(this.save.homePlacementHeading || 0));
+          st.door || HomeArea.doorSide(this.save.homePlacementHeading || 0), minCell);
         e.buildingShapes.push({
           ring: Float32Array.from(ring.flatMap(p => [p.x - ox, p.y - oy])),
           tier: WorldGen.T.BUILDING, key: st.id, home: true,
@@ -1676,8 +1676,7 @@ class SceneVenues {
     }
   }
 
-  // Where Home stands, without resolving it (homeWorldPos resolves through
-  // ensureStarterShopId, which calls back in here): the trailer record, or
+  // The saved Home anchor, or for an older save without one,
   // the adopted house wherever it is loaded.
   _homeFootingAnchor() {
     const id = this.save.starterShopId;
@@ -1743,6 +1742,10 @@ class SceneVenues {
   // current coins, capped at $500 — always affordable by construction, so the
   // dialog never needs a can't-afford state; it just shows the price.
   confirmMoveHomeTrailer() {
+    if (!this.save.starterShopId) {
+      this.showMessageModal({ title: 'Move Home', body: 'Repair a wreck to build your Home first.' });
+      return;
+    }
     // The trailer lives on the surface (ensureStarterTrailerObject is
     // depth-0-only), so relocating from inside a cave would silently target
     // the surface spot above the player. Refuse with an explanation instead.
@@ -1800,6 +1803,7 @@ class SceneVenues {
   // synthetic trailer (it moves). Surface-only — the confirm above guards
   // depth.
   moveHomeTrailerHere(x, y) {
+    if (!this.save.starterShopId) return false;
     const p = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : playerWorldM(this);
     if (this._homeFootingAt(p.x, p.y)?.blocked) return false;
     this._unstampHomeFootprint();
@@ -1814,7 +1818,6 @@ class SceneVenues {
     }
     // playerM → absolute world metres (the space every object's x/y lives in).
     if (!this._placeHome(p.x, p.y)) return false;
-    this._starterShopOk = true;
     return true;
   }
 

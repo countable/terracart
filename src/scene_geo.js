@@ -123,15 +123,16 @@ class SceneGeo {
     // create()) — a dialog stacked under it is a dialog nobody reads. A later fix
     // re-offers it.
     if (!this._bootOverlayGone) return;
-    const d = Math.hypot(fix.x, fix.y);
+    const start = HomeArea.startPosition(this);
+    if (!start) return;
+    const d = Math.hypot(this.startWorldM.x + fix.x - start.x, this.startWorldM.y + fix.y - start.y);
     if (!(d >= ORIGIN_STRANDED_M)) return;
     this._strandedWarned = true;
     this.showMessageModal({
       title: 'Your farm is somewhere else',
-      body: `This game was built around the default map — ${Math.round(d / 1000)} km from where you are `
-          + `standing. Its first GPS fix didn't arrive in time to anchor the world on you.\n\n`
-          + `You can walk around here, but Home, your starter crates and the objective arrow all point `
-          + `back there.\n\nTo rebuild the farm where you are: ☰ menu › Reset this game.`,
+      body: `You are ${Math.round(d / 1000)} km from where this game started. Your starter supplies `
+          + `and farm are back there. You can keep exploring here or start again at this location `
+          + `from the ☰ menu under Reset this game.`,
       okLabel: 'Got it',
     });
   }
@@ -484,16 +485,10 @@ class SceneGeo {
     if (this.gpsWatchId != null) return;
     this.gpsAvailable = true;
     this._eggHatchTracker = null;
-    // Safety net: if no fix ever arrives, stop waiting for home capture after
-    // 2 min so the start flow falls back to the default origin rather than hang.
-    // Generous on purpose: a cold GPS start indoors routinely takes 30-60 s, and
-    // giving up early permanently anchors the save at the default home (the
-    // starter-chest trail then spawns half a world from the player). While capture
-    // is pending nothing is placed or adopted (ensureStarterShopId waits).
-    // Armed here — not in create() — so the clock starts when GPS actually starts
-    // watching. The net only lets the WORLD get on with it (_homeCapturePending);
-    // _homeCaptureArmed stays set, so a fix that lands at 3 minutes still becomes
-    // this save's home as long as nothing has been placed yet.
+    // After two minutes without a fix, make the starting area playable at
+    // the default map origin. A late fix can still replace this provisional
+    // location until the player commits to it. Start the clock with the GPS
+    // watch, after the opening story and location prompt.
     if (this._homeCapturePending && !this._homeCaptureTimer) {
       this._homeCaptureTimer = setTimeout(() => {
         if (!this._homeCapturePending) return;
@@ -501,9 +496,7 @@ class SceneGeo {
         // Placement unblocked — this save carries on at the current (default)
         // origin, so freeze the starter crate trail there now. The spawn
         // tile usually rasterized minutes ago, so this retro-places it.
-        if (!this.save.home && !this.save.starterShopId) {
-          this._setStarterCratesAt(this.startWorldM.x, this.startWorldM.y);
-        }
+        this._setStarterCratesAt(this.startWorldM.x, this.startWorldM.y);
       }, 120000);
     }
     // One watch per page, shared through Geo (src/geo.js) — index.html's
@@ -551,12 +544,15 @@ class SceneGeo {
               try { sessionStorage.setItem('terracart.skipSafety', window.__compassPerm || 'granted'); } catch (_) {}
               location.reload(); return;
             }
-            // write/readback failed — don't loop; carry on with current origin.
+            // Keep this projection if the capture could not be persisted.
+            delete this.save.home;
           }
           // Project the fix the way the MAP is projected (coords.js lonLatToLocalM —
           // exact Web-Mercator), not with a flat metres-per-degree approximation, which
           // only agrees with the map at the origin.
           const fix = lonLatToLocalM(this, longitude, latitude);
+          this._homeCapturePending = false;
+          this._setStarterCratesAt(this.startWorldM.x + fix.x, this.startWorldM.y + fix.y);
           this._applyGpsFix(fix);
         },
         err => {
@@ -581,9 +577,7 @@ class SceneGeo {
             // No GPS for this save — it plays out at the current (default)
             // origin, so freeze the starter crate trail there (retro-places
             // onto the already-rasterized spawn tile).
-            if (!this.save.home && !this.save.starterShopId) {
-              this._setStarterCratesAt(this.startWorldM.x, this.startWorldM.y);
-            }
+            this._setStarterCratesAt(this.startWorldM.x, this.startWorldM.y);
           }
         }
       );

@@ -82,13 +82,14 @@
   }));
 
   test('starter introductions: one reachable wreck beyond the safe area holds a single thief until the first weapon is chosen', () => fixture((scene, entry) => {
+    scene.homeWorldPos = () => ({ x: anchor.x + 410, y: anchor.y });
     wreck(entry, 'too_near', anchor.x + 250, anchor.y);
     wreck(entry, 'onward', anchor.x + 410, anchor.y);
     const originalSid = Lairs.structureKey(0, 0, Math.floor((anchor.x + 410) / CELL), Math.floor(anchor.y / CELL));
     entry.creatures.push({ kind: 'slime', id: 'old_guard', lair: originalSid });
     entry._lairResident = new Set([originalSid]);
     Starter.tickIntroductions(scene);
-    assert.eq(scene.save.starter.thiefWreck?.key, 'onward', 'quiet Home still excludes the nearer wreck');
+    assert.eq(scene.save.starter.thiefWreck?.key, 'onward', 'the quiet area measures from the initial GPS even when Home stands elsewhere');
     assert.falsy(entry.creatures.some(c => c.id === 'old_guard'), 'reservation removes an already awake ordinary garrison');
     assert.falsy(entry._lairResident.has(originalSid), 'the old resident claim cannot duplicate the authored one');
     const index = Lairs.buildIndex(entry, 0, 0, CELL, EDGE);

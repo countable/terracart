@@ -12,7 +12,7 @@ const NPC = (() => {
   // sell, the MASON talks wrecks off the restoration ledger, the LAMPLIGHTER
   // reads the street-lamp ledger, the KEEPER tells the story of the zone it
   // stands in (Zones.ZONE_KINDS[kind].keeper — the zone row owns its copy).
-  // The story neighbours by the starting trailer (STORY_ROLES) are placed,
+  // The story neighbours in the starting area (STORY_ROLES) are placed,
   // not drawn, and speak through MemoryStory.npcDialogue.
   // CULTURES: the resident profile (names, colours, roles, shop theme) a
   // neighbour is drawn from, picked by cultureFor() off the ground and any
@@ -362,23 +362,23 @@ const NPC = (() => {
     }
   }
   // THE SAFE AREA'S WARDEN — the one placed neighbour (Starter
-  // placeSafeAreaWarden), standing by the starting trailer on every save. Its
+  // placeSafeAreaWarden), standing in the starting area on every save. Its
   // one line is the explanation for EnemySpawns.homeAllows: near Home only
   // weak monsters are ever met, and nobody knows why (the bible: memory 30
   // answers it). The one owner of that sentence; MemoryStory.npcDialogue
   // closes the warden's first talk with it.
   const WARDEN_LINE = '“It’s less dangerous around here. Almost as if danger is afraid to come near.”';
-  // THE STORY NEIGHBOURS — placed by the starting trailer (Starter
+  // THE STORY NEIGHBOURS — placed in the starting area (Starter
   // placeSafeAreaWarden seats them in this order, the warden first so its
   // seat never moves). What each says is MemoryStory.npcDialogue's, by act:
   // the WITNESS tells of the night the Warmonger took the roofs, the
-  // WANDERER has no home until the next restoration after you meet them,
+  // WANDERER may move into a delivered house once you meet them,
   // the BELIEVER lauds the wise wizard and the tower that might bring him back.
   // `minMemories` is WHEN each one is here (storyNeighbourDue): on a new save
   // the wanderer, Tilly, is the one neighbour on screen; the others come in
   // as the past does, at that many recovered memories (MemoryStory.total) —
   // the warden at three, the survivor at six, the believer at nine (Oct 2026,
-  // owner's call). `arrives: 'rescue'` keeps a row off the trailer: the
+  // owner's call). `arrives: 'rescue'` keeps a row out of the starting area: the
   // survivor arrives through StoryEncounters, hunted by a goblin archer, and
   // stays where she was saved. `name` is the character's own; each named
   // neighbour wears its own untinted sheet (SpriteLayout.NPC_SHEETS `role`
@@ -392,7 +392,7 @@ const NPC = (() => {
   // assigns her a restored house.
   //   THE MINER, Cobb, `arrives: 'underground'`: lost in the shafts under
   // the lane since before the Breaking (LostMiner seats him on the first
-  // level down), due by the trailer only once the player has found him
+  // level down), due in the lane only once the player has found him
   // there (storyNeighbourDue reads LostMiner.found), never by memory count.
   const CHILD_SCALE = 0.77;
   const STORY_ROLES = {
@@ -423,8 +423,8 @@ const NPC = (() => {
   }
 
   // Memories bring two ordinary neighbours back per tile. Waiting people
-  // have fixed, evenly spread wander centres in the starting area, preferring
-  // Home over any restored roof. Away from Home they wait near restoration;
+  // have fixed, evenly spread wander centres around the first GPS fix.
+  // Away from the starting area they wait near restoration;
   // that waiting anchor never owns a house. Keepers stay in their named zones.
   // A successful delivery opens one restored plain house after a short delay;
   // only a live, unhoused neighbour may move in. Assigned identities and safe
@@ -441,45 +441,29 @@ const NPC = (() => {
     }
     return ids;
   }
-  // What a returning resident can come back to on this tile: Home, and the
-  // restored houses, in a stable order (Home first, then by id).
+  // Returning neighbours prefer the starting area, then restored buildings.
   function anchorsIn(scene, entry, tx, ty) {
     const tx0 = tx * scene.tileEdgeM, ty0 = ty * scene.tileEdgeM;
     const inside = (x, y) => x >= tx0 && x < tx0 + scene.tileEdgeM && y >= ty0 && y < ty0 + scene.tileEdgeM;
     const anchors = [];
-    const home = scene.homeWorldPos?.();
-    if (home && inside(home.x, home.y)) anchors.push({ key: '', x: home.x, y: home.y, home: true });
+    const start = scene.save.starterCratesAt || scene._starterTrailAnchor?.();
+    if (start && inside(start.x, start.y)) anchors.push({ key: '', x: start.x, y: start.y, start: true });
     for (const o of (entry.objects || [])) {
-      if (o.kind !== 'house' || !scene.save.restoredHouses?.[o.id] || (home && o.id === home.id)) continue;
-      anchors.push({ key: String(o.id), x: o.x, y: o.y, home: false });
+      if (o.kind !== 'house' || !scene.save.restoredHouses?.[o.id] || o.id === scene.save.starterShopId) continue;
+      anchors.push({ key: String(o.id), x: o.x, y: o.y });
     }
     anchors.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     return anchors;
-  }
-  // WAITING FOR A ROOF: an unhoused neighbour waits
-  // OUTSIDE Home's ring, pinned far enough off that its stroll (WANDER_CELLS)
-  // never carries it onto the doorstep, and within LINGER_CELLS beyond that.
-  // The band is read off scene.inHomeRing, the ring's one owner: a seat
-  // holds when stepping WANDER_CELLS toward Home stays out of the ring and
-  // stepping WANDER_CELLS + LINGER_CELLS lands in it.
-  function homeWaitBand(scene, home, cellM) {
-    let ringCells = 0;
-    while (ringCells < 64 && scene.inHomeRing(home.x + (ringCells + 1) * cellM, home.y)) ringCells++;
-    const toward = (x, y, cells) => {
-      const d = Math.hypot(home.x - x, home.y - y) || 1, k = Math.min(1, cells * cellM / d);
-      return scene.inHomeRing(x + (home.x - x) * k, y + (home.y - y) * k);
-    };
-    return { reach: ringCells + WANDER_CELLS + LINGER_CELLS + 1,
-      holds: (x, y) => !toward(x, y, WANDER_CELLS) && toward(x, y, WANDER_CELLS + LINGER_CELLS) };
   }
   function lingerSeat(scene, entry, tx, ty, r, anchors, occupied, spawnOpts) {
     const N = entry.cellsPerEdge, cellM = scene.tileEdgeM / N;
     const tx0 = tx * scene.tileEdgeM, ty0 = ty * scene.tileEdgeM;
     const rng = WorldGen.makeRng(fnv1a(`${r.id}:return`));
-    const a = anchors.find(a => a.home) || anchors[Math.floor(rng() * anchors.length)];
+    const a = anchors.find(a => a.start) || anchors[Math.floor(rng() * anchors.length)];
     const ax = Math.floor((a.x - tx0) / cellM), ay = Math.floor((a.y - ty0) / cellM);
-    const ring = a.home && scene.inHomeRing ? homeWaitBand(scene, a, cellM) : null;
-    const reach = ring ? ring.reach : LINGER_CELLS;
+    const inner = HOME_R + WANDER_CELLS;
+    const outer = inner + LINGER_CELLS;
+    const reach = a.start ? outer + 1 : LINGER_CELLS;
     const reserved = new Set(Object.entries(scene.save.npcVillagePins || {}).filter(([id]) => id !== r.id)
       .map(([, p]) => `${Math.floor((p.x - tx0) / cellM)},${Math.floor((p.y - ty0) / cellM)}`));
     const cells = [];
@@ -489,11 +473,14 @@ const NPC = (() => {
         if (Combat.faunaBlocksCell(entry.grid[cy * N + cx])) continue;
         if (!WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'npc')) continue;
         const x = tx0 + (cx + 0.5) * cellM, y = ty0 + (cy + 0.5) * cellM;
-        if (ring && !ring.holds(x, y)) continue;
+        if (a.start) {
+          const distance = Math.hypot(x - a.x, y - a.y) / cellM;
+          if (distance <= inner || distance > outer) continue;
+        }
         cells.push({ x, y, cx, cy, anchorKey: a.key });
       }
     }
-    if (a.home) return spreadSeat(cells, entry.creatures, cellM, a);
+    if (a.start) return spreadSeat(cells, entry.creatures, cellM, a);
     return cells.length ? cells[Math.floor(rng() * cells.length)] : null;
   }
   // Maximise the distance between fixed wander centres. Existing pins never
@@ -563,7 +550,7 @@ const NPC = (() => {
       if (stayed.has(r.id)) seat = { x: r.x, y: r.y };
       else {
         if (i >= due) return;
-        if (!anchors) anchors = anchorsIn(scene, entry, tx, ty).filter(a => a.home || !housed.has(a.key));
+        if (!anchors) anchors = anchorsIn(scene, entry, tx, ty).filter(a => a.start || !housed.has(a.key));
         if (!anchors.length) return;
         const pin = scene.save.npcVillagePins?.[r.id];
         if (pin) {
@@ -643,17 +630,17 @@ const NPC = (() => {
   // offerHome (the dialog's "(offer home)") makes new ones.
   function housingSurvey(scene) {
     const homes = scene.save.npcHomes ||= {};
-    const invalid = new Set(), playerHome = scene.homeWorldPos?.();
+    const invalid = new Set(), playerHomeId = scene.save.starterShopId;
     const survey = { homes, tiles: [], houses: new Map(), live: new Map(), claimed: null, dirty: false };
     for (const [id, record] of Object.entries(homes)) {
-      if (!record.houseId || (record.houseId !== playerHome?.id
+      if (!record.houseId || (record.houseId !== playerHomeId
         && scene.save.restoredHouses?.[record.houseId] === 'plain'
         && Delivery.isSatisfied(scene.save, { id: record.houseId }))) continue;
       delete record.houseId; delete record.houseX; delete record.houseY;
       invalid.add(id); survey.dirty = true;
     }
     const hasDeliveredHouse = Object.keys(scene.save.restoredHouses || {}).some(id =>
-      id !== playerHome?.id && scene.save.restoredHouses[id] === 'plain' && Delivery.isSatisfied(scene.save, { id }));
+      id !== playerHomeId && scene.save.restoredHouses[id] === 'plain' && Delivery.isSatisfied(scene.save, { id }));
     for (const [key, entry] of WorldGen.tileCacheFor(0)) {
       if (!entry?._spawned || !entry.grid) continue;
       const [, tx, ty] = key.split('/').map(Number), tile = { entry, tx, ty };
@@ -671,7 +658,7 @@ const NPC = (() => {
         survey.live.set(c.id, { c, tile });
       }
       for (const a of hasDeliveredHouse ? anchorsIn(scene, entry, tx, ty) : []) {
-        if (a.home || scene.save.restoredHouses?.[a.key] !== 'plain') continue;
+        if (a.start || scene.save.restoredHouses?.[a.key] !== 'plain') continue;
         const object = entry.objects.find(o => o.id === a.key);
         if (!Delivery.isSatisfied(scene.save, object)) continue;
         survey.houses.set(a.key, { ...a, object, tile });

@@ -207,11 +207,6 @@ class SceneCreate {
       x: this.originPx.x * this.mPerPx,
       y: this.originPx.y * this.mPerPx,
     };
-    // Publish the spawn origin to the home-area hub (home.js) so worldgen can
-    // ask "is this near home?" while building tiles — set before the first
-    // ensureTilesAround() below.
-    if (typeof HomeArea !== 'undefined') HomeArea.setOrigin(this.startWorldM.x, this.startWorldM.y);
-
     this.playerM = { x: 0, y: 0 };
     // Underground depth: 0 = surface, 1,2,… = cave levels below. Persisted in
     // the save so a reload underground stays underground. Point WorldGen at the
@@ -235,39 +230,19 @@ class SceneCreate {
     // Set when the browser told us location is PERMISSION_DENIED. The one
     // thing that stops the game watching for fixes — see _retryGps.
     this._gpsDenied = false;
-    // Home anchoring — a brand-new save with no frozen home adopts the player's
-    // FIRST GPS fix as its permanent origin: startGps captures it, then reloads
-    // so the projection re-inits there. Gated to genuinely fresh saves (no
-    // starter home placed yet): world coords are global + latitude-dependent,
-    // so moving the origin of a save that already placed objects would drift
-    // them. Such saves keep their origin; Reset adopts a new home. No
-    // geolocation / a teleport override / sandbox → no capture (HOME fallback).
-    // Sandbox detection reads the URL directly here: this._sandboxMode isn't
-    // set until Sandbox.install() runs much later in create(), so we'd see
-    // undefined and fail to exclude sandbox sessions from home capture.
+    // A fresh GPS start waits for the first fix. A committed legacy save
+    // missing its starter anchor may record that fix in its existing frame,
+    // but changing the projection would shift every placed object.
     const _sandbox = (typeof Sandbox !== 'undefined' && Sandbox.detect());
     this._homeCapturePending =
-      !_reviewLocation &&
-      !_teleportOverride &&
-      !_saveHome &&
-      !this.save.starterShopId &&
-      !_sandbox &&
+      !_reviewLocation && !_teleportOverride && !_sandbox && !window.__TEST_MODE &&
+      !_saveHome && !this.save.starterCratesAt &&
       (typeof navigator !== 'undefined' && !!navigator.geolocation);
-    // Two flags, because "hold the starter home back until we know where we
-    // are" and "a fix may still become this save's origin" have different
-    // deadlines. Placement can only wait so long (the safety net in startGps
-    // gives up after 2 min and lets the world build at the default origin) —
-    // but the ADOPTION stays armed for as long as nothing has been placed, so
-    // a first fix that takes four minutes on a cold phone still anchors the
-    // save where the player actually is instead of stranding them at the
-    // default home with the map a province away. Anything that puts an object
-    // in the world disarms it (see startGps): from then on the origin is load
-    // bearing and moving it would drift everything already placed.
-    this._homeCaptureArmed = this._homeCapturePending;
-    // A new game opens close on Home and pulls back (HomeArea.INTRO, app.js
-    // _armHomeIntro). "New" is no Home yet; the sandbox builds its own, and
-    // the browser harness taps at 1× screen positions from the first frame.
-    if (!this.save.starterShopId && !_sandbox && !window.__TEST_MODE) this._armHomeIntro();
+    this._homeCaptureArmed = this._homeCapturePending && !this._worldPlaced();
+    const start = _sandbox ? this.startWorldM : this._starterTrailAnchor();
+    HomeArea.setOrigin(start?.x, start?.y);
+    if (!this.save.starterShopId && !this.save.starter?.introduced && !SaveState.hasPlayed(this.save)
+        && !_sandbox && !window.__TEST_MODE) this._armHomeIntro();
     // (The no-fix safety net for home capture is armed in startGps, once
     // GPS is actually watching — sensors now start only after the opening
     // story + the location CTA, so arming it here would count story-reading

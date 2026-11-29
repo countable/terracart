@@ -44,6 +44,14 @@ function plainHouses(n) {
   return rh;
 }
 
+test('houseOrder: repairing and later moving the player Home preserves the first neighbour’s potato', () => {
+  const save = { restoredHouses: { own: 'plain', neighbour: 'plain' }, starterShopId: 'own', firstHomeId: 'own' };
+  assert.eq(Delivery.houseOrder(save, { id: 'own' }), -1);
+  assert.eq(Delivery.houseOrder(save, { id: 'neighbour' }), 0);
+  save.starterShopId = 'somewhere-else';
+  assert.eq(Delivery.wantedProduce(save, { id: 'neighbour' }).join(','), 'potato');
+});
+
 test('houseOrder / isEarly: 0-based index among restored plain houses', () => {
   // Mixed roles; only 'plain' entries count, in insertion order.
   const save = { restoredHouses: { a: 'plain', shop: 'blacksmith', b: 'plain', c: 'plain', d: 'plain' } };

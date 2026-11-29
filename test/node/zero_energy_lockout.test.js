@@ -59,7 +59,7 @@ test('lockout: the trailer instantly floors you at 25%, not a gradual trickle', 
   const block = app.slice(a, b);
   assert.truthy(/const locked = this\._zeroEnergyLocked\(\);/.test(block),
     'the rest block reads the lockout');
-  assert.truthy(/if \(atHome && locked\) \{[\s\S]{0,200}Energy\.set\(this\.save, Energy\.reviveLevel\(maxE\)\);/.test(block),
+  assert.truthy(/if \(locked && \(atHome \|\| this\._atStartingBed\(pWX, pWY\)\)\) \{[\s\S]{0,200}Energy\.set\(this\.save, Energy\.reviveLevel\(maxE\)\);/.test(block),
     'arriving home while locked sets energy straight to a (rounded) quarter of max');
   // The ordinary gradual accrual branch must still exist UNCHANGED for the
   // non-locked case (easy mode, or hard mode once above zero) — rest_work.
@@ -98,4 +98,16 @@ test('lockout: bed refuses zero-energy hard lockout and full energy before prese
     });
     assert.falsy(scene.useFurniture(record));
   }
+});
+
+test('lockout: the starting bed can revive a surface player until the first Home repair', () => {
+  const atBed = liftSceneMethod('_atStartingBed');
+  const scene = { save: { starterCratesAt: { x: 140, y: 210 } }, depth: 0, cellM: 7 };
+  assert.truthy(atBed.call(scene, 143, 210));
+  assert.falsy(atBed.call(scene, 150, 210));
+  scene.depth = 1;
+  assert.falsy(atBed.call(scene, 140, 210));
+  scene.depth = 0;
+  scene.save.starterShopId = 'repaired';
+  assert.falsy(atBed.call(scene, 140, 210));
 });

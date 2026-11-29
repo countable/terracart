@@ -1816,29 +1816,31 @@
     },
     {
       "key": "story_wake",
-      "master_path": "../opening-story-refresh/story_wake.png",
-      "master_sha256": "fae7b8a9bc8c0b518bf5fdd2a0e8d7edd43b2301a4ca43ce5bc73d19ce2874c7",
+      "master_path": "../terracart-opening-ruins/story_wake.png",
+      "master_sha256": "8a861d6720971631fb95433c95261179646a320ced4f29d1602ad6c4b6a5f235",
       "width": 1448,
       "height": 1086,
       "export_width": 1024,
       "export_height": 768,
-      "sha256": "9d01bdd037b41a4cb41334c0b2df0b7fb0d970e8aae1a58caa4006463d11198e",
+      "lossless": false,
+      "sha256": "eb5b58ed643ed5ed0c200debef6e93240f323c8f54c4ca1925ce8984e383ea1f",
       "method": "regenerated",
       "crop": null,
-      "prompt": "Hood waking in bed inside a timber home. Entire face hidden in opaque hood shadow except tiny amber eye glints. Matching subtly blinking animation pair; soft painterly pixels, warm window, copper stove. User-requested eye-glint exception; slow zoom out from eye midpoint 50.5%/42.5%."
+      "prompt": "Hood dozes in a wooden bed under the open sky. The compass sits on the quilt amid roof timbers and fallen masonry. Golden dawn, painterly pixels, wide view."
     },
     {
       "key": "story_wake_frame2",
-      "master_path": "../opening-story-refresh/story_wake_frame2.png",
-      "master_sha256": "1b6eb5d98204fe730fd3918d68df37fb316a022313497a0aa846196d9333d707",
+      "master_path": "../terracart-opening-ruins/story_wake_frame2.png",
+      "master_sha256": "ed47c166e998a73a960d8fc408466e37a746f46c0762127e8525687227877404",
       "width": 1448,
       "height": 1086,
       "export_width": 1024,
       "export_height": 768,
-      "sha256": "b55f492f0fd867734fc94f52ef1743e80d540ddfe82b6d1c8c351107e1e84544",
+      "lossless": false,
+      "sha256": "133d5e16091d845574e35d493b911444bfef5bac340be433e109e5e7f1960896",
       "method": "regenerated",
       "crop": null,
-      "prompt": "Hood waking in bed inside a timber home. Entire face hidden in opaque hood shadow except tiny amber eye glints. Matching subtly blinking animation pair; soft painterly pixels, warm window, copper stove. User-requested eye-glint exception; slow zoom out from eye midpoint 50.5%/42.5%."
+      "prompt": "Hood raises their head, revealing a tiny eye glint. Keep the bed, compass, surrounding rubble and distant ruins aligned with the sleeping pose."
     },
     {
       "key": "story_white_dragon_tower",

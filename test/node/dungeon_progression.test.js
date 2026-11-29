@@ -219,26 +219,36 @@
   });
   test('dungeon progression: the broken elevator is available on L1 with a carved landing', () => {
     const entry = {_spawned: true, objects: []};
-    const scene = {depth: 1, save: {homeElevator: {x: 100,y: 200}},
-      _elevatorHomePosition: () => null, cellAt: () => ({cellIX: 7,cellIY: 8}), dugWallSet: new Set()};
+    const home = {x: 100, y: 200};
+    const scene = {depth: 1, save: {},
+      _elevatorHomePosition: () => home, cellAt: () => ({cellIX: 7,cellIY: 8}), dugWallSet: new Set()};
+    const next = {_spawned: true, objects: []};
     const ensure = liftedMethod('ensureDungeonElevatorObject', {
-      Elevators, WorldGen: {tileKey: () => 'tile', tileCache: new Map([['tile',entry]])},
-      worldMetersToTile: () => ({tx: 0,ty: 0}), cellKeyFromAbsCell: (x,y) => `${x}_${y}`,
+      Elevators, WorldGen: {tileKey: tx => tx, tileCache: new Map([[100,entry],[200,next]])},
+      worldMetersToTile: (s, x) => ({tx: x,ty: 0}), cellKeyFromAbsCell: (x,y) => `${x}_${y}`,
     });
     ensure.call(scene); ensure.call(scene);
     assert.eq(entry.objects.length, 1, 'loading adjacent tiles never duplicates the lift');
     assert.truthy(entry.objects[0].elevator);
     assert.truthy(scene.dugWallSet.has('1:7_8'));
+    home.x = 200;
+    ensure.call(scene);
+    assert.eq(entry.objects.length, 0, 'the former cave tile loses its lift after Home moves');
+    assert.eq(next.objects[0].x, 200);
+    home.y = 210;
+    ensure.call(scene);
+    assert.eq(next.objects.length, 1);
+    assert.eq(next.objects[0].y, 210, 'the cave lift can also move within its tile');
     scene.depth = 4;
     ensure.call(scene);
-    assert.eq(entry.objects.length, 1, 'the lift never appears on a locked lower route');
+    assert.eq(next.objects.length, 1, 'the lift never appears on a locked lower route');
   });
-  test('dungeon progression: home fallback works before a starter shop or memo exists', () => {
+  test('dungeon progression: the lift uses the initial location until Home is rebuilt', () => {
     const fallback = {x: 10,y: 20};
     const position = liftedMethod('_elevatorHomePosition', {
-      WorldGen: {tileCacheFor: () => new Map()}, HomeArea: {worldM: fallback},
+      WorldGen: {tileCacheFor: () => new Map()}, HomeArea,
     });
-    const scene = {save: {}};
+    const scene = {save: {}, startWorldM: fallback};
     assert.eq(position.call(scene), fallback, 'missing IDs must not match an absent memo');
     const crates = {x: 30,y: 40};
     scene.save.starterCratesAt = crates;
@@ -342,7 +352,8 @@
       if (from === to) continue;
       const scene = ropeScene(from);
       scene.save.elevators = {repaired: true, partsFound};
-      scene.save.homeElevator = {x: 123,y: 456};
+      scene._elevatorHomePosition = () => scene.startWorldM;
+      scene.save.homeElevator = {homeKey: Elevators.homeKey(scene.save, scene.startWorldM), x: 123, y: 456};
       const buttons = [];
       const node = label => ({label,style: {},addEventListener(type,handler) { this.click = handler; }});
       scene.makeModalShell = () => ({wrap: {remove() {}},box: {appendChild() {}},mount() {},mkBtn(label) {const button = node(label);buttons.push(button);return button;}});
@@ -353,7 +364,7 @@
       if (!partsFound) {
         assert.falsy(buttons.some(button => button.label === 'Floor 2' || button.label === 'Floor 3'));
       }
-      const destination = buttons.find(button => button.label === (to === 0 ? 'Home' : `Floor ${to}`));
+      const destination = buttons.find(button => button.label === (to === 0 ? 'Starting area' : `Floor ${to}`));
       assert.truthy(destination,`${from} has a menu route to ${to}`);
       destination.click({stopPropagation() {}});
       assert.eq(scene.depth,to,`${from} to ${to}`);

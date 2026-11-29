@@ -26,7 +26,7 @@ const PLAY_TIPS = [
   "Packing list: Antidote. The purple slime's sickness came home with me last time.",
   "A seed in the harvest! I had almost forgotten that the field could give us another spring.",
   "Bring stone to the ruined house. I can still see where the roof belongs.",
-  "The first house we restored became our smithy. I stood outside and listened to the hammer. We had been quiet for so long.",
+  "We mended the roof of the smithy. I stood outside and listened to the hammer. We had been quiet for so long.",
   "I planted by the door and still the deer came in the night, bold as neighbours. Home turns the creatures from my bed, not from my beds.",
   ITEM_GUIDE_TIPS.scarecrow,
   "Observation: merely standing beside a wild slime drains one's strength. Further observation postponed.",

@@ -584,6 +584,9 @@ mechanics.
   retains its fractional bank. Both pass through `_accrueRestEnergy` and
   `Energy.set`. Work/settling pauses, the energy cap, hard-mode quarter-bar
   revival and independent campfire recovery keep their existing rules.
+  Before the first Home repair, a downed hard-mode player can revive within
+  one cell of the opening bed at their starting GPS location. Once repaired,
+  Home takes over that role.
   Luxury milestones at 4/16/36/64/100 each bank one real memory once per save,
   with the normal immediate full heal and lifetime story progression. Pickup
   cannot remove or repeat an earned memory.
@@ -631,11 +634,10 @@ mechanics.
   × `INN_RATE`) with no ledger of its own. The Potion of Time clears the gate
   with the other action gates. Washing Tub clears only `Conditions` debuffs;
   buffs, energy, food cooldown and terrain remain unchanged.
-- Home is `save.starterShopId`: the player's house, placed by `_placeHome`
-  centred one cell north of the player (`HomeArea.WAGON_OFFSET` — the anchor
-  keeps the save's old name) so they start in its doorway row, with an empty
-  firepit two cells due south of its centre (one behind the player)
-  (`FIREPIT_OFFSET`, `save.homeFirepit`; flint lights a fire in it). When a
+- Home is `save.starterShopId`. A new player earns it by repairing a wreck.
+  Its ward, interior, rest and firepit begin at the rebuilt site. The firepit
+  defaults to an open cell south of Home (`FIREPIT_OFFSET`, `save.homeFirepit`).
+  Flint lights a fire in it. When a
   street faces the door (`_homeNearestStreet`), the pit instead stands out
   front between the door and that street, the same two cells past the
   doorstep or closer, never on the road (`HomeArea.firepitCellsToward`). With
@@ -660,17 +662,12 @@ mechanics.
   saved rings move to this southern cell too; a matching surface fire follows
   the ring and retains its state. Cave fires at the same coordinates are
   unaffected.
-  The house is `HomeArea.HOUSE`: a 2×2 footprint around the anchor cell
-  (`inHouse`), stamped into the built tile by `_stampHomeFootprint` as
-  building cells under Home's id with a polygon ring and a doorway on the
-  wall facing the player at placement (`doorSide`, saved as
-  `starterTrailer.door`), so the spawn gate, the tap zone and the overlay see
-  a building; "Move Home here" lifts it again (`_unstampHomeFootprint`).
-  Standing on one of its cells is being inside (`homeInside`; `homeInterior`
-  hands the ring to the renderer — see [rendering](rendering.md)). Older saves
-  may still have an adopted house as Home; it keeps its own footprint and is
-  drawn the same way. Home adopts a nearby building as-is or needs a clear
-  2×2 site. `clearHomeFooting` clears incidental clutter while preserving
+  A mapped wreck keeps its footprint. A provisioned wreck receives a
+  `HomeArea.HOUSE` footprint on open ground, limited to its own cell if a
+  neighbour is blocked. `_stampHomeFootprint` gives it owned building cells,
+  a ring and a doorway for rendering, taps and interior checks (`homeInside`).
+  Moving Home can adopt a nearby building or use a clear 2×2 site.
+  `clearHomeFooting` clears incidental clutter while preserving
   neighbouring buildings and saved furniture; moving Home leaves furniture
   at its saved world cells and recomputes its indoor membership.
 

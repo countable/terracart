@@ -43,6 +43,35 @@
     }
   });
 
+  test('home capture: starter effects wait for a fix and keep its world point through reload', () => {
+    const prev = HomeArea.worldM;
+    let onFix;
+    const geo = { subscribe(fn) { onFix = fn; return 'watch'; } };
+    const Scene = new Function('Geo', 'navigator', '_teleportOverride', 'lonLatToLocalM',
+      SCENE_GEO_SRC + '; return SceneGeo;')(geo, { geolocation: {} }, null, (_s, lon, lat) => ({ x: lon, y: lat }));
+    const scene = Object.assign(new Scene(), {
+      save: {}, startWorldM: { x: 1000, y: 500 }, _homeCapturePending: true,
+      _homeCaptureTimer: 1, depth: 1,
+      _setStarterCratesAt(x, y) { Starter.setStarterCratesAt(scene, x, y); },
+      _trackEggHatch() {}, _trackSpeedGate() {}, _applyGpsFix() {},
+    });
+    try {
+      scene.startGps();
+      assert.eq(Starter.starterTrailAnchor(scene), null);
+      assert.eq(Starter.pestFreeZone(scene, 0, 0), null);
+      assert.eq(EnemySpawns.homeAnchor(scene), null);
+      onFix({ coords: { longitude: 42, latitude: -13 } });
+      assert.falsy(scene._homeCapturePending);
+      scene.save.starterShopId = 'first_repair';
+      onFix({ coords: { longitude: 80, latitude: 50 } });
+      const reopened = { ...scene, save: JSON.parse(JSON.stringify(scene.save)) };
+      assert.eq(Starter.starterTrailAnchor(reopened).x, 1042);
+      assert.eq(EnemySpawns.homeAnchor(reopened).y, 487);
+      assert.truthy(HomeArea.isNear(1042, 487, 0));
+      assert.falsy(HomeArea.isNear(1300, 900));
+    } finally { HomeArea.worldM = prev; }
+  });
+
   test('home capture: the whole kit together still leaves the window open', () => {
     // The realistic shape: the net fired, froze the anchor, and the trail pass
     // carved the plot and provisioned the home in the same call.

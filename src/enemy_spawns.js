@@ -47,8 +47,7 @@
   // Skeleton waits for 1500 m). Distance is from the FROZEN starter anchor —
   // the bands' own origin — to where the foe was GENERATED (its seat, or its
   // ruin), so a foe that chases you home does not vanish mid-fight.
-  //   What this is NOT: the easy-mode QUIET HOME (quietHomeM, below) is a
-  // second, mode-only hide of non-slime guards near the LIVE Home.
+  // Easy's quietHomeM adds a larger guard-free radius around the same start.
   function tierOf(kind) {
     const m = root.Combat && root.Combat.monster ? root.Combat.monster(kind) : null;
     const t = m && m.tier != null ? m.tier : root.EnemyRoster.get(kind)?.tier;
@@ -73,7 +72,7 @@
     return !Number.isFinite(distM) || allowedAt(kind, distM);
   }
   function homeAnchor(scene) {
-    const home = scene?._starterTrailAnchor?.() || scene?.save?.starterCratesAt || scene?.startWorldM;
+    const home = scene?._starterTrailAnchor?.() || HomeArea.startPosition(scene);
     return home && Number.isFinite(home.x) && Number.isFinite(home.y) ? home : null;
   }
   // The first Home circle admits chickens and one wild deer. This is a
@@ -199,9 +198,8 @@
     const anchor = homeAnchor(scene);
     if (feature?.quiet) {
       const quietM = root.Difficulty?.get?.().quietHomeM || 0;
-      const home = quietM > 0 && creature.kind !== 'slime' ? scene?.homeWorldPos?.() : null;
-      if (home && Number.isFinite(home.x) && Number.isFinite(feature.x)
-          && Math.hypot(feature.x - home.x, feature.y - home.y) < quietM) return false;
+      if (quietM > 0 && creature.kind !== 'slime' && anchor
+          && Math.hypot(feature.x - anchor.x, feature.y - anchor.y) < quietM) return false;
     }
     const { x, y } = feature || at;
     return !anchor || !Number.isFinite(x) || !Number.isFinite(y)
@@ -214,12 +212,9 @@
   //   a roster spawn (`_surfaceSpawn`) — night-only rows by day, the pest
   //     amnesty;
   //   a garrison guard (`lair`, lairs.js / zone guards) — the QUIET HOME
-  //     (Difficulty quietHomeM): on easy, nothing but a plain slime is held
-  //     for you within that ring of your Home. A Home effect, so it is off
-  //     the LIVE Home (homeWorldPos, like HOME_R) and there is none without
-  //     one — unlike the safe area, which stays on the frozen starter
-  //     anchor with the tier bands (lairs.test.js pins why). Measured from the RUIN
-  //     (lairX/lairY), so a guard that chases you in does not blink out.
+  //     (Difficulty quietHomeM): easy holds only plain slimes within this
+  //     radius of the starting GPS fix. Measure from the ruin (lairX/lairY)
+  //     so a guard that chases the player into the area stays visible.
   // Stamps `_surfaceInactive`, which the draw, the AI and Combat.isEnemy read.
   // Traffic at dusk suppresses generated ambient residents at their fixed
   // seats. It spends no replacement budget and never moves them elsewhere.
@@ -415,7 +410,7 @@
       && Math.hypot(o.x - x, o.y - y) <= clearM);
   }
   const caveContextAt = (entry, tx, ty, cx, cy, depth) => root.EnemyHabitats.caveAt(entry, tx, ty, cx, cy, depth);
-  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, legacyCaveDefeats, ELITE_STAIR_CLEAR_CELLS, rollsElite };
+  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, legacyCaveDefeats, ELITE_STAIR_CLEAR_CELLS, rollsElite };
   root.EnemySpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

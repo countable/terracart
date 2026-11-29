@@ -822,7 +822,7 @@
     assert.truthy(/return Shops\.lineFor\(this\.save, house\);/.test(SCENE_SRC), 'shopLine reads lineFor');
     assert.falsy(/Shops\.themeAt\(Shops\.shopOrder/.test(SCENE_SRC), 'and nothing reads the cycle directly');
     // A save past the slot before the bookshop existed: no old shop is re-labelled.
-    const old = { restoredHouses: {} };
+    const old = { starterShopId: 'starter_trailer', restoredHouses: {} };
     for (let i = 0; i < 20; i++) old.restoredHouses['o' + i] = i % 2 ? 'shop' : 'plain';
     assert.eq(Shops.lineFor(old, { id: 'o15' }).theme, Shops.themeAt(Shops.shopOrder(old, { id: 'o15' })).theme, 'no old shop is re-labelled');
     assert.eq(Houses.restoreAs(old, h('n'), 'bookshop').key, 'bookshop');

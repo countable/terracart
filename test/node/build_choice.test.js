@@ -44,7 +44,7 @@ test('build choice: the type first, then the rank where more than one is open, e
       (tier) => `quality-${tier}`, () => {}, () => 'NEW', '#7c9');
   let modal;
   const scene = {
-    save: { restoredHouses: { first: 'plain' } },
+    save: { starterShopId: 'home', restoredHouses: { first: 'plain' } },
     showOfferModal: (offer) => { modal = offer; },
     iconSpanHTML: () => '', worldIconHTML: () => '', flash() {},
     _clampSelSlot() {}, _houseBlastGeometry: () => ({ x: 0, y: 0 }),
@@ -86,13 +86,13 @@ test('build choice: the type first, then the rank where more than one is open, e
   assert.eq(cost.id, 'wood', 'a T1 smithy is paid in the T1 ore (barForTier)');
   assert.eq(stock.wood, 100 - cost.qty, 'the picked rank is the one charged');
   assert.eq(stock.magic_hammer, 1, 'plain Restore keeps the hammer');
-  scene.save = { restoredHouses: { first: 'plain' } };
+  scene.save = { starterShopId: 'home', restoredHouses: { first: 'plain' } };
   modal.secondary.onClick('blacksmith');
   assert.eq(scene.save.restoredHouses.new, 'blacksmith');
   assert.truthy(Houses.isShinyHouse(scene.save, house), 'hammer restore stamps shine');
   assert.eq(stock.magic_hammer, 0, 'hammer restore spends one hammer');
   // A second T1 smithy is just another pick: the type stays listed, now without NEW.
-  scene.save = { restoredHouses: { first: 'plain', s: 'blacksmith' }, shopTiers: { s: 1 } };
+  scene.save = { starterShopId: 'home', restoredHouses: { first: 'plain', s: 'blacksmith' }, shopTiers: { s: 1 } };
   present.call(scene, 0, 0, house);
   const again = modal.choices.find(c => c.key === 'blacksmith');
   assert.truthy(again, 'the smithy type is still on the screen');
@@ -103,7 +103,7 @@ test('build choice: the type first, then the rank where more than one is open, e
   // STEP TWO — several ranks open: the type card says "Choose rank" and
   // omits the price; tapping opens the rank screen, a card per rank.
   scene.save = {
-    restoredHouses: { s1: 'blacksmith', s2: 'blacksmith', s3: 'blacksmith',
+    starterShopId: 'home', restoredHouses: { s1: 'blacksmith', s2: 'blacksmith', s3: 'blacksmith',
       a: 'plain', b: 'plain', c: 'plain', d: 'plain', e: 'plain', f: 'plain', g: 'plain' },
     shopTiers: { s1: 1, s2: 2, s3: 3 },
     discovered: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['m' + i, true])),
@@ -154,7 +154,7 @@ test('build choice: the type first, then the rank where more than one is open, e
   // open two smith ranks for a lane with no smithy, and only the T1 card is
   // suggested there — the type card merely summed its ranks.
   scene.save = {
-    restoredHouses: { first: 'plain' },
+    starterShopId: 'home', restoredHouses: { first: 'plain' },
     discovered: Object.fromEntries(Array.from({ length: 5 }, (_, i) => ['m' + i, true])),
   };
   present.call(scene, 0, 0, house);
@@ -269,7 +269,7 @@ test('build choice: a shining wreck says so on both screens and on the Restored!
       const o = { kind: 'house', tier: 9, id: `shine-${i}` };
       if (Houses.wreckOffer({}, o)?.key === offer.key) house = o;
     }
-    scene.save = { restoredHouses: { first: 'plain' }, inv: [] };
+    scene.save = { starterShopId: 'first', restoredHouses: { first: 'plain' }, inv: [] };
     reward = null;
     present.call(scene, 0, 0, house);
     assert.includes(modal.blurb, 'This wreck shines', offer.key + ': the type screen says it shines');
@@ -280,7 +280,7 @@ test('build choice: a shining wreck says so on both screens and on the Restored!
     assert.includes(reward.sub, offer.done, offer.key + ': and what the site delivered');
   }
   // An ordinary wreck stays unmarked.
-  scene.save = { restoredHouses: { first: 'plain' }, inv: [] };
+  scene.save = { starterShopId: 'first', restoredHouses: { first: 'plain' }, inv: [] };
   let plain;
   for (let i = 0; !plain && i < 1000; i++) {
     const o = { kind: 'house', tier: 9, id: `plain-${i}` };
