@@ -1617,8 +1617,11 @@ function cadence(c, slot, intervalMs, windupMs, now, eligible) {
   c[slot.windup] = now + windupMs;
   return 'winding';
 }
+// The mode stretches the attack beat for this player (Difficulty
+// enemyAttackIntervalMul — Casual attacks at half the rate); the tell is untouched.
 function enemyAttackReady(c, row, now, eligible) {
-  return cadence(c, ATTACK_CADENCE, row.damageIntervalSeconds * 1000, row.windupSeconds * 1000, now, eligible) === 'fire';
+  const modeMul = (typeof Difficulty !== 'undefined' && Difficulty.get().enemyAttackIntervalMul) || 1;
+  return cadence(c, ATTACK_CADENCE, row.damageIntervalSeconds * 1000 * modeMul, row.windupSeconds * 1000, now, eligible) === 'fire';
 }
 // ── THE NEAREST CREATURE to `c` ────────────────────────────────────────────
 // ONE scan for every "who is closest" the sim asks: a caster's wounded

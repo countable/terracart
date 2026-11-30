@@ -1,6 +1,6 @@
-// The two game modes (src/difficulty.js) and what the shipping code does with
-// them. The how-to card asks a new save "Easy mode, enable tutorial" or "Hard
-// mode, no tutorial"; every number that differs between the answers lives in
+// The three game modes (src/difficulty.js) and what the shipping code does with
+// them. The how-to card asks a new save Casual / Adventure (tutorial; ids
+// `casual` / `easy`) or Aaarrrggghhh (no tutorial; id `hard`); every number that differs between the answers lives in
 // Difficulty.PROFILES as a multiplier over the easy value, and each consumer
 // reads it at the site that already owns the base number.
 //
@@ -100,6 +100,30 @@
         assert.truthy(payout >= seedCost, `${crop}: pays $${payout} for $${seedCost.toFixed(2)} of seed`);
       }
     });
+  });
+
+  test('difficulty: casual is adventure with half the foes, half the damage and half the attack rate', () => {
+    const c = Difficulty.PROFILES.casual, e = Difficulty.PROFILES.easy;
+    assert.eq(Difficulty.ORDER.join(','), 'casual,easy,hard', 'the card offers the three in this order');
+    assert.eq(c.label, 'Casual'); assert.eq(e.label, 'Adventure'); assert.eq(Difficulty.PROFILES.hard.label, 'Aaarrrggghhh');
+    assert.truthy(Difficulty.isMode('casual'), 'casual is a mode a save can hold');
+    assert.eq(Difficulty.of({ mode: 'casual' }).id, 'casual');
+    assert.eq(c.incomingDamageMul, e.incomingDamageMul * 0.5, 'half the damage taken');
+    assert.eq(c.enemyAttackIntervalMul, e.enemyAttackIntervalMul * 2, 'half the attack rate');
+    assert.eq(c.enemyCountMul, e.enemyCountMul * 0.5, 'half the hostile headcount');
+    assert.eq(c.lairGuardMax, 1, 'and half the lair group cap');
+    for (const k of ['tutorial', 'starterCrates', 'pestAmnesty', 'cropPests', 'buyMul', 'sellMul', 'trapCountMul', 'homeGreeter'])
+      assert.eq(c[k], e[k], `casual keeps adventure's ${k}`);
+    assert.eq(withMode('casual', () => Combat.playerDamage(10, null)), withMode('easy', () => Combat.playerDamage(10, null)) * 0.5,
+      'the recipient penalty halves a blow');
+    // The headcount is a stable per-id subset of the shared population.
+    const ids = Array.from({ length: 2000 }, (_, i) => ({ id: `enemy_test_${i}`, kind: 'slime' }));
+    const shown = ids.filter(f => EnemySpawns.modeShowsEnemy(f, c)).length;
+    assert.truthy(shown > 900 && shown < 1100, `about half shown on casual (${shown}/2000)`);
+    assert.eq(ids.filter(f => EnemySpawns.modeShowsEnemy(f, e)).length, 2000, 'adventure shows them all');
+    assert.truthy(EnemySpawns.modeShowsEnemy({ id: 'enemy_test_x', kind: 'chicken' }, { enemyCountMul: 0 }), 'fauna are never hidden');
+    assert.truthy(EnemySpawns.modeShowsEnemy({ id: 'enemy_test_x', kind: 'slime', lair: 'l1' }, { enemyCountMul: 0 }),
+      'lair guards are capped by lairGuardMax, not the headcount');
   });
 
   test('difficulty: the active mode defaults to easy and rejects junk', () => {
@@ -218,13 +242,17 @@
     assert.eq(hard.mode, 'hard', 'a chosen mode is never overwritten');
   });
 
-  test('difficulty: the card carries the two CTAs and the choice hook (source pin)', () => {
+  test('difficulty: the card carries the three CTAs and the choice hook (source pin)', () => {
     const html = INDEX_HTML_SRC, app = SCENE_SRC;   // run.js exposes both as text
+    const casualAt = html.indexOf('id="howto-casual"');
     const easyAt = html.indexOf('id="howto-easy"'), hardAt = html.indexOf('id="howto-hard"');
-    assert.gt(easyAt, 0, 'the easy CTA exists'); assert.gt(hardAt, 0, 'the hard CTA exists');
-    assert.lt(easyAt, hardAt, 'easy — the tutorial — is the top CTA');
-    assert.truthy(/id="howto-easy"[\s\S]{0,200}Easy mode[\s\S]{0,200}Enable tutorial/.test(html), 'easy names the tutorial');
-    assert.truthy(/id="howto-hard"[\s\S]{0,200}Hard mode[\s\S]{0,200}No tutorial/.test(html), 'hard says no tutorial');
+    assert.gt(casualAt, 0, 'the casual CTA exists');
+    assert.gt(easyAt, 0, 'the adventure CTA exists'); assert.gt(hardAt, 0, 'the hard CTA exists');
+    assert.lt(casualAt, easyAt, 'casual — the gentlest — is the top CTA');
+    assert.lt(easyAt, hardAt, 'adventure sits above Aaarrrggghhh');
+    assert.truthy(/id="howto-casual"[\s\S]{0,200}Casual[\s\S]{0,200}Enable tutorial/.test(html), 'casual names the tutorial');
+    assert.truthy(/id="howto-easy"[\s\S]{0,200}Adventure[\s\S]{0,200}Enable tutorial/.test(html), 'adventure names the tutorial');
+    assert.truthy(/id="howto-hard"[\s\S]{0,200}Aaarrrggghhh[\s\S]{0,200}No tutorial/.test(html), 'hard says no tutorial');
     assert.truthy(html.includes('src/difficulty.js'), 'difficulty.js is loaded by the page');
     assert.truthy(html.includes('window.__chooseMode?.(mode)'), 'a CTA carries its mode to app.js');
     assert.truthy(app.includes('window.__chooseMode = (mode) => this.chooseMode(mode)'), 'app.js answers it');
