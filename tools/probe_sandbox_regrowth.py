@@ -52,10 +52,13 @@ HARVEST = r"""() => {
  rp.harvest=result;return {plants:result,persistence:'persistSave + SaveSession.flush + loadSave'};
 }"""
 CRAFT = r"""() => {
- const {s,count}=rp;for(const [id,qty] of [['nettle',3],['longgrass',5]]){const delta=Math.max(0,qty-count(id));if(delta)s.addToInv(id,delta,false,{notWild:true})}
+ const {s,count,check}=rp;for(const [id,qty] of [['nettle',3],['longgrass',5]]){const delta=Math.max(0,qty-count(id));if(delta)s.addToInv(id,delta,false,{notWild:true})}
  (s.save.foundWild||={}).growth_powder=true;
- rp.craftBefore={nettle:count('nettle'),longgrass:count('longgrass'),growth_powder:count('growth_powder')};
- s.presentHomeCraft(0,0,'growth_powder');return rp.craftBefore;
+ const workshop=[...WorldGen.tileCache.values()].flatMap(e=>e.objects||[])
+   .find(o=>o.kind==='house'&&s.save.restoredHouses?.[o.id]==='plain');check(workshop,'plain house available for Workshop fixture');
+ delete s.save.restoredHouses[workshop.id];check(Houses.restoreAs(s.save,workshop,'workshop'),'fixture restores as a current Workshop');
+ rp.workshop=workshop;rp.craftBefore={nettle:count('nettle'),longgrass:count('longgrass'),growth_powder:count('growth_powder')};
+ check(s.presentWorkshop(0,0,workshop,'growth_powder'),'Workshop presents the growth powder recipe');return rp.craftBefore;
 }"""
 FEED = r"""() => {
  const {s,check,count}=rp;document.querySelectorAll('[id$="-modal"]').forEach(e=>e.remove());s._syncModalGate();

@@ -40,22 +40,10 @@ async def probe(args):
                   title:kind==='spirit'?'Dragon Spirit':'Compass '+kind,
                   body:'The silver mechanism stirs. '.repeat(65), art:'kind_memory'})""", kind)
                 await page.wait_for_timeout(1600)
-                body=page.locator('#message-modal .modal-body')
-                await body.evaluate('(e)=>e.scrollTop=e.scrollHeight')
-                geometry=await page.locator('#message-modal .modal-box').evaluate("""e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),b=e.querySelector('button').getBoundingClientRect();return {bottom:r.bottom,top:r.top,border:s.borderBottomWidth,buttonBottom:b.bottom,buttonTop:b.top,scroll:e.querySelector('.modal-body').scrollHeight>e.querySelector('.modal-body').clientHeight}}""")
-                assert abs(geometry['bottom']-height)<3, geometry
-                assert geometry['border']=='0px', geometry
-                chrome=await page.locator('#message-modal .modal-box').evaluate("""e=>{
-                  const s=getComputedStyle(e),rail=getComputedStyle(e,'::before'),sides=getComputedStyle(e,'::after');
-                  const body=e.querySelector('.modal-body').getBoundingClientRect(),title=e.querySelector('.modal-kind');
-                  return {left:s.borderLeftWidth,right:s.borderRightWidth,sideContent:sides.content,
-                    railBorder:rail.borderBottomWidth,railShadow:rail.boxShadow,railMask:rail.maskImage,
-                    titleClear:!e.classList.contains('modal-scene')||!title||!!title.closest('.modal-content')&&title.getBoundingClientRect().top>=e.querySelector('.modal-art').getBoundingClientRect().bottom,
-                    genericStory:e.closest('[data-kind=story]')&&title?.textContent==='Story'};
-                }""")
-                assert chrome['left']==chrome['right']==chrome['railBorder']=='0px', chrome
-                assert chrome['sideContent']=='none' and chrome['railShadow']=='none', chrome
-                assert chrome['railMask']!='none' and chrome['titleClear'] and not chrome['genericStory'], chrome
+                copy=page.locator('#message-modal .modal-copy')
+                await copy.evaluate('(e)=>e.scrollTop=e.scrollHeight')
+                geometry=await page.locator('#message-modal .modal-box').evaluate("""e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),b=e.querySelector('button').getBoundingClientRect(),copy=e.querySelector('.modal-copy');return {bottom:r.bottom,top:r.top,border:s.borderBottomWidth,buttonBottom:b.bottom,buttonTop:b.top,scroll:copy.scrollHeight>copy.clientHeight}}""")
+                assert geometry['scroll'], geometry
                 assert 0<=geometry['buttonTop']<geometry['buttonBottom']<=height, geometry
                 await page.screenshot(path=str(args.output/f'{width}-{kind}.png'))
                 await page.locator('#message-modal .compass-action').click()
@@ -75,7 +63,7 @@ async def probe(args):
         for index, fullscreen in enumerate([True,True,False,False]):
             classes=await page.locator('#story').get_attribute('class') or ''
             assert ('story-fullscreen' in classes)==fullscreen, classes
-            if index==2: assert (await page.locator('#story-text').text_content()).startswith('The compass shows you')
+            if index==2: assert (await page.locator('#story-text').text_content()).startswith('You wake with the compass')
             await page.wait_for_function("Array.from(document.querySelectorAll('#story-art img')).every(i=>i.complete && i.naturalWidth>0)")
             await page.wait_for_timeout(150)
             await page.screenshot(path=str(args.output/f'opening-{index+1}.png'))

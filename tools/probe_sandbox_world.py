@@ -13,6 +13,7 @@ from playwright.async_api import async_playwright
 
 SETUP = r"""() => {
   const s = __game.scene.getScene('map'); s.scene.pause();
+  document.querySelectorAll('[id$="-modal"]').forEach(e=>e.remove());s._syncModalGate();Conditions.setDialogShield(s.save,false);
   const entries = [...WorldGen.tileCache.values()];
   const objects = entries.flatMap(e => e.objects || []);
   const plants = entries.flatMap(e => e.wildplants || []);
@@ -98,7 +99,7 @@ CASES = {
       rosterEnemyAttack(s,mushroom,row,now+row.windupSeconds*1000+1,px,py,false,.1);
       const puff=s._shots.find(p=>p.projectile==='confusion_puff');check(puff,'mushroom fires confusion projectile');
       puff.x=px;puff.y=py;s._combatTick(0);
-      check(Conditions.active(s.save,'confused'),'real projectile impact confuses player');
+      check(Conditions.active(s.save,'blinded'),'real projectile impact applies unified blindness');
       const elemental=creatures.find(c=>c.kind==='fire_elemental');check(elemental,'fire elemental fixture exists');
       resetHealth();move({x:elemental.x+1,y:elemental.y});
       check(!Combat.canBurn(elemental),'elemental cannot be burned');
@@ -106,23 +107,23 @@ CASES = {
       rosterEnemyAttack(s,elemental,erow,now,elemental.x+1,elemental.y,false,.1);
       rosterEnemyAttack(s,elemental,erow,now+erow.windupSeconds*1000+1,elemental.x+1,elemental.y,false,.1);
       check(s.save.energy<100,'elemental melee harms player');check(Conditions.active(s.save,'burning'),'elemental melee ignites player');
-      return {confusion:true,burning:true};
+      return {blinded:true,burning:true};
     }"""),
     'road-hazards': ('barricade-road', r"""() => {
-      const {s,entries,objects,plants,check,move,resetHealth,context,finishWork}=worldProbe;
-      const barrier=plants.find(o=>o._street==='barricade'&&o.crop==='barricade');check(barrier,'road barricade fixture exists');
-      const e=entries.find(e=>e.wildplants?.includes(barrier)),N=e.cellsPerEdge;
-      const onRoad=plants.filter(o=>o._street==='barricade').filter(o=>{
-        const x=Math.floor((o.x-Math.floor(o.x/e.tileEdgeM)*e.tileEdgeM)/(e.tileEdgeM/N));
-        const y=Math.floor((o.y-Math.floor(o.y/e.tileEdgeM)*e.tileEdgeM)/(e.tileEdgeM/N));
-        return WorldGen.isRoadTerrain(e.grid[y*N+x]);});check(onRoad.length>0,'barricades cover road tiles');
+      const {s,plants,check,move,resetHealth,context}=worldProbe;
+      const barriers=plants.filter(o=>o._street==='barricade'&&o.crop==='barricade');
+      const barrier=barriers.find(o=>!o._streetScenery)||barriers[0];check(barrier,'road barricade fixture exists');
+      check(barriers.some(o=>o._streetScenery)&&barriers.every(o=>walkHazardDamageRate(o)>0),'barricade road carries hazardous structural and scenery pieces');
       resetHealth();move(barrier);s._tickWalkHazards(1,barrier.x,barrier.y,barrier.x,barrier.y);check(s.save.energy<100,'standing on barricade damages player');
-      s.save.selSlot=-1;s.save.relics.axe={tier:7}; const handler=TAP_HANDLERS.find(h=>h.name==='wildplant');check(handler,'wildplant tap handler exists');
-      handler.try(context(barrier));finishWork();check(setOf(s.save.picked).has(barrier.id),'chopping clears barrier');
+      if(!Inventory.count(s.save,'trap_disarm_kit'))s.addToInv('trap_disarm_kit',1,false,{notWild:true});
+      s.save.selSlot=s.save.inv.findIndex(i=>i.id==='trap_disarm_kit');const kits=Inventory.count(s.save,'trap_disarm_kit');
+      const handler=TAP_HANDLERS.find(h=>h.name==='disarm-obstacle');check(handler&&handler.try(context(barrier))===true,'selected Trap Kit dismantles the barricade');
+      const kitsAfter=Inventory.count(s.save,'trap_disarm_kit');
+      check((kitsAfter===kits||kitsAfter===kits-1)&&setOf(s.save.picked).has(barrier.id),'dismantling follows the live kit-retention roll and persists the cleared piece');
       const pc=s.playerToWorldCell();check(s._walkHazardCell(pc.tx,pc.ty,Math.floor(pc.cx),Math.floor(pc.cy))===0,'cleared barrier stops hurting');
       const bramble=plants.find(o=>o._streetArt==='bramble');check(bramble,'thorny road fixture exists');
       check(walkHazardDamageRate(bramble)>0,'bramble contact hurts');
-      return {roadBarriers:onRoad.length,removed:barrier.id,thorny:bramble.id};
+      return {roadBarriers:barriers.length,removed:barrier.id,trapKitKept:kitsAfter===kits,thorny:bramble.id};
     }"""),
     'burned-road': ('burned-road', r"""() => {
       const {s,entries,check,move,resetHealth}=worldProbe;
@@ -149,7 +150,8 @@ CASES = {
       const handler=TAP_HANDLERS.find(h=>h.name==='treasure');
       check(handler.try(context(mark))===false,'covered mark cannot steal mining tap');
       interact(rock);finishWork();check(treasureExposed(mark,s),'real mining exposes mark');
-      check(handler.try(context(mark))===true,'exposed mark accepts digging');
+      HiddenObjects.tick(s);check(!HiddenObjects.treasureHidden(s.save,mark),'standing by the exposed mark discovers it');
+      check(handler.try(context(mark))===true,'discovered exposed mark accepts digging');
       if(s._workProgress)finishWork();
       check(setOf(s.save.foundTreasures).has(mark.id),'dig persists collected mark');
       check(handler.try(context(mark))===false,'same mark cannot pay twice');
@@ -179,10 +181,13 @@ CASES = {
         check(isSpent(o,spentSets(s,s.save)),'spent container stays spent');results.push(o.id);
       }
       const crate=objects.find(o=>o._sandboxProbe==='daily-crate');check(crate&&restocks(crate),'refill crate uses live restock predicate');
-      (s.save.chestHold ||= {})[crate.id]={id:'wood',n:2};
-      interact(crate);check(Macros.usedToday(s.save,crate.id),'crate uses daily ledger');
+      s.save.inv=[];const row=Macros.visitKindForObject(crate);check(row,'crate resolves through the recurring-site table');
+      interact(crate);check(Macros.rowUsed(s.save,row,crate),'crate uses its restock ledger');
       check(!setOf(s.save.opened).has(crate.id),'crate is not permanently opened');
-      return {permanent:results,daily:crate.id};
+      document.querySelectorAll('[id$="-modal"]').forEach(e=>e.remove());s._syncModalGate();
+      const before=JSON.stringify({inv:s.save.inv,money:s.save.money});interact(crate);
+      check(before===JSON.stringify({inv:s.save.inv,money:s.save.money}),'bare crate repeat grants nothing');
+      return {permanent:results,restocking:crate.id,ledger:true};
     }"""),
 }
 

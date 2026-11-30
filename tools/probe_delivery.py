@@ -32,7 +32,7 @@ async def probe(args):
             }""")
             await page.wait_for_timeout(500)
             buttons = await page.locator('#offer-modal button').all_text_contents()
-            assert buttons == ['Later', 'Deliver'], buttons
+            assert buttons == ['Later', 'Deliver', '×'], buttons
             geometry = await page.locator('#offer-modal .modal-body').evaluate('(e)=>({height:e.clientHeight,scrollHeight:e.scrollHeight,width:e.clientWidth,scrollWidth:e.scrollWidth})')
             assert geometry['height'] == geometry['scrollHeight'], geometry
             assert geometry['width'] == geometry['scrollWidth'], geometry

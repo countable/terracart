@@ -55,16 +55,16 @@ async def main(args):
         """)
         await jscheck('Psychosis use consumes powder and changes visible enemy behavior state', """
           const s=week.s;week.select('psychosis_powder');const targets=s._onscreenEnemies();
-          const n=Inventory.count(s.save,'psychosis_powder'),ok=s.usePsychosisPowder();
+          const n=Inventory.count(s.save,'psychosis_powder'),ok=s._useConsumable('psychosis_powder');
           return {ok:ok&&targets.length>0&&targets.every(c=>Combat.isPsychotic(c))&&Inventory.count(s.save,'psychosis_powder')===n-1,targets:targets.map(c=>c.kind)};
         """)
         await jscheck('Summoning scrolls create, preserve injured refresh, and expire allies', """
           const s=week.s,results=[];
           for(const id of ['bones_scroll','wraith_scroll']) {
             week.close();week.select(id);const spec=CONSUMABLE_SPEC[id],row=Companions.KINDS[spec.summonKind],n=Inventory.count(s.save,id);
-            const used=s.readSummoningScroll(),c=s[row.instance];if(!c) throw Error('No companion '+id);
+            const used=s._useConsumable(id),c=s[row.instance];if(!c) throw Error('No companion '+id);
             c._hp=Math.max(1,Combat.hp(c)-1);const hp=c._hp;
-            week.close();week.select(id);const refreshed=s.readSummoningScroll();
+            week.close();week.select(id);const refreshed=s._useConsumable(id);
             const kept=s[row.instance]===c&&Combat.hp(c)===hp;
             s.save[row.field]=Date.now()-1;Companions.tick(s,spec.summonKind);
             results.push({id,used,refreshed,kept,spent:n-Inventory.count(s.save,id),expired:!s[row.instance]});
@@ -75,19 +75,15 @@ async def main(args):
             fixture=await page.evaluate("""() => {
               const s=week.s,h=week.objects().find(o=>o._sandboxWreck);
               if(!h) throw Error('Missing unrestored wreck fixture');week.house=h;
-              // The restore pick is two steps (app.js presentWreckRestoreModal): the TYPE card, then
-              // — when more than one rank is open — a RANK card. The probe takes the type's first rank.
-              const types=Houses.buildTypes(s.save,h);week.types=types;
-              const type=types.find(t=>Houses.hammerTakes(t.ranks[0])&&t.role==='blacksmith')||types.find(t=>Houses.hammerTakes(t.ranks[0]));
-              if(!type)throw Error('No hammer-compatible restore card');const row=type.ranks[0];week.row=row;week.cost=Houses.buildCost(s.save,h,row,Houses.restoredCount(s.save));
+              // Current restoration is one screen: every open role/rank is a direct card.
+              const options=Houses.buildOptions(s.save,h);week.options=options;
+              const row=options.find(r=>Houses.hammerTakes(r)&&r.role==='blacksmith')||options.find(r=>Houses.hammerTakes(r));
+              if(!row)throw Error('No hammer-compatible restore card');week.row=row;week.cost=Houses.buildCost(s.save,h,row,Houses.restoredCount(s.save));
               week.stock=Inventory.count(s.save,week.cost.id);week.hammers=Inventory.count(s.save,Houses.HAMMER_ID);
-              s.shopInteract(s.viewCenterX,s.viewCenterY,h);return {id:h.id,key:row.key,index:types.indexOf(type),ranks:type.ranks.length};
+              s.shopInteract(s.viewCenterX,s.viewCenterY,h);return {id:h.id,key:row.key,name:row.name||Shops.roleLabel(row.role,row.theme)};
             }""")
             async def pick_card():
-                await modal.locator('button').nth(fixture['index']).click()
-                if fixture['ranks']>1:
-                    await modal.get_by_role('button',name='Choose rank',exact=True).click()
-                    await modal.locator('button').nth(0).click()
+                await modal.locator('button').filter(has_text=fixture['name']).first.click()
             modal=page.locator('#offer-modal')
             await modal.get_by_role('button',name='Later',exact=True).click()
             await jscheck('Restoration cancel keeps resources and wreck', """
@@ -97,18 +93,22 @@ async def main(args):
             await pick_card()
             disabled=await modal.get_by_role('button',name='Restore',exact=True).is_disabled()
             report['checks'].append({'name':'Unfunded restore cannot be accepted','ok':disabled})
-            await modal.get_by_role('button',name=('Back' if fixture['ranks']>1 else 'Later'),exact=True).click()
-            if fixture['ranks']>1: await modal.get_by_role('button',name='Later',exact=True).click()
+            await modal.get_by_role('button',name='Later',exact=True).click()
             await page.evaluate('() => {week.materialSlot.count=week.stock;week.s.shopInteract(week.s.viewCenterX,week.s.viewCenterY,week.house);}')
+            await modal.get_by_role('button',name='Hammer: Off',exact=False).click()
             await pick_card()
             await page.screenshot(path=str(args.output/'restoration-choice.png'))
-            await modal.get_by_role('button',name='Hammer').click()
+            await modal.get_by_role('button',name='Restore',exact=True).click()
+            await page.evaluate('() => week.s.scene.resume()')
+            await page.wait_for_timeout(3800)
+            await page.evaluate('() => week.s.scene.pause()')
             await jscheck('Hammer restoration stamps role/rank, charges one price and one hammer', """
               const s=week.s,h=week.house;
               return {ok:!s._isHouseWreck(h)&&Houses.isShinyHouse(s.save,h)&&s.houseShopRole(h)===week.row.role&&Inventory.count(s.save,week.cost.id)===week.stock-week.cost.qty&&Inventory.count(s.save,Houses.HAMMER_ID)===week.hammers-1,role:s.houseShopRole(h),tier:Shops.shopTier(s.save,h,week.row.role),cost:week.cost};
             """)
-            await page.evaluate('() => week.close()')
-            await page.evaluate('() => {week.select(Houses.PERMIT_ID);week.permitBefore=Inventory.count(week.s.save,Houses.PERMIT_ID);week.to=Houses.renovateTo(week.s.save,week.house);week.s.shopInteract(week.s.viewCenterX,week.s.viewCenterY,week.house);}')
+            await page.wait_for_timeout(500)
+            await page.evaluate('() => {week.close();week.s._syncModalGate();}')
+            await page.evaluate('() => {week.select(Houses.PERMIT_ID);week.permitBefore=Inventory.count(week.s.save,Houses.PERMIT_ID);week.to=Houses.renovateTo(week.s.save,week.house);week.s.shopInteract(week.s.viewCenterX,week.s.viewCenterY,week.house);document.getElementById("message-modal")?.remove();week.s._syncModalGate();}')
             to=await page.evaluate('() => week.to')
             if not to.get('tier'):
                 raise AssertionError('Fixture does not expose unlocked renovation: '+json.dumps(to))
@@ -134,7 +134,7 @@ async def main(args):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url',default='http://127.0.0.1:8017/index.html?sandbox=true&sandboxScene=PRACTICE')
+    parser.add_argument('--url',default='http://127.0.0.1:8123/index.html?sandbox=true&sandboxScene=PRACTICE')
     parser.add_argument('--chromium',default='/usr/bin/chromium')
     parser.add_argument('--output',type=Path,default=Path.home()/'.artifacts/sandbox-week-2026-10-03/weekly')
     asyncio.run(main(parser.parse_args()))

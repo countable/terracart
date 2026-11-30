@@ -15,8 +15,9 @@ async def probe(args):
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True, executable_path=args.chromium)
         page = await browser.new_page(viewport={'width': 390, 'height': 844})
-        errors, cases = [], []
+        errors, failed_requests, cases = [], [], []
         page.on('pageerror', lambda e: errors.append(str(e)))
+        page.on('response', lambda response: failed_requests.append([response.status, response.url]) if response.status >= 400 else None)
         await page.add_init_script("sessionStorage.setItem('terracart.safetySeen','1');localStorage.setItem('terracart.introSeen','1')")
         await page.goto(args.url, wait_until='domcontentloaded')
         await page.wait_for_function("window.__game?.scene.getScene('map')?._sandboxLabelData?.length", timeout=90000)
@@ -29,9 +30,13 @@ async def probe(args):
           window.magic=[...WorldGen.tileCache.values()].flatMap(e=>e.objects||[])
             .find(o=>s.houseShopRole(o)==='shop'&&s.shopLine(o)?.theme==='potion');
           if(!magic)throw Error('Missing authored Magic Shop');
+          window.workshop=[...WorldGen.tileCache.values()].flatMap(e=>e.objects||[])
+            .find(o=>o.kind==='house'&&!o._sandboxWreck&&!s.houseShopRole(o)&&!s.isStarterShop(o));
+          if(!workshop)throw Error('Missing authored workshop candidate');
+          s.save.restoredHouses[workshop.id]='workshop';
           window.stock=(id,n)=>{s.save.inv=s.save.inv.filter(i=>i.id!==id);if(n)s.save.inv.push({id,count:n});};
           window.snapshot=()=>({money:s.save.money,inv:Object.fromEntries(s.save.inv.map(i=>[i.id,i.count]))});
-          window.openRecipe=(kind,id)=>kind==='craft'?s.presentHomeCraft(0,0,id):
+          window.openRecipe=(kind,id)=>kind==='craft'?s.presentWorkshop(0,0,workshop,id):
             s.presentBrewOffer(0,0,magic,()=>ShopsMath.recordDeal(s.save,magic),id);
         """)
         async def case(name, action):
@@ -78,21 +83,19 @@ async def probe(args):
                 await page.screenshot(path=str(args.output/(kind+'-depleted.png')))
             return {'output':rec['id'],'clicks':2,'consumed':rec['cost'],'feePerClick':rec.get('coins',0),'final':final,'staleClickIgnored':True}
         async def entry_routes():
-            home=await js("""
+            workshop_route=await js("""
               s.save.inv=[{id:'wood',count:1},{id:'rubble',count:1}];s.save.selSlot=-1;
-              const home=s.save.starterTrailer||[...WorldGen.tileCache.values()].flatMap(e=>e.objects||[]).find(o=>s.isStarterShop(o));
-              if(!home)throw Error('Missing authored home');
-              window.routeHome=home;s.shopInteract(0,0,home);return {id:home.id};
+              s.presentWorkshop(0,0,workshop);return {id:workshop.id};
             """)
+            await page.locator('#offer-modal').locator('button').filter(has_text='Throwing Spear').first.click()
             assert await page.locator('#offer-modal').get_by_role('button',name='Craft',exact=True).last.is_enabled()
             await click('Craft')
             assert await js("return Inventory.count(s.save,'throwing_spear')===1&&Inventory.count(s.save,'wood')===0;")
-            await click('Leave')
-            await js("s.save.inv=[{id:'cress',count:3}];s.save.selSlot=-1;s.save.money=2;s.save.foundWild={antidote:true};s.save.shopDeals={};s.shopInteract(0,0,magic);")
+            await js("document.getElementById('offer-modal')?.remove();s._syncModalGate();s.save.inv=[{id:'cress',count:3}];s.save.selSlot=-1;s.save.money=2;s.save.foundWild={antidote:true};s.save.shopDeals={};s.shopInteract(0,0,magic);")
             await page.locator('#offer-modal').get_by_role('button',name='Brew',exact=True).first.click()
             await click('Brew')
             assert await js("return Inventory.count(s.save,'antidote')===1&&Inventory.count(s.save,'cress')===0&&s.save.money===0;")
-            return {'home':home,'magic':await js('return magic.id;'),'homeEntryCrafted':True,'shopEntryBrewed':True}
+            return {'workshop':workshop_route,'magic':await js('return magic.id;'),'workshopEntryCrafted':True,'shopEntryBrewed':True}
         await case('authored-entry-routes',entry_routes)
         recipes=await js('return {craft:HOME_RECIPES,brew:BREW_RECIPES};')
         for kind, rows in recipes.items():
@@ -111,15 +114,17 @@ async def probe(args):
               s.addToInv('antidote',1,false);s.addToInv('rope',1,false);
               s.addToInv('fireball_scroll',1,false);
               const scrollFoundLocked=homeRecipeLocked(s.save,'fireball_scroll');
-              stock('blank_scroll',1);s._throwReadyAt=0;s.save.selSlot=s.save.inv.findIndex(i=>i.id==='fireball_scroll');
+              s._throwReadyAt=0;s.save.selSlot=s.save.inv.findIndex(i=>i.id==='fireball_scroll');
               const used=s.useFireballScroll();s._shots=[];
+              const rec=HOME_RECIPE_BY_ID.fireball_scroll;window.discoveryCost=rec.cost;
+              for(const ingredient of rec.cost)stock(ingredient.id,ingredient.qty);
               return {potionUnlocked:!homeRecipeLocked(s.save,'antidote'),ropeUnlocked:!homeRecipeLocked(s.save,'rope'),
-                scrollFoundLocked,used,scrollUsedUnlocked:!homeRecipeLocked(s.save,'fireball_scroll')};
+                scrollFoundLocked,used,scrollUsedUnlocked:!homeRecipeLocked(s.save,'fireball_scroll'),cost:rec.cost};
             """))
             assert all(result.values()),result
-            await js("s.presentHomeCraft(0,0,'fireball_scroll');")
+            await js("s.presentWorkshop(0,0,workshop,'fireball_scroll');")
             await click('Craft')
-            assert await js("return Inventory.count(s.save,'blank_scroll')===0&&Inventory.count(s.save,'fireball_scroll')===1;")
+            assert await js("return Inventory.count(s.save,'fireball_scroll')===1&&discoveryCost.every(r=>Inventory.count(s.save,r.id)===0);")
             return result
         await case('discovery-and-scroll-use',discovery)
         async def fees():
@@ -164,15 +169,15 @@ async def probe(args):
             assert result['withoutRing'] and result['pulled'] and result['collected'] and result['paidOnce'],result
             return result
         await case('coin-ring-live-tick',coin_ring)
-        report={'cases':cases,'errors':errors,'method':'Fresh browser save; real DOM action buttons; seeded inventory; unchanged transaction handlers'}
+        report={'cases':cases,'pageerrors':errors,'failedRequests':failed_requests,'method':'Fresh browser save; real DOM action buttons; seeded inventory; unchanged transaction handlers'}
         (args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         await browser.close()
         print(json.dumps(report,indent=2))
-        assert all(c['ok'] for c in cases) and not errors,'Gameplay probe failed; see report.json'
+        assert all(c['ok'] for c in cases) and not errors and not failed_requests,'Gameplay probe failed; see report.json'
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url',default='http://127.0.0.1:8027/index.html?sandbox=true&sandboxZone=brewing')
+    parser.add_argument('--url',default='http://127.0.0.1:8123/index.html?sandbox=true&sandboxZone=brewing')
     parser.add_argument('--chromium',default='/usr/bin/chromium')
     parser.add_argument('--output',type=Path,default=Path.home()/'.artifacts/mechanics-probes/transactions')
     asyncio.run(probe(parser.parse_args()))

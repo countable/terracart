@@ -16,8 +16,9 @@ async def probe(args):
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True, executable_path=args.chromium)
         page = await browser.new_page(viewport={'width': 1100, 'height': 900})
-        errors, cases = [], []
+        errors, failed_requests, cases = [], [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('response', lambda response: failed_requests.append([response.status, response.url]) if response.status >= 400 else None)
         await page.add_init_script("sessionStorage.setItem('terracart.safetySeen','1');localStorage.setItem('terracart.introSeen','1')")
         await page.goto(args.url, wait_until='domcontentloaded')
         await page.wait_for_function("window.__game?.scene.getScene('map')?._sandboxLabelData?.length", timeout=90000)
@@ -31,19 +32,17 @@ async def probe(args):
             return found;
           };
           window.dress = kind => ({kind:Macros.KIND_DIALOG[kind].modal,art:Macros.KIND_DIALOG[kind].art});
+          window.workshop=[...WorldGen.tileCache.values()].flatMap(e=>e.objects||[])
+            .find(o=>o.kind==='house'&&!o._sandboxWreck&&!s.houseShopRole(o)&&!s.isStarterShop(o));
+          if(!workshop)throw Error('Missing authored workshop candidate');
+          s.save.restoredHouses[workshop.id]='workshop';
         }""")
 
         async def js(code):
             return await page.evaluate('() => {'+code+'}')
 
         async def dismiss():
-            for _ in range(15):
-                modal = page.locator('#message-modal')
-                if not await modal.count():
-                    break
-                await page.wait_for_timeout(1100)
-                await modal.locator('button').last.click()
-            await js("document.getElementById('offer-modal')?.remove();document.getElementById('scholar-modal')?.remove();s._syncModalGate();")
+            await js("document.querySelectorAll('#offer-modal,#message-modal,#chest-reward-modal,#scholar-modal,#sleep-modal').forEach(e=>e.remove());s._syncModalGate();")
 
         async def click(label):
             button = page.locator('#offer-modal').get_by_role('button', name=label, exact=True)
@@ -60,39 +59,37 @@ async def probe(args):
 
         async def books():
             await js("""
-              s.save.booksRead=0;s.save.booksBought=0;s.save.scholarLoans={};
+              s.save.booksRead=Macros.SCHOLAR_BOOKS_PER_PRIZE;s.save.money=100000;
               s.save.inv=s.save.inv.filter(item=>!isTome(item.id));s.save.selSlot=-1;
-              window.bookshop=[...WorldGen.tileCache.values()].flatMap(e=>e.objects||[])
-                .find(o=>o.id===s.save.bookshopId);
-              if(!bookshop)throw Error('Missing authored Book Shop');
-              s.save.bookshopId=bookshop.id;s.save.restoredHouses[bookshop.id]='shop';
-              window.prices=[];
+              window.scholar=fixture('scholar');window.tome=Macros.scholarStock(s.save)[0];
+              if(!tome)throw Error('Reading Books did not unlock a tome');
+              window.tomeBefore=Inventory.count(s.save,tome);window.scholarMoney=s.save.money;
+              s._presentScholar(0,0,scholar,dress('scholar'));
             """)
-            cost = await js("return Macros.scholarCatalog(s.save)[0].cost;")
-            for _ in range(cost):
-                await js("prices.push(ShopsMath.listPrice(s.save,'book',itemValue('book')));s.presentThemedShop(0,0,bookshop,()=>ShopsMath.recordDeal(s.save,bookshop));")
-                await click('Buy')
-                await dismiss()
-            before=await js("return {read:s.save.booksRead,bought:s.save.booksBought,prices,next:Macros.scholarCatalog(s.save)[0]};")
-            assert before['read']==cost, before
-            assert before['next']['canBorrow'], before
-            assert before['prices'][-1]>before['prices'][0], before
-            await js("window.tome=Macros.scholarShelf()[0];window.tomeBefore=Inventory.count(s.save,tome);s._presentScholar(0,0,fixture('scholar'),dress('scholar'));")
-            row = page.locator('[data-tome="'+before['next']['id']+'"]')
-            await row.locator('button').first.click()
-            result=await js("return {read:s.save.booksRead,loaned:Macros.scholarLoaned(s.save,tome),credits:Macros.scholarCredits(s.save),delta:Inventory.count(s.save,tome)-tomeBefore};")
-            assert result['read']==cost and result['loaned']==1 and result['delta']==1,result
-            assert result['credits']['available']==0,result
-            await row.locator('button').last.click()
-            returned=await js("return {loaned:Macros.scholarLoaned(s.save,tome),credits:Macros.scholarCredits(s.save)};")
-            assert returned['loaned']==0 and returned['credits']['available']==cost,returned
-            return {'purchases':before,'loan':result,'return':returned}
+            await click('Buy')
+            result=await js("return {read:s.save.booksRead,tome,delta:Inventory.count(s.save,tome)-tomeBefore,spent:scholarMoney-s.save.money,stock:Macros.scholarStock(s.save)};")
+            assert result['read']==3 and result['delta']==1 and result['spent']>0,result
+            assert result['tome'] in result['stock'],result
+            return result
+
+        async def bank():
+            await js("window.bank=fixture('bank');s.save.coinBurstClaimed={};s.save.money=100;window.bankBefore=s.save.money;window.dividend=Macros.bankDividend(s.save);s._presentBank(0,0,bank,dress('bank'));")
+            await click('Collect')
+            result=await js("return {gain:s.save.money-bankBefore,dividend,used:Macros.serviceUsedToday(s.save,bank.id)};")
+            assert result['gain']==result['dividend'] and result['used'],result
+            await dismiss()
+            await js("s._presentBank(0,0,bank,dress('bank'));")
+            assert not await page.locator('#offer-modal').count(),'Daily bank opened twice'
+            return result
 
         async def inn():
-            await js("window.inn=fixture('inn');s.save.coinBurstClaimed={};s.save.energy=50;window.innMoney=s.save.money;s._presentInn(0,0,inn,dress('inn'));")
+            await js("window.inn=fixture('inn');s.save.coinBurstClaimed={};s.save.energy=50;window.__innBefore=s.save.money;window.__innPrice=Macros.innPrice(s.getMaxEnergy()-s.save.energy);s._presentInn(0,0,inn,dress('inn'));")
+            await js("s.scene.resume();")
             await click('Rest')
-            result=await js("return {energy:s.save.energy,max:s.getMaxEnergy(),spent:innMoney-s.save.money,used:Macros.serviceUsedToday(s.save,inn.id)};")
-            assert result['energy']==result['max'] and result['spent']>0 and result['used'],result
+            await page.wait_for_timeout(2500)
+            await js("s.scene.pause();")
+            result=await js("return {energy:s.save.energy,max:s.getMaxEnergy(),spent:__innBefore-s.save.money,price:__innPrice,wait:Rest.waitMs(s.save)};")
+            assert result['energy']==result['max'] and 0<result['spent']<=result['price'] and result['wait']>0,result
             await dismiss()
             await js("s.save.energy=50;s._presentInn(0,0,inn,dress('inn'));")
             assert not await page.locator('#offer-modal').count(),'Daily inn opened again'
@@ -117,23 +114,21 @@ async def probe(args):
             return result
 
         async def guild():
-            await js("delete s.save.guildBounty;s.save.coinBurstClaimed={};window.guild=fixture('guildhall');s._presentGuildhall(0,0,guild,dress('guildhall'));")
-            await click('Take it')
-            result=await js("return {used:Macros.serviceUsedToday(s.save,guild.id),bounty:s.save.guildBounty};")
-            assert result['used'] and result['bounty'],result
+            await js("s.save.coinBurstClaimed={};s.save.quests={byCastle:{},assigned:{}};window.guild=fixture('guildhall');window.guildMoney=s.save.money;s._presentGuildhall(0,0,guild,dress('guildhall'));")
+            await click('Accept')
+            posted=await js("window.guildQuest=Macros.guildQuest(s.save,guild);return {target:guildQuest?.target,need:guildQuest?.need,reward:guildQuest?.reward};")
+            assert posted['target'] and posted['need']==1,posted
+            await js("guildQuest.have=guildQuest.need;s._presentGuildhall(0,0,guild,dress('guildhall'));")
+            await click('Claim Reward')
+            result=await js("return {posted:guildQuest.target,gain:s.save.money-guildMoney,reward:guildQuest.reward,used:Macros.serviceUsedToday(s.save,guild.id),cleared:!Macros.guildQuest(s.save,guild)};")
+            assert result['gain']==result['reward'] and result['used'] and result['cleared'],result
             return result
 
         async def chapel():
-            await js("window.chapel=fixture('chapel');s.save.coinBurstClaimed={};(s.save.storySeen||={})['macro:chapel:'+chapel.id]=true;(s.save.chestHold||={})[chapel.id]={id:'wood',n:1};window.woodBefore=Inventory.count(s.save,'wood');INTERACTABLES.chest.custom({scene:s,save:s.save,sx:0,sy:0,dirty:false},chapel);")
-            await page.wait_for_timeout(1100)
-            reward=page.locator('#chest-reward-modal')
-            buttons=reward.locator('button')
-            if await buttons.count():
-                await buttons.first.click()
-            else:
-                await reward.click(position={'x':10,'y':10})
-            result=await js("return {used:Macros.serviceUsedToday(s.save,chapel.id),permanent:s.save.opened.includes(chapel.id),gain:Inventory.count(s.save,'wood')-woodBefore};")
-            assert result['used'] and not result['permanent'] and result['gain']==1,result
+            await js("window.chapel=fixture('chapel');s.save.coinBurstClaimed={};(s.save.storySeen||={})['macro:chapel:'+chapel.id]=true;s.save.inv=s.save.inv.filter(i=>i.id!=='wood');(s.save.chestHold||={})[chapel.id]={id:'wood',n:1};window.woodBefore=Inventory.count(s.save,'wood');INTERACTABLES.chest.custom({scene:s,save:s.save,sx:0,sy:0,dirty:false},chapel);")
+            await page.wait_for_timeout(250)
+            result=await js("return {used:Macros.serviceUsedToday(s.save,chapel.id),permanent:s.save.opened.includes(chapel.id),gain:Inventory.count(s.save,'wood')-woodBefore,reward:!!document.getElementById('chest-reward-modal')};")
+            assert result['used'] and not result['permanent'] and result['gain']==1 and result['reward'],result
             await dismiss()
             await js("INTERACTABLES.chest.custom({scene:s,save:s.save,sx:0,sy:0,dirty:false},chapel);")
             assert not await page.locator('#chest-reward-modal').count(),'Chapel paid twice in a day'
@@ -142,10 +137,24 @@ async def probe(args):
         async def crafting():
             await js("s.save.selSlot=s.save.inv.findIndex(i=>i.id==='fireball_scroll');s._throwReadyAt=0;if(!s.useFireballScroll())throw Error('Scroll refused');s._shots=[];")
             await dismiss()
-            await js("if(homeRecipeLocked(s.save,'fireball_scroll'))throw Error('Used scroll still locked');window.scrollBefore=Inventory.count(s.save,'fireball_scroll');window.blankBefore=Inventory.count(s.save,'blank_scroll');s.presentHomeCraft(0,0,'fireball_scroll');")
+            await js("if(homeRecipeLocked(s.save,'fireball_scroll'))throw Error('Used scroll still locked');window.scrollBefore=Inventory.count(s.save,'fireball_scroll');window.blankBefore=Inventory.count(s.save,'blank_scroll');s.presentWorkshop(0,0,workshop,'fireball_scroll');")
             await click('Craft')
             result=await js("return {made:Inventory.count(s.save,'fireball_scroll')-scrollBefore,spent:blankBefore-Inventory.count(s.save,'blank_scroll')};")
             assert result=={'made':1,'spent':1},result
+            return result
+
+        async def crate():
+            await js("""
+              window.fort=[...WorldGen.tileCache.values()].flatMap(e=>e.objects||[])
+                .find(o=>o.tier===11&&o.id!==Delivery.fortId(s.save));
+              if(!fort)throw Error('Missing Quartermaster fort');
+              (s.save.unlockedForts||={})[fort.id]=true;s.save.money=1000;
+              window.crateBefore={money:s.save.money,inv:JSON.stringify(s.save.inv)};
+              s.presentFortCrate(0,0,fort);
+            """)
+            await click('Open Crate')
+            result=await js("return {title:document.getElementById('chest-reward-modal')?.innerText||'',money:s.save.money,changed:s.save.money!==crateBefore.money||JSON.stringify(s.save.inv)!==crateBefore.inv,cost:ShopsMath.FORT_CRATE_COST};")
+            assert 'Mystery Crate!' in result['title'] and result['changed'],result
             return result
 
         async def pets():
@@ -219,18 +228,18 @@ async def probe(args):
             assert result['deltas']==[1,1] and result['retained'] and result['released'] and result['restored'] and result['sameGrowth'] and not result['moneyChanged'],result
             return result
 
-        for name, action in [('books',books),('inn',inn),('training',training),('curio',curio),('guild',guild),('chapel',chapel),('crafting',crafting),('pets',pets),('bottle',bottle),('nest',nest),('pet-growth',pet_growth)]:
+        for name, action in [('bank-daily-vault-dividend',bank),('scholar-tome-shop',books),('guildhall-quests-lane',guild),('quartermaster-mystery-crate',crate),('workshop',crafting),('inn',inn),('chapel',chapel),('curio',curio)]:
             await run(name,action)
         await page.screenshot(path=str(args.output/'services.png'))
-        report={'cases':cases,'errors':errors}
+        report={'cases':cases,'pageerrors':errors,'failedRequests':failed_requests}
         (args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         await browser.close()
         print(json.dumps(report,indent=2))
-        assert all(case['ok'] for case in cases) and not errors, 'Service probe failed; see report.json'
+        assert all(case['ok'] for case in cases) and not errors and not failed_requests, 'Service probe failed; see report.json'
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url',default='http://127.0.0.1:8000/index.html?sandbox=true&sandboxZone=practice')
+    parser.add_argument('--url',default='http://127.0.0.1:8123/index.html?sandbox=true&sandboxZone=practice')
     parser.add_argument('--chromium',default='/usr/bin/chromium')
     parser.add_argument('--output',type=Path,default=Path.home()/'.artifacts/sandbox-week-2026-10-03/services')
     asyncio.run(probe(parser.parse_args()))

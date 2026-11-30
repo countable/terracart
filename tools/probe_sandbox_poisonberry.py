@@ -85,9 +85,11 @@ async def probe(args):
                  const hp=Combat.hp(enemy),at=enemy._poisonAtT; s._tickUnitPoison(enemy,at+2100);
                  check(Combat.hp(enemy)===hp-1,'poison takes one HP through scene damage path');
                  const after=Combat.hp(enemy);s._tickUnitPoison(enemy,at+2100);check(Combat.hp(enemy)===after,'same frame cannot double damage');
-                 const beforeRefresh=count();tap(enemy);check(count()===beforeRefresh-1,'already poisoned enemy consumes second offer');
-                 check(enemy._poisonState.remainingMs===Conditions.DEFINITIONS.poison.durationMs,'second offer refreshes duration');
-                 return {consumed:2,hpBefore:hp,hpAfter:after,owner:enemy._poisonBy,refreshMs:enemy._poisonState.remainingMs};
+                 const beforeRefresh=count(),beforeStack=enemy._poisonState.remainingMs;tap(enemy);
+                 check(count()===beforeRefresh-1,'already poisoned enemy consumes second offer');
+                 const stacked=Math.min(Conditions.DEFINITIONS.poison.maxDurationMs,beforeStack+Conditions.DEFINITIONS.poison.durationMs);
+                 check(enemy._poisonState.remainingMs===stacked,'second offer banks another unified poison dose');
+                 return {consumed:2,hpBefore:hp,hpAfter:after,owner:enemy._poisonBy,beforeRepeatMs:beforeStack,stackedMs:enemy._poisonState.remainingMs};
                 """)
                 async def neutral():return await js("""
                  const {neutral,check,tap,count,select}=p;select();const before=count();tap(neutral);
@@ -111,11 +113,13 @@ async def probe(args):
                  const at=live._poisonAtT;s._tickUnitPoison(live,at+2100);
                  check(Combat.hp(live)===hp-1,'poison tick damages ally HP');check(s.save.energy===playerEnergy,'pet poison does not damage player');
                  Pets.tick(s.save,live);check(Pets.get(s.save,live).hp===hp-1,'pet damage synchronizes to durable pet record');
-                 const second=count();tap(live);check(count()===second-1,'repeat offer consumes one even while already poisoned');
-                 check(live._poisonState.remainingMs===60000,'repeat offer refreshes full poison duration');
+                 const second=count(),beforeStack=live._poisonState.remainingMs;tap(live);
+                 check(count()===second-1,'repeat offer consumes one even while already poisoned');
+                 const stacked=Math.min(Conditions.DEFINITIONS.poison.maxDurationMs,beforeStack+Conditions.DEFINITIONS.poison.durationMs);
+                 check(live._poisonState.remainingMs===stacked,'repeat offer banks another unified poison dose');
                  const emptyBefore=count(),duration=live._poisonState.remainingMs;s.save.selSlot=-1;tap(live);
-                 check(count()===emptyBefore&&live._poisonState.remainingMs===duration,'empty-hand pet tap spends no berry and does not refresh poison');
-                 return {bondedPetId:live.id,consumed:2,hpBefore:hp,hpAfter:Combat.hp(live),savedHp:Pets.get(s.save,live).hp,refreshMs:duration,emptyHandRefused:true};
+                 check(count()===emptyBefore&&live._poisonState.remainingMs===duration,'empty-hand pet tap spends no berry and does not change poison');
+                 return {bondedPetId:live.id,consumed:2,hpBefore:hp,hpAfter:Combat.hp(live),savedHp:Pets.get(s.save,live).hp,beforeRepeatMs:beforeStack,stackedMs:duration,emptyHandRefused:true};
                 """)
                 await case('feed-bonded-pet',pet)
             except Exception as e:report['cases'].append({'name':'setup','viewport':size,'passed':False,'error':str(e)})

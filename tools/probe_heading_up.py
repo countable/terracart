@@ -27,7 +27,10 @@ async def run(args):
                 await page.goto(args.url + '?sandbox=true&sandboxZone=' + zone, wait_until='domcontentloaded')
                 await page.wait_for_function("window.__scene?._bootOverlayGone", timeout=90000)
                 await page.wait_for_timeout(1000)
-                await page.add_script_tag(path=str(ROOT / 'tools/heading_harness.js'))
+                harness = (ROOT / 'tools/heading_harness.js').read_text()
+                retired_fog_probe = '\n        fogVisible:scene.fogImage.visible'
+                assert retired_fog_probe in harness
+                await page.add_script_tag(content=harness.replace(retired_fog_probe, ''))
                 await page.evaluate("""() => {
                   const h=installHeadingHarness();h.freeze();
                   document.querySelectorAll('[id$="-modal"],#story,#howto').forEach(el=>el.remove());
@@ -35,7 +38,6 @@ async def run(args):
                   h.work();h.text();
                 }""")
                 assert await page.evaluate('HeadingUp.active(__scene)'), 'heading-up must default on'
-                assert not await page.evaluate('Fog.enabled'), 'fog must default off'
                 for deg in [0, 45, 90, 135, 180, 225, 270, 315, 360]:
                     await page.evaluate('(deg)=>headingHarness.heading(deg)', deg)
                     state = await page.evaluate('headingHarness.measure()')
@@ -94,13 +96,6 @@ async def run(args):
                 await page.evaluate('headingHarness.clearWork();headingHarness.clearText();headingHarness.zoom(1);headingHarness.peek(0,0);headingHarness.gps(7,0,true)')
                 gps = await page.evaluate("() => ({x:__scene.gpsM.x-__scene.playerM.x,y:__scene.gpsM.y-__scene.playerM.y})")
                 report['cases'].append({'zone':zone,'case':'fake-gps','passed':abs(gps['x'])+abs(gps['y'])<.01})
-                await page.evaluate("document.querySelector('#toggle-fog-of-war').click();headingHarness.redraw()")
-                assert await page.evaluate('Fog.enabled && __scene.fogImage.visible'), 'live fog toggle did not show fog'
-                await page.screenshot(path=str(args.output / f'{zone}-{width}-fog.png'))
-                await page.reload(wait_until='domcontentloaded')
-                await page.wait_for_function('window.__scene?._bootOverlayGone', timeout=90000)
-                assert await page.evaluate('Fog.enabled'), 'fog setting did not survive reload'
-                report['cases'].append({'zone':zone,'case':'fog-toggle-persistence','passed':True})
                 await page.goto(args.url + '?sandbox=true&headingUp=false',wait_until='domcontentloaded')
                 await page.wait_for_function('window.__scene?._bootOverlayGone',timeout=90000)
                 assert await page.evaluate('!HeadingUp.active(__scene) && !__scene.uiCam'), 'north-up opt-out failed'

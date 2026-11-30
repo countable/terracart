@@ -21,7 +21,9 @@ SETUP = r"""() => {
     s.gpsM={...s.playerM};s.peekM={x:0,y:0};s.syncMoveTarget();
   };
   const clean = () => {
-    s.save.armor={};s.save.conditions={};s.save.shrineBuffs={};
+    s.save.armor={};Conditions.clearDebuffs(s.save);
+    Conditions.tick(s.save,Math.max(Conditions.APPLY_DEBOUNCE_MS,Conditions.DEFINITIONS.paralysis.repeat.recoverMs));
+    s.save.conditions={};s.save.shrineBuffs={};
     s.save.inv=s.save.inv.filter(i=>!UNIQUE_JEWELRY[i.id]);
     for(const k of ['immortalPotionUntil','fireResistancePotionUntil','protectionPotionUntil','shieldPotionUntil','flightPotionUntil','shadowUntil'])s.save[k]=0;
     s._incomingDamageFraction=0;s._pressureDamageFraction=0;s._shots=[];Energy.set(s.save,100);
@@ -105,14 +107,22 @@ CASES = {
    check(!SpiderWebs.contact(s,'player'),'standing in web does not retrigger');
    check(s.save.conditions.paralysis.remainingMs===remaining,'web does not refresh paralysis every frame');
    move({x:web.x+s.cellM*2,y:web.y});SpiderWebs.contact(s,'player');
-   move(web);check(SpiderWebs.contact(s,'player'),'leaving and returning rearms contact');
-   check(s.save.conditions.paralysis.remainingMs===duration,'new entry restores pin duration');
-   s.save.conditions={};s.save.flightPotionUntil=Date.now()+60000;
-   check(!SpiderWebs.contact(s,'player')&&!Conditions.active(s.save,'paralysis'),'flight clears web contact');
+   move(web);check(SpiderWebs.contact(s,'player'),'leaving and returning registers a new contact edge');
+   check(s.save.conditions.paralysis.remainingMs===remaining,'unified paralysis refuses a re-dose while active');
+   Conditions.tick(s.save,remaining);check(!Conditions.active(s.save,'paralysis'),'the first pin expires');
+   move({x:web.x+s.cellM*2,y:web.y});SpiderWebs.contact(s,'player');move(web);SpiderWebs.contact(s,'player');
+   check(!Conditions.active(s.save,'paralysis'),'three-second paralysis recovery refuses an immediate re-entry dose');
+   Conditions.tick(s.save,Conditions.DEFINITIONS.paralysis.repeat.recoverMs);
+   move({x:web.x+s.cellM*2,y:web.y});SpiderWebs.contact(s,'player');move(web);SpiderWebs.contact(s,'player');
+   check(s.save.conditions.paralysis.remainingMs===duration,'re-entry pins again after unified recovery');
+   Conditions.clearDebuffs(s.save);Conditions.tick(s.save,Conditions.DEFINITIONS.paralysis.repeat.recoverMs);
+   s.save.flightPotionUntil=Date.now()+60000;
+   move({x:web.x+s.cellM*2,y:web.y});check(!SpiderWebs.contact(s,'player')&&!Conditions.active(s.save,'paralysis'),'flight clears web contact');
+   move(web);check(!SpiderWebs.contact(s,'player'),'flight crosses the web safely');
    s.save.flightPotionUntil=0;check(SpiderWebs.contact(s,'player'),'landing on web pins again');
    move({x:web.x-s.cellM,y:web.y+s.cellM});draw();
    check(s._spiderWebGfx?.visible,'web renderer visible');
-   return {paralysisMs:duration,standingRemainingMs:remaining,reentry:true,flight:true};
+   return {paralysisMs:duration,standingRemainingMs:remaining,activeRedoseRefused:true,recoveryMs:Conditions.DEFINITIONS.paralysis.repeat.recoverMs,reentry:true,flight:true};
  }"""),
  'vent-cadence': ('hazards-deep', r"""() => {
    const {s,check,move,clean,draw,advance}=hazardProbe;
@@ -170,9 +180,9 @@ CASES = {
    const cells=MushroomGas.cells(s);
    const near=cells.filter(c=>Math.abs(c.cellIX-h.cellIX)+Math.abs(c.cellIY-h.cellIY)===1);
    check(near.length>=1,'gas reaches the adjacent cells');
-   check(Conditions.active(s.save,'confused'),'the gas confuses the player');
+   check(Conditions.active(s.save,'blinded'),'confusion gas now applies unified blindness');
    draw();check(s._environmentHazardPool.some(o=>o.visible&&o.texture.key==='vent_cycle'&&o.frame.name>=15),'confusion vent row rendered');
-   return {gasCells:cells.length,adjacent:near.length};
+   return {gasCells:cells.length,adjacent:near.length,condition:'blinded'};
  }"""),
  'pressure-contact': ('hazards-deep', r"""() => {
    const {s,check,move,clean,draw}=hazardProbe;
@@ -227,11 +237,14 @@ CASES = {
    check(s._hazardFallPending,'contact schedules real async fall');
    for(let i=0;i<100&&s._hazardFallPending;i++)await new Promise(r=>setTimeout(r,10));
    check(s.depth===1&&s.save.depth===1,'fall switches world and saved depth exactly once');
-   check(!s._hazardFallPending,'pending flag clears after landing');
+   check(s._hazardFallPending,'landing story holds the fall lock until acknowledgement');
+   const modal=document.getElementById('message-modal');check(modal&&modal.textContent.includes('Into the pit'),'sinkhole landing presents its story');
+   const ack=[...modal.querySelectorAll('button')].find(b=>b.textContent.trim()==='Continue');check(ack,'landing story has a Continue acknowledgement');
+   ack.click();await Promise.resolve();check(!s._hazardFallPending,'acknowledgement releases the fall lock');
    const p=s.cellAt(s.startWorldM.x+s.playerM.x,s.startWorldM.y+s.playerM.y+(s.feetOffsetM||0));
    check(p.loaded&&p.type===WorldGen.T.CAVE_FLOOR,'landing has real loaded cave floor');
    check(s.save.energy===energy,'sinkhole does not invent ground-hole damage');
-   return {depth:s.depth,energy:s.save.energy,landing:{cellIX:p.cellIX,cellIY:p.cellIY}};
+   return {depth:s.depth,energy:s.save.energy,storyAcknowledged:true,landing:{cellIX:p.cellIX,cellIY:p.cellIY}};
  }"""),
  'cavein-warning': ('cavein', r"""() => {
    const {s,check,move,advance,draw}=hazardProbe;
