@@ -229,6 +229,19 @@
     const cell = scene?.cellAt?.(at.x, at.y);
     return !cell || !(cell.roadClass & WG.ROAD_CLASS_MAJOR_BUFFER);
   }
+  // THE MODE'S HEADCOUNT (Difficulty enemyCountMul — Casual shows half): is
+  // this generated foe one this player meets? A stable per-id roll, so the
+  // world's population is the same for everyone and a smaller mode sees a
+  // subset of it, never a reroll. Lair guards are capped by lairGuardMax
+  // instead; rare encounters, summons, pets and non-hostile kinds always show.
+  function modeShowsEnemy(creature, profile = root.Difficulty?.get?.()) {
+    const share = profile?.enemyCountMul ?? 1;
+    if (!(share < 1) || !creature?.id) return true;
+    if (creature.lair || creature.summoned || root.Combat?.isTame?.(creature)) return true;
+    if (root.RareEncounters?.isEncounter?.(creature)) return true;
+    if (!root.Combat?.isEnemyKind?.(creature.kind)) return true;
+    return roll(creature.id + ':headcount') < share;
+  }
   function isSurfaceResident(creature) {
     return !!(creature?._surfaceSpawn || creature?._habitatSpawn || creature?.lair);
   }
@@ -250,6 +263,17 @@
       creature._surfaceInactive = creature._surfaceInactiveBeforeBusyRoad;
       delete creature._surfaceInactiveBeforeBusyRoad;
       delete creature._busyRoadInactive;
+    }
+    if (creature._headcountInactive) {
+      creature._surfaceInactive = creature._surfaceInactiveBeforeHeadcount;
+      delete creature._surfaceInactiveBeforeHeadcount;
+      delete creature._headcountInactive;
+    }
+    if (!modeShowsEnemy(creature)) {
+      creature._surfaceInactiveBeforeHeadcount = creature._surfaceInactive;
+      creature._headcountInactive = true;
+      creature._surfaceInactive = true;
+      return false;
     }
     const active = surfaceEnemyActive(scene, creature);
     if (!homeFaunaAllows(scene, creature)) {
@@ -410,7 +434,7 @@
       && Math.hypot(o.x - x, o.y - y) <= clearM);
   }
   const caveContextAt = (entry, tx, ty, cx, cy, depth) => root.EnemyHabitats.caveAt(entry, tx, ty, cx, cy, depth);
-  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, legacyCaveDefeats, ELITE_STAIR_CLEAR_CELLS, rollsElite };
+  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, modeShowsEnemy, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, legacyCaveDefeats, ELITE_STAIR_CLEAR_CELLS, rollsElite };
   root.EnemySpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

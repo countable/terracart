@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-7da61924';
+    window.__shellVersion = 'shell-dbd04f98';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -739,6 +739,7 @@
       background: #1a1612; border: 0;
       pointer-events: none;
     }
+    .mode-badge.casual { color: #7fbf6a; }
     .mode-badge.easy { color: var(--gold); }
     .mode-badge.hard { color: #c8552f; }
     /* Open = pressed in: the button sinks into the HUD and the panel it
@@ -1375,8 +1376,8 @@
       padding: 9px 18px; font: 400 13px var(--font-ui);
     }
     #howto button.secondary[hidden] { display: none; }
-    /* The mode choice. Two stacked CTAs in the gold the card's one button
-       already wears — a pair of equals, easy first — each a name over a
+    /* The mode choice. Three stacked CTAs in the gold the card's one button
+       already wears — gentlest first — each a name over a
        one-line brief, because the brief is the whole decision. */
     #howto-modes { display: flex; flex-direction: column; gap: 8px; }
     #howto-modes[hidden] { display: none; }
@@ -1390,6 +1391,8 @@
        button. (`#howto button` outranks a bare id, hence the doubled selector.) */
     #howto button#howto-hard { background: #c8552f; color: #fff4e6; }
     #howto button#howto-hard .mode-sub { color: #ffe0cc; }
+    #howto button#howto-casual { background: #7fbf6a; color: #1f2a17; }
+    #howto button#howto-casual .mode-sub { color: #2c3a22; }
     /* Which game this save plays — shown on the ☰ reopen, where the choice
        is already made and the card is a reference again. */
     #howto-mode-current {
@@ -1601,19 +1604,23 @@
         <dd>Actions cost &#9889;. Eat or rest to refill.</dd>
       </dl>
       <!-- FIRST RUN: the card is where a new save picks its game (difficulty.js).
-           Two CTAs, easy on top — taking the tutorial is the default — each
-           naming the mode AND what it does to the opening, since "hard" alone
-           says nothing about the tutorial going away. Once answered the mode
+           Three CTAs, gentlest on top — Casual and Adventure take the
+           tutorial — each naming the mode AND what it does to the opening,
+           since a name alone says nothing about the tutorial going away. Once answered the mode
            is kept (the two price the same haul differently, so a switch would
            be free money), and the ☰ reopen shows which game this save plays
            plus the plain "Got it" / "Skip tutorial" pair it always had. -->
       <div id="howto-modes">
+        <button id="howto-casual" type="button" data-mode="casual">
+          <span class="mode-name">Casual</span>
+          <span class="mode-sub">Enable tutorial &mdash; half the foes, half the damage, slower attacks.</span>
+        </button>
         <button id="howto-easy" type="button" data-mode="easy">
-          <span class="mode-name">Easy mode</span>
+          <span class="mode-name">Adventure</span>
           <span class="mode-sub">Enable tutorial &mdash; guided steps, supply crates, a quiet starting area.</span>
         </button>
         <button id="howto-hard" type="button" data-mode="hard">
-          <span class="mode-name">Hard mode</span>
+          <span class="mode-name">Aaarrrggghhh</span>
           <span class="mode-sub">No tutorial &mdash; thin purse, greedy traders, more damage taken.</span>
         </button>
       </div>
@@ -2096,14 +2103,14 @@
       const read = () => {
         if (typeof window.__gameMode === 'function') return window.__gameMode();
         const d = readActiveSlotData();
-        return (d && (d.mode === 'easy' || d.mode === 'hard')) ? d.mode : null;
+        return (d && ['casual', 'easy', 'hard'].includes(d.mode)) ? d.mode : null;
       };
       window.__paintModeBadge = function paint() {
         const m = read();
         el.hidden = !m;
         if (!m) return;
         el.className = 'mode-badge ' + m;
-        el.textContent = m === 'hard' ? 'HARD' : 'EASY';
+        el.textContent = { casual: 'CASUAL', easy: 'ADV', hard: 'AARGH' }[m] || 'ADV';
         const prof = (typeof Difficulty !== 'undefined') ? Difficulty.PROFILES[m] : null;
         el.title = prof ? prof.label : '';
       };
@@ -3095,7 +3102,7 @@
     // The mode CTAs. Easy keeps the ladder running (it already is); hard
     // retires it for good, re-purses the save and sweeps the supply crates —
     // all of that is app.js chooseMode, this only carries the answer over.
-    for (const id of ['howto-easy', 'howto-hard']) {
+    for (const id of ['howto-casual', 'howto-easy', 'howto-hard']) {
       document.getElementById(id)?.addEventListener('click', (e) => {
         e.stopPropagation();
         const mode = e.currentTarget.dataset.mode;
@@ -3287,11 +3294,11 @@
   <script src="src/mvt.js?v=d6d1990a"></script>
   <script src="src/enemy_roster.js?v=ecd06d0d"></script>
 
-  <script src="src/enemy_spawns.js?v=02998787"></script>
+  <script src="src/enemy_spawns.js?v=b986eae3"></script>
   <script src="src/spawn_pipeline.js?v=494353d8"></script>
   <script src="src/creature_spawns.js?v=aa4f20cb"></script>
   <script src="src/enemy_habitats.js?v=b02b4b19"></script>
-  <script src="src/difficulty.js?v=525ff24b"></script>
+  <script src="src/difficulty.js?v=eae3efc8"></script>
   <script src="src/util.js?v=52df3272"></script>
   <script src="src/polygon_geometry.js?v=45c1ab56"></script>
   <script src="src/particles.js?v=139210f6"></script>
@@ -3398,7 +3405,7 @@
   <script src="src/pets.js?v=ce51b478"></script>
   <script src="src/character_portraits.js?v=e7b062b6"></script>
   <script src="src/companions.js?v=c7b70d58"></script>
-  <script src="src/creature_ai.js?v=4e88a0c0"></script>
+  <script src="src/creature_ai.js?v=beeb0bcc"></script>
 
   <script src="src/wizard.js?v=649e72fb"></script>
   <script src="src/dragon_story.js?v=fdbbf931"></script>
@@ -3464,13 +3471,13 @@
   <script src="src/scene_geo.js?v=6947857c"></script>
   <script src="src/npc.js?v=66ac38c6"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
-  <script src="src/scene_creatures.js?v=c8873858"></script>
+  <script src="src/scene_creatures.js?v=59ac409d"></script>
   <script src="src/scene_fire.js?v=ee713499"></script>
   <script src="src/scene_shops.js?v=80595e5a"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_modules.js?v=e8e1834b"></script>
   <script src="src/compass_hud.js?v=53065f56"></script>
-  <script src="src/scene_create.js?v=dc0eab40"></script>
+  <script src="src/scene_create.js?v=31b85aa6"></script>
   <script src="src/scene_elevators.js?v=98303ed6"></script>
   <script src="src/scene_arena.js?v=f444910f"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>

@@ -1422,8 +1422,8 @@ class SceneCreate {
     window.__tutorialActive = () =>
       typeof Quests !== 'undefined' && !Quests.starterHidden(this.save);
     window.__disableTutorial = () => this.dismissObjective();
-    // The card's two CTAs — "Easy mode, enable tutorial" / "Hard mode, no
-    // tutorial" — pick the save's game mode (difficulty.js). __gameMode is
+    // The card's three CTAs — Casual / Adventure (tutorial) / Aaarrrggghhh
+    // (no tutorial) — pick the save's game mode (difficulty.js). __gameMode is
     // null until a choice is made, which is what makes the card ask.
     window.__gameMode = () => (Difficulty.isMode(this.save.mode) ? this.save.mode : null);
     window.__chooseMode = (mode) => this.chooseMode(mode);

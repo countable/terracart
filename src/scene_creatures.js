@@ -1259,7 +1259,10 @@ class SceneCreatures {
       }
     }
     for (const c of generated) {
-      if (!caughtSet.has(c.id) && !c._legacyDefeatIds.some(id => caughtSet.has(id))) creatures.push(c);
+      // Casual's headcount (EnemySpawns.modeShowsEnemy) hides half the packs'
+      // members for this player; the generated population is unchanged.
+      if (!caughtSet.has(c.id) && !c._legacyDefeatIds.some(id => caughtSet.has(id))
+          && EnemySpawns.modeShowsEnemy(c)) creatures.push(c);
     }
     const cavePopulation = { requested: caveRequested, placed: generated.length,
       shortfall: caveRequested - generated.length, ratePer1000: EnemySpawns.caveDensityRate(depth) };
