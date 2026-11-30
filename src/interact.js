@@ -397,7 +397,7 @@ function cellPlacementState(scene, cellKey, cwmx, cwmy, opts = {}) {
   if (free && opts.checkTilled !== false && surface && scene.tilledSet?.has(cellKey)) free = false;
   if (!opts.forTill) {
     if (free && entry && opts.cell?.ix != null && typeof Traps !== 'undefined' && Traps.trapAt(entry, opts.cell.ix, opts.cell.iy)) free = false;
-    if (free && !opts.allowHomeFirepit && surface && save.homeFirepit && overlaps(piece, save.homeFirepit)) free = false;
+    if (free && surface && save.homeFirepit && overlaps(piece, save.homeFirepit)) free = false;
     if (free && spent.burnedGround?.(piece)) free = false;
     if (free) {
       const host = opts.allowHome && scene.homeInside?.(cwmx, cwmy) ? save.starterShopId : null;
@@ -571,7 +571,7 @@ function grantTreasureRoll(scene, save, sx, sy, mark, contextKey = 'treasure:def
 // Returns false when the item is not selected (or guard fails without failMsg),
 // true when consumed.
 function placeOnEmptyCell(ctx, {
-  itemId, energyKey, allowHome = false, surfaceOnly = false, allowHomeFirepit = false,
+  itemId, energyKey, allowHome = false, surfaceOnly = false,
   makePiece, failMsg, spend, place, flashMsg,
 }) {
   const { scene, save, sx, sy, cell, cellKey, cwmx, cwmy } = ctx;
@@ -582,7 +582,7 @@ function placeOnEmptyCell(ctx, {
   const piece = makePiece ? makePiece(ctx) : { x: cwmx, y: cwmy };
   const state = isPlaceableGround(ctx, entry, { allowHome, surfaceOnly })
     ? cellPlacementState(scene, cellKey, cwmx, cwmy, {
-        save, cell, at: occupantsOf(ctx), entry, piece, allowHome, allowHomeFirepit,
+        save, cell, at: occupantsOf(ctx), entry, piece, allowHome,
       })
     : { free: false, entry };
   if (!state.free) {
@@ -621,6 +621,20 @@ function commitPlacedWildplant(save, entry, piece) {
 
 function wandSowable(ctx, entry) {
   return isPlaceableGround(ctx, entry, { surfaceOnly: true });
+}
+
+function homeFirepitAt(scene, save, x, y) {
+  const pit = save.homeFirepit;
+  return pit && PlacedFloor.isSurface(scene.depth) && sameAbsCell(scene, pit.x, pit.y, x, y) ? pit : null;
+}
+
+function startCampfire(scene, save, x, y) {
+  save.fires.push(Campfires.light(PlacedFloor.stampDepth({ x, y }, scene.depth)));
+  scene._storySplashOnce?.('fire', {
+    art: 'fire_first',
+    title: 'First fire',
+    body: 'The flames catch. Beside their warmth, your weary limbs begin to ease.',
+  });
 }
 
 // Only the open Home interior yields building taps to its furnishings. A
@@ -1324,7 +1338,7 @@ const TAP_HANDLERS = [
   // bridging across to a different cluster on the next tile.
   { name: 'building-zone', try: (ctx) => {
     const { scene, sx, sy, cwmx, cwmy, cell } = ctx;
-    if (!BUILDING_TYPES.has(cell.type) || homeFurnitureTap(ctx)) return false;
+    if (!BUILDING_TYPES.has(cell.type) || ctx.doorstepPit || homeFurnitureTap(ctx)) return false;
     const entry = WorldGen.tileCache.get(WorldGen.tileKey(cell.tx, cell.ty));
     const owner = entry?.ownerKeys?.[entry.owners?.[cell.iy * entry.cellsPerEdge + cell.ix]];
     let temple = owner && entry?.objects?.find(o => o.kind === 'temple' && o.id === owner);
@@ -1412,19 +1426,24 @@ const TAP_HANDLERS = [
     return true;
   }},
 
-  // 2-firepit) Home's empty firepit (save.homeFirepit) claims its cell while
-  // it stands cold: nothing is tilled, sown or set down in the ring. With the
-  // fire-lighting item (flint_shard) in hand the tap falls through to
-  // light-fire — the same lighting as on any ground — and the fire burns in
-  // the ring (the renderer then draws the fire, and the pit again once the
-  // fire is put out); anything else says it needs that item.
+  // Wood feeds the embers in a smoking ring, including Home's permanent pit.
   { name: 'firepit', try: (ctx) => {
     const { scene, save, sx, sy, cwmx, cwmy } = ctx;
-    const pit = save.homeFirepit;
-    if (!pit || (scene.depth ?? 0) !== 0 || !sameAbsCell(scene, pit.x, pit.y, cwmx, cwmy)) return false;
-    if (occupantsOf(ctx).fireIdx >= 0) return false;
-    if (getSelectedSlot(save)?.id === 'flint_shard') return false;
-    scene.flash(`Needs ${itemName('flint_shard')} to light.`, sx, sy);
+    const pit = homeFirepitAt(scene, save, cwmx, cwmy);
+    const fire = save.fires?.[occupantsOf(ctx).fireIdx];
+    if ((!pit && !fire) || Campfires.active(fire)) return false;
+    const sel = getSelectedSlot(save);
+    if (sel?.id !== 'wood' || !(sel.count > 0)) {
+      if (!pit && sel?.id !== 'flint_shard') return false; // scatter ordinary ashes
+      scene.flash(`Needs ${itemName('wood')} to relight.`, sx, sy);
+      return true;
+    }
+    if (fire) Campfires.light(fire);
+    else startCampfire(scene, save, pit.x, pit.y);
+    consumeSelected(save);
+    ctx.dirty = true;
+    scene.buildInventoryDOM();
+    scene.flash('🔥 The fire crackles.', sx, sy);
     return true;
   }},
 
@@ -1463,40 +1482,17 @@ const TAP_HANDLERS = [
     const { scene, save, sx, sy } = ctx, at = occupantsOf(ctx);
     if (at.fireIdx < 0) return false;
     const fire = save.fires[at.fireIdx];
-    if (!Campfires.active(fire)) {
-      const sel = getSelectedSlot(save);
-      if (sel?.id === 'flint_shard' && sel.count > 0) {
-        consumeSelected(save);
-        Campfires.light(fire);
-        scene.buildInventoryDOM();
-        scene.flash('🔥 The fire crackles.', sx, sy);
-      } else {
-        save.fires.splice(at.fireIdx, 1);
-        scene.flash('The ashes scatter.', sx, sy);
-      }
-      ctx.dirty = true;
-      return true;
-    }
     save.fires.splice(at.fireIdx, 1);
     ctx.dirty = true;
-    scene.flash('🔥 out', sx, sy);
+    if (Campfires.active(fire)) scene.flash('🔥 out', sx, sy);
+    else scene.flash('The ashes scatter.', sx, sy);
     return true;
   }},
 
   // 2-light-fire) With flint selected, strike a campfire on any empty walkable cell.
   { name: 'light-fire', try: (ctx) => placeOnEmptyCell(ctx, {
-    itemId: 'flint_shard', allowHomeFirepit: true,
-    place: ({ scene, save, cwmx, cwmy }) => {
-      const pit = save.homeFirepit;
-      const spot = pit && PlacedFloor.isSurface(scene.depth) && sameAbsCell(scene, pit.x, pit.y, cwmx, cwmy)
-        ? pit : { x: cwmx, y: cwmy };
-      save.fires.push(Campfires.light(PlacedFloor.stampDepth({ x: spot.x, y: spot.y }, scene.depth)));
-      scene._storySplashOnce?.('fire', {
-        art: 'fire_first',
-        title: 'First fire',
-        body: 'The flames catch. Beside their warmth, your weary limbs begin to ease.',
-      });
-    },
+    itemId: 'flint_shard',
+    place: ({ scene, save, cwmx, cwmy }) => startCampfire(scene, save, cwmx, cwmy),
     flashMsg: '🔥 The fire crackles.',
   })},
 
@@ -2048,12 +2044,14 @@ function interactTap(scene, sx, sy) {
   // The player's position is NOT carried on ctx: every reach test goes through
   // tooFar → cellInReach (coords.js), which reads the player's feet cell off
   // the scene itself, so the handlers only need the tap.
-  const building = buildingTapTarget(scene, sx, sy);
+  // The ring outside Home's front door keeps its cell even under projected roof art.
+  const doorstepPit = homeFirepitAt(scene, scene.save, wm.x, wm.y);
+  const building = doorstepPit ? null : buildingTapTarget(scene, sx, sy);
   // The prop whose drawn crown the tap landed on from a neighbouring cell
   // (Render.tallPropHit). The 'object' handler honours it only once the
   // tapped cell itself has turned out to hold nothing.
-  const spill = typeof Render !== 'undefined' && Render.tallPropHit ? Render.tallPropHit(scene, sx, sy, wm) : null;
-  const ctx = { scene, save: scene.save, wm, sx, sy, building, spill, dirty: false };
+  const spill = !doorstepPit && typeof Render !== 'undefined' && Render.tallPropHit ? Render.tallPropHit(scene, sx, sy, wm) : null;
+  const ctx = { scene, save: scene.save, wm, sx, sy, building, spill, doorstepPit, dirty: false };
   // Ground behind partial cover is still drawn (only what stands on it is
   // hidden, per-handler), so only FULL cover's darkness gates a ground tap.
   const coverPoint = building || wm;

@@ -1013,8 +1013,8 @@ CONSUMABLES
    the wild; underground it wards only the shallow levels' monsters
    (`FIRE_WARD_MAX_DEPTH`). After 24 real hours, including offline time, it
    becomes a smoking pit: no healing, ward, light, cooking or fire damage.
-   The pit persists in `save.fires`; tapping it with flint consumes one and
-   relights it for another day. Other taps clear the ashes. Lit fires can
+   Tapping the smoking pit with one Wood relights its saved fire for another
+   day. Flint gives a fuel hint. Empty-handed taps clear ordinary ashes. Lit fires can
    still be tapped out. `Campfires` owns the saved `litAt` clock; old saves
    receive their first timestamp once on load.
 

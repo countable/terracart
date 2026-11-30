@@ -119,6 +119,25 @@
     });
   });
 
+  test('home firepit: a mapped house uses its front door even when the player is on the doorstep', () => {
+    const house = { kind: 'house', id: FAR.key, ...at(45, 45), tier: 9 };
+    const entry = tile([FAR], [house]);
+    entry.buildingShapes[0].door = { x: 47 * CELL_M, y: house.y };
+    withTile(entry, () => {
+      const s = scene();
+      s.playerM = at(47, 45);
+      Houses.restoreAs(s.save, house, 'plain');
+      assert.truthy(s._moveIntoHouse(house));
+      assert.eq(s.save.homeFirepit.x, s.playerM.x);
+      assert.eq(s.save.homeFirepit.y, s.playerM.y);
+      const legacy = scene(JSON.parse(JSON.stringify(s.save)));
+      delete legacy.save.homeFirepit;
+      legacy.ensureStarterTrailerObject();
+      assert.eq(legacy.save.homeFirepit.x, s.playerM.x);
+      assert.eq(legacy.save.homeFirepit.y, s.playerM.y);
+    });
+  });
+
   test('initial Home: compass never places a house before repair', () => {
     withTile(tile([]), () => {
       const s = scene();

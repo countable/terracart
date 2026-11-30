@@ -507,6 +507,38 @@
     } finally { Difficulty.setMode(previous); }
   });
 
+  test('starter forage: every mode starts with four nearby berry bushes', () => {
+    const previous = Difficulty.mode();
+    try {
+      for (const mode of Difficulty.ORDER) {
+        Difficulty.setMode(mode);
+        const entry = srEntry();
+        const scene = srTrailScene();
+        if (mode === 'hard') Quests.starterSkipAll(scene.save);
+        scene._provisionStarterHome = function (e, tx, ty, sx, sy, used) {
+          return Starter.provisionStarterHome(this, e, tx, ty, sx, sy, used);
+        };
+        scene._starterHomeStream = function (e, rec) { return Starter.starterHomeStream(this, e, rec); };
+        scene._starterHomeObject = function (rec) { return Starter.starterHomeObject(this, rec); };
+        scene._starterHomeWildplant = function (rec) { return Starter.starterHomeWildplant(this, rec); };
+        placeStarterTrail.call(scene, entry, 0, 0);
+        Starter.stripStarterCrates(scene, entry);
+        const berrySeats = e => e.wildplants.filter(w => w.crop === 'berry')
+          .map(w => `${w.id}@${w.x},${w.y}`).sort();
+        const bushes = entry.wildplants.filter(w => w.crop === 'berry');
+        assert.eq(bushes.length, 4, `${mode}: four edible bushes`);
+        for (const bush of bushes) {
+          assert.truthy(HomeVariant.contains(scene, bush.x, bush.y), `${mode}: berry in the starting area`);
+          assert.truthy(HomeVariant.isCurated(scene, bush), `${mode}: survives Home clearing`);
+        }
+        const rebuilt = srEntry();
+        placeStarterTrail.call(scene, rebuilt, 0, 0);
+        Starter.stripStarterCrates(scene, rebuilt);
+        assert.eq(berrySeats(rebuilt).join(), berrySeats(entry).join(), `${mode}: same berry locations and harvest IDs`);
+      }
+    } finally { Difficulty.setMode(previous); }
+  });
+
   // ── Opening it ──────────────────────────────────────────────────────────
 
   const srChest = (slot, tier) => ({

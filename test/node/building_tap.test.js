@@ -202,6 +202,30 @@
     });
   });
 
+  test('building tap: the doorstep firepit can be lit and used beneath Home’s roof art', () => {
+    const home = { kind: 'house', id: 'home', x: 2.5, y: 2.5 };
+    const pit = { x: 2.5, y: 7.5 };
+    withBuildingWorld([home], () => {
+      const s = Object.assign(makeScene(), scene([mesh(home.id)]), {
+        viewLeft: 0, viewTop: 0, viewSize: 200, cellM: 5, cellsPerTile: 32,
+        tileEdgeM: 160, mPerPx: 160 / WorldGen.TILE_PX,
+        originPx: { x: 0, y: 0 }, startWorldM: { x: 0, y: 0 }, playerM: pit,
+        screenToWorldMeters: () => pit, playerToWorldCell: () => ({ tx: 0, ty: 0 }),
+        placedRockSet: new Set(), buildInventoryDOM() {},
+        cellAt: () => ({ loaded: true, tx: 0, ty: 0, ix: 0, iy: 1, type: TERRAIN.GRASS }),
+        shopInteract: () => { throw new Error('roof intercepted a doorstep tap'); },
+      });
+      s.save = makeCtx(s, { energy: 100, homeFirepit: pit, starterShopId: home.id,
+        fires: [], inv: [{ id: 'wood', count: 1 }], selSlot: 0 }).save;
+      assert.eq(Render.buildingHit(s, 25, 20), home.id);
+      interactTap(s, 25, 20);
+      assert.truthy(Campfires.active(s.save.fires[0]));
+      assert.eq(s.save.inv.length, 0);
+      interactTap(s, 25, 20);
+      assert.eq(s.save.fires.length, 0, 'empty hand puts out the lit fire');
+    });
+  });
+
   test('building tap: unknown and hidden elevated owners fall through to ground handlers', () => {
     const owner = { kind: 'house', id: 'shop', x: 2, y: 2 };
     for (const reason of ['missing', 'hidden']) withBuildingWorld(reason === 'missing' ? [] : [owner], () => {

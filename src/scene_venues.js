@@ -624,23 +624,30 @@ class SceneVenues {
     return null;
   }
 
-  // Seat Home's firepit immediately on the first open adjacent cell.
+  // Seat the pit on the doorstep, even when the player is standing there.
   _placeHomeFirepit(homeX, homeY, heading = this.save.homePlacementHeading || 0) {
-    const at = worldMetersToAbsCell(this, homeX, homeY);
-    const me = this.playerM && this.startWorldM ? worldMetersToAbsCell(this,
-      this.startWorldM.x + this.playerM.x, this.startWorldM.y + this.playerM.y) : null;
-    for (const o of HomeArea.firepitOffsets(heading)) {
-      const cell = absCellOffset(this, at.cellIX, at.cellIY, o.dx, o.dy);
-      if (me && cell.cellIX === me.cellIX && cell.cellIY === me.cellIY) continue;
-      const m = absCellCenterMeters(this, cell.cellIX, cell.cellIY);
-      if (typeof Starter !== 'undefined' && Starter.onStarterPlot?.(this, m.x, m.y)) continue;
-      if (this._firepitGroundOK(m.x, m.y)) {
-        SceneVenues._moveHomeFire(this, this.save.homeFirepit, m);
-        this.save.homeFirepit = m;
-        return m;
+    const home = this.save.starterTrailer;
+    const { tx, ty } = worldMetersToTile(this, homeX, homeY);
+    const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
+    const shape = entry?.buildingShapes?.find(s => s.key === home.id);
+    let ring, front;
+    if (shape?.ring?.length >= 6) {
+      ring = [];
+      for (let i = 0; i < shape.ring.length; i += 2) {
+        ring.push({ x: tx * this.tileEdgeM + shape.ring[i], y: ty * this.tileEdgeM + shape.ring[i + 1] });
       }
+      front = NPC.houseFront(this, entry, tx, ty, home);
+    } else {
+      ring = HomeArea.houseRingM(homeX, homeY, this.cellM);
     }
-    return null;
+    front ||= HomeArea.doorPointM(homeX, homeY, this.cellM, home.door || HomeArea.doorSide(heading));
+    const pit = HomeArea.doorstepCell(this, ring, front);
+    if (pit) {
+      SceneVenues._moveHomeFire(this, this.save.homeFirepit, pit);
+      this.save.homeFirepit = pit;
+      this._buildingGeomKey = null;
+    }
+    return pit;
   }
 
   // Mapped houses keep their footprint; provisioned houses sit on 1 cell when
@@ -734,6 +741,12 @@ class SceneVenues {
       const { tx, ty } = worldMetersToTile(this, obj.x, obj.y);
       const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
       if (entry && entry.objects && !entry.objects.some(o => o.id === obj.id)) entry.objects.push(obj);
+      // Older saves could miss the pit when the house anchor was surrounded
+      // by building cells. Retry once its footprint tile has loaded.
+      if (!pit && st.id === this.save.firstHomeId && entry?.grid && entry._doorstepCheckedFor !== st) {
+        entry._doorstepCheckedFor = st;
+        if (this._placeHomeFirepit(st.x, st.y)) persistSave(this.save);
+      }
     }
     this.clearHomeFooting();
   }

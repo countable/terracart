@@ -177,11 +177,15 @@ test('every src/*.js module PARSES (a stray brace once shipped app.js dead)', ()
 });
 
 test('campfire: the first fire lit tells its story, through the story ledger', () => {
-  const src = INTERACT_SRC;
-  const place = src.slice(src.indexOf("{ name: 'light-fire'"), src.indexOf("{ name: 'place-magic-trap'"));
-  assert.truthy(/scene\._storySplashOnce\?\.\('fire', \{\s*art: 'fire_first'/.test(place),
-    'light-fire opens the fire story once per save');
-  assert.truthy(/body:\s*['`][^'`]+/.test(place), 'the fire story has narrative copy');
+  const { scene } = fireScene(), stories = [];
+  scene._storySplashOnce = (id, options) => stories.push([id, options]);
+  const ctx = fireCtx(scene, [{ id: 'flint_shard', count: 1 }], []);
+  ctx.cell = { type: TERRAIN.GRASS };
+  assert.truthy(TAP_HANDLERS.find(h => h.name === 'light-fire').try(ctx));
+  assert.eq(stories.length, 1);
+  assert.eq(stories[0][0], 'fire');
+  assert.eq(stories[0][1].art, 'fire_first');
+  assert.truthy(stories[0][1].body);
   assert.truthy(webpDims('assets/art/fire_first.webp'), 'the banner exists');
 });
 
@@ -232,10 +236,7 @@ test('campfire: the first fire lit tells its story, through the story ledger', (
       assert.eq(save.fires.length, 0);
     } finally { WorldGen.tileCache.delete(key); }
   });
-  // Home's cold firepit: a bare tap names the item it needs; holding it, the
-  // tap falls past the firepit to this same light-fire, and the fire burns on
-  // the ring (drawn a quarter cell off its cell's centre), spending one.
-  test('campfire: the item that lights any ground lights Home\'s firepit, on the ring', () => {
+  test('campfire: one Wood lights Home’s smoking ring at its saved position', () => {
     const firepit = TAP_HANDLERS.find(h => h.name === 'firepit');
     const geo = { startWorldM: { x: 0, y: 0 }, originPx: { x: 0, y: 0 },
       cellsPerTile: 256, mPerPx: 5 / (WorldGen.TILE_PX / 256) };
@@ -246,13 +247,17 @@ test('campfire: the first fire lit tells its story, through the story ledger', (
     bare.save.homeFirepit = pit;
     bare.save.selSlot = -1;
     assert.truthy(firepit.try(bare.ctx), 'empty-handed, the firepit answers');
-    assert.truthy(flashes[0].includes(itemName('flint_shard')), `names what lights it: ${flashes[0]}`);
+    assert.truthy(flashes[0].includes(itemName('wood')), `names what lights it: ${flashes[0]}`);
     assert.truthy(flashes[0].length <= MAP_MSG_MAX, 'fits a map line');
     const { scene, save, ctx } = fixture(T.GRASS);
     Object.assign(scene, geo);
     save.homeFirepit = pit;
-    assert.falsy(firepit.try(ctx), 'holding it, the tap goes on to light-fire');
-    assert.eq(lightFire.try(ctx), true, 'and lights');
+    assert.truthy(firepit.try(ctx), 'flint gives the wood hint');
+    assert.eq(save.inv[0].count, 2);
+    assert.eq(save.fires.length, 0);
+    assert.falsy(lightFire.try(ctx), 'flint cannot lay a new fire on the reserved ring');
+    save.inv[0].id = 'wood';
+    assert.truthy(firepit.try(ctx));
     assert.eq(save.fires.length, 1);
     assert.eq(save.fires[0].x, pit.x, 'on the ring');
     assert.eq(save.fires[0].y, pit.y);
@@ -261,9 +266,8 @@ test('campfire: the first fire lit tells its story, through the story ledger', (
 })();
 
 // Home's empty firepit (save.homeFirepit) claims its cell while it is cold:
-// a tap says how to light it, nothing is tilled or set down in it, and flint
-// in hand falls through to light-fire. Once lit, the fire's own taps win.
-test('campfire: the empty firepit hints, keeps its cell, and lets flint light it', () => {
+// a tap explains the fuel it needs and a lit fire answers its own taps.
+test('campfire: the empty firepit hints and keeps its cell', () => {
   const firepit = TAP_HANDLERS.find(h => h.name === 'firepit');
   const flashes = [];
   const { scene } = fireScene({ flash: (msg) => flashes.push(msg),
@@ -277,7 +281,6 @@ test('campfire: the empty firepit hints, keeps its cell, and lets flint light it
   assert.truthy(firepit.try(cold([])), 'an empty-handed tap is the firepit\'s');
   assert.truthy(flashes.length === 1 && flashes[0].length <= MAP_MSG_MAX, 'one short hint');
   assert.truthy(firepit.try(cold([{ id: 'potato_seed', count: 1 }])), 'a seed is not sown in it');
-  assert.falsy(firepit.try(cold([{ id: 'flint_shard', count: 1 }])), 'flint falls through to light-fire');
   assert.falsy(firepit.try(cold([], [{ x: 0, y: 0 }])), 'a lit fire answers its own taps');
   const elsewhere = fireCtx(scene, []);
   elsewhere.save.homeFirepit = { x: 50, y: 50 };
