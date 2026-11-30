@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-45050e8c';
+    window.__shellVersion = 'shell-211ec111';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=2e115e82" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=aed2c5f7" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -728,16 +728,20 @@
       letter-spacing: 0.02em; pointer-events: none;
     }
     #depth-tag:empty, body.modal-open #depth-tag, body.booting #depth-tag { display: none; }
-    /* The active save's difficulty sits just above the menu's metal rim. */
+    /* Tiny corner tag on the ☰ button naming the save's game mode (difficulty.js)
+       — the same gold/ember pair the how-to card's mode CTAs wear, so a glance
+       at the menu answers "which game is this" without opening it. Hidden until
+       a fresh save has actually answered the how-to card's mode question. */
     .mode-badge {
-      position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
-      font: 700 9px/1 var(--font-ui); letter-spacing: 0.04em;
-      padding: 2px 4px; border-radius: 4px;
-      background: #211d18; text-shadow: none; pointer-events: none;
+      position: absolute; right: -5px; bottom: -5px;
+      font: 700 8px var(--font-ui); letter-spacing: 0.02em;
+      padding: 1px 3px; border-radius: 4px; line-height: 1.2;
+      background: #1a1612; border: 0;
+      pointer-events: none;
     }
-    .mode-badge.casual { color: #a8dc94; }
+    .mode-badge.casual { color: #7fbf6a; }
     .mode-badge.easy { color: var(--gold); }
-    .mode-badge.hard { color: #ffac89; }
+    .mode-badge.hard { color: #c8552f; }
     /* Open = pressed in: the button sinks into the HUD and the panel it
        opened takes over the raised look. */
     #menu[open] summary {
@@ -2075,7 +2079,6 @@
     (function wireModeBadge() {
       const el = document.getElementById('mode-badge');
       if (!el) return;
-      const menuButton = el.closest('summary');
       const read = () => {
         if (typeof window.__gameMode === 'function') return window.__gameMode();
         const d = readActiveSlotData();
@@ -2084,14 +2087,11 @@
       window.__paintModeBadge = function paint() {
         const m = read();
         el.hidden = !m;
-        if (!m) {
-          menuButton.removeAttribute('aria-description');
-          return;
-        }
+        if (!m) return;
         el.className = 'mode-badge ' + m;
         el.textContent = { casual: 'CASUAL', easy: 'ADV', hard: 'AARGH' }[m] || 'ADV';
         const prof = (typeof Difficulty !== 'undefined') ? Difficulty.PROFILES[m] : null;
-        menuButton.setAttribute('aria-description', 'Difficulty: ' + (prof?.label || el.textContent));
+        el.title = prof ? prof.label : '';
       };
       window.__paintModeBadge();
     })();
@@ -2900,7 +2900,6 @@
     function replayOpening() {
       try { localStorage.removeItem('terracart.introSeen'); } catch {}
       try { localStorage.removeItem('terracart.howtoSeen'); } catch {}
-      try { sessionStorage.removeItem('terracart.skipSafety'); } catch {}
     }
 
     // Discover the compass, dream, then wake among the ruins and explore the street. The fresh-save
@@ -3146,15 +3145,10 @@
         // The loading view (#bootload) covers the wait; introOverlayUp counts
         // the pending story so nothing queued behind it shows first.
         __storyPending = true;
-        window.__openingFinished = new Promise(resolve => {
-          document.addEventListener('DOMContentLoaded', () => {
-            __storyPending = false;
-            startStory(() => {
-              if (safetyEl) safetyEl.style.display = 'flex';
-              resolve();
-            });
-          }, { once: true });
-        });
+        document.addEventListener('DOMContentLoaded', () => {
+          __storyPending = false;
+          startStory(() => { if (safetyEl) safetyEl.style.display = 'flex'; });
+        }, { once: true });
       }
     }
     // Reset THIS game: wipe only the active save slot's progress, plus every
@@ -3292,7 +3286,6 @@
   <script src="src/trail.js?v=744d9048"></script>
   <script src="src/streets.js?v=7e1a2d83"></script>
   <script src="src/street_variants.js?v=ec7c2e11"></script>
-  <script src="src/street_signs.js?v=2d49c39d"></script>
   <script src="src/scenic.js?v=76288367"></script>
   <script src="src/zones.js?v=c5c36e39"></script>
   <script src="src/zone_variant_data.js?v=315567e4"></script>
@@ -3304,7 +3297,7 @@
   <script src="src/quarry_layout.js?v=aa071387"></script>
   <script src="src/zone_dressing.js?v=87f5d869"></script>
   <script src="src/reef_layout.js?v=2684d767"></script>
-  <script src="src/sprite_layout.js?v=ecedecd6"></script>
+  <script src="src/sprite_layout.js?v=1f0268b9"></script>
   <script src="src/placed_floor.js?v=1230ad57"></script>
   <script src="src/campfires.js?v=de1dbe54"></script>
   <script src="src/home.js?v=026bc63a"></script>
@@ -3519,7 +3512,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=2e115e82';
+      const APP_SRC = 'src/app.js?v=aed2c5f7';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
         'src/sandbox_destinations.js?v=5806a223',

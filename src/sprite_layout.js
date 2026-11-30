@@ -1034,7 +1034,9 @@
     // (creatureMaxMps). Its base numbers sit under that cap on their own (7 m
     // in 1.4 s = 5 m/s idling; 1.15 cells, 8 m, in 1.35 s ≈ 6 m/s bolting), so
     // the cap is a stated number, not what paces it.
-    butterfly:     { wanders: true, pollinates: true, stepMs: 1400, maxMps: 6,
+    // Not game (`game: false`): a hunt would pay nothing, so a bare-handed tap
+    // names its favourite instead of killing it for no drop.
+    butterfly:     { wanders: true, game: false, pollinates: true, stepMs: 1400, maxMps: 6,
                      flee: { escapes: true, jitter: 1.2, stepMs: 1350, stepCells: 1.15 } },
     // A fire slime's kill (player or pet) hands over a flint (items.js
     // 'flint_shard') — the tar yard's thematic prize, on top of its bounty
@@ -1048,9 +1050,9 @@
   };
   // The sea turtle is the rabbit's row on the beach (seated by
   // biome_profiles.js SHORE_FAUNA): the same hops, bolt and settling, read
-  // from the rabbit's row so the two cannot drift — but no pelt: a hunted
-  // turtle drops nothing.
-  CREATURE_BEHAVIOUR.sea_turtle = { ...CREATURE_BEHAVIOUR.rabbit, drop: null };
+  // from the rabbit's row so the two cannot drift — but no pelt, so it is not
+  // game either: a bare-handed tap names its favourite (the butterfly's rule).
+  CREATURE_BEHAVIOUR.sea_turtle = { ...CREATURE_BEHAVIOUR.rabbit, drop: null, game: false };
   CREATURE_BEHAVIOUR.pirate_mercenary = CREATURE_BEHAVIOUR.mercenary;
   // Every roster base kind thinks (`wanders`); a ghost moves by its own mover
   // (creature_ai.js ghostTick — hover, then a committed rush at the player,
@@ -1078,7 +1080,8 @@
   // Not game: a roster kind (fought, or — the shore crab, the gull, the
   // raven — moved by its roster row and caught, never hunted), a summoned
   // ally, a companion kind (`pet`: the cat and the dog), and a row that opts
-  // out (`game: false`: the villager, the story's dragon). `game: true` still
+  // out (`game: false`: the villager, the story's dragon, and the butterfly
+  // and sea turtle, whose hunt would drop nothing). `game: true` still
   // forces it (the crow, the deer) so a row can say so beside its drop.
   function isGame(kind) {
     const b = creatureBehaviour(kind);
