@@ -1,16 +1,12 @@
 // Exercise the live scene method with a manual Phaser event clock.
 (function () {
-  const start = SCENE_SRC.indexOf('  _afterWreckGather(fn, house) {');
-  const body = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start) + 4);
-  const repair = new Function('playerWorldM', 'Combat', 'WRECK_GATHER_MS',
-    `return ({${body}})._afterWreckGather;`)(s => ({ ...s.playerM }),
-    { playerDowned: energy => energy <= 0 }, 3000);
+  const repair = liftSceneMethod('_afterWreckGather', { WRECK_GATHER_MS: 3000 });
   function fixture() {
     const listeners = new Map();
     const shape = () => ({
       x: 0, y: 0, depth: 10, displayHeight: 30, anims: { timeScale: 1 },
       setPosition(x, y) { this.x = x; this.y = y; return this; },
-      setRotation() { return this; }, setScale() { return this; },
+      setRotation(angle) { this.angle = angle; return this; }, setScale() { return this; },
       setDepth() { return this; }, clear() { return this; },
       fillStyle() { return this; }, fillRect() { return this; },
       destroy() { this.destroyed = true; },
@@ -18,6 +14,8 @@
     const tool = shape();
     const scene = {
       depth: 0, cellM: 10, save: { energy: 100 }, playerM: { x: 0, y: 30 },
+      startWorldM: { x: 0, y: 0 },
+      _runRepairAnimation: liftSceneMethod('_runRepairAnimation'),
       player: shape(), playerShadow: shape(), hits: [], modes: [],
       events: {
         on(k, fn) { listeners.set(k, fn); }, once(k, fn) { listeners.set(k, fn); },
@@ -29,7 +27,7 @@
       playerBodyRotation: () => 0,
       worldMetersToScreen: (x, y) => ({ x, y }),
       _playDirected(p, mode) { this.modes.push(mode); },
-      _burstAtWorld(kind, x, y) { this.hits.push({ x, y }); },
+      _burstAtWorld(kind, x, y) { this.hits.push({ kind, x, y }); },
     };
     return { scene, tool, listeners, advance: ms => listeners.get('postupdate')?.(0, ms) };
   }
@@ -47,12 +45,41 @@
     assert.eq(f.scene.playerM.x, 0); assert.eq(f.scene.playerM.y, 30);
     f.advance(250);
     assert.eq(finished, 1);
-    assert.eq(f.scene._wreckRepair, null);
+    assert.eq(f.scene._repairWork, null);
     assert.eq(f.scene.player.x, 0); assert.eq(f.scene.player.y, 22);
     assert.eq(f.scene.player.anims.timeScale, 1);
     assert.truthy(f.tool.destroyed);
     assert.eq(f.listeners.size, 0);
     f.advance(3000); assert.eq(finished, 1);
+  });
+  test('road repair: the hammer swings at the tap for 1.5 seconds while the player stays put', () => {
+    const f = fixture(), s = f.scene;
+    const tap = liftSceneMethod('_tapRoadSection');
+    const hit = { wx: 12, wy: 23, key: 'road', meta: {}, todo: [[0, 100]] };
+    s.save.trail = { greeted: true };
+    const restores = [];
+    s._finishRoadSection = section => restores.push(section);
+    s.player.setPosition(0, 22);
+    assert.truthy(tap.call(s, hit));
+    f.advance(1800); // first frame includes loading time before the tap
+    f.advance(50);
+    const raised = f.tool.angle;
+    f.advance(150);
+    assert.truthy(f.tool.angle !== raised);
+    assert.eq(s.hits[0].kind, 'stone');
+    assert.eq(s.hits[0].x, hit.wx); assert.eq(s.hits[0].y, hit.wy);
+    const busy = TAP_HANDLERS.find(h => h.name === 'work-progress');
+    assert.truthy(busy.try({ scene: s }), 'another tap is consumed');
+    f.advance(1299);
+    assert.eq(restores.length, 0);
+    assert.eq(s.player.x, 0); assert.eq(s.player.y, 22);
+    assert.eq(s.playerM.x, 0); assert.eq(s.playerM.y, 30);
+    assert.truthy(s.modes.every(mode => mode === 'idle'));
+    f.advance(1);
+    assert.eq(restores.length, 1); assert.eq(restores[0], hit);
+    assert.eq(s._repairWork, null);
+    assert.truthy(f.tool.destroyed);
+    assert.eq(f.listeners.size, 0);
   });
   test('wreck repair: shutdown, depth transition and downed cancel without completion', () => {
     for (const reason of ['shutdown', 'depth', 'downed']) {
@@ -63,7 +90,7 @@
       if (reason === 'depth') { f.scene.depth = 1; f.advance(10); }
       if (reason === 'downed') { f.scene.save.energy = 0; f.advance(10); }
       assert.falsy(finished, reason);
-      assert.eq(f.scene._wreckRepair, null, reason);
+      assert.eq(f.scene._repairWork, null, reason);
       assert.truthy(f.tool.destroyed, reason);
       assert.eq(f.listeners.size, 0, reason);
     }

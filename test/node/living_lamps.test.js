@@ -238,6 +238,7 @@ test("living lamps: without the Engineer's Ring walking past relights nothing; a
     const hit = s._roadSectionAt(L.x, TILE_EDGE_M / 2);
     assert.gt(hit.lamps, 0, 'the section has lamps');
     // The tap mends the section and lights its lamps for nothing extra.
+    s._runRepairAnimation = (kind, duration, draw, done) => done();
     assert.truthy(s._tapRoadSection(hit));
     const repaired = s.save.trail.metres;
     assert.eq(Streets.lampVisitAt(s.save, L.id), T0, 'the repair lit its lamp');

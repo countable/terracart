@@ -716,6 +716,26 @@ test('streets: No leaves repair disabled; Yes opens the story immediately and en
   });
 });
 
+test('streets: accepting the first road tap shows the repair before the introduction', () => {
+  withStreet(() => {
+    const s = sweepScene({ save: { streetsEpoch: 0 },
+      _streetLampsForTile: __streetLampPasses._streetLampsForTile });
+    let decision, finish;
+    s.showConfirmModal = modal => { decision = modal; };
+    s._runRepairAnimation = (kind, duration, draw, done) => { finish = done; };
+    const hit = s._roadSectionAt(MID_M, TILE_EDGE_M / 2);
+    s._offerRoadRepair(hit);
+    decision.onAccept();
+    s._sweepStreets();
+    assert.eq(s.intros.length, 0);
+    assert.eq(restoredM(s), 0);
+    finish();
+    assert.eq(s.intros.length, 1);
+    assert.truthy(Trail.repairEnabled(s.save));
+    assert.inRange(restoredM(s), 99.99, 100.01);
+  });
+});
+
 test("streets: without the Engineer's Ring the sweep mends nothing, however long the dwell", () => {
   withStreet(clock => {
     const s = sweepScene();
@@ -740,7 +760,11 @@ test('streets: a road tap mends exactly its 100 m section and banks it', () => {
     assert.eq(JSON.stringify(hit.section.map(iv => iv.map(Math.round))), '[[100,200]]', 'the fixed 100 m rung under the tap');
     assert.eq(JSON.stringify(hit.todo), JSON.stringify(hit.section), 'all of it still dilapidated');
     assert.falsy(s._roadSectionAt(MID_M, TILE_EDGE_M / 2 + 20), 'well off the band: no section');
+    let finish;
+    s._runRepairAnimation = (kind, duration, draw, done) => { finish = done; };
     assert.truthy(s._tapRoadSection(hit));
+    assert.eq(restoredM(s), 0, 'still dilapidated while hammering');
+    finish();
     assert.inRange(restoredM(s), 100 - 1e-6, 100 + 1e-6, 'exactly the section');
     assert.inRange(s.save.trail.metres, 100 - 1e-6, 100 + 1e-6, 'banked in full on the ladder');
     const again = s._roadSectionAt(MID_M, TILE_EDGE_M / 2);

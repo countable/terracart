@@ -1757,7 +1757,7 @@ class SceneShops {
       cost: `${need} stone` + (have < need ? ` (have ${have})` : ''),
       canAfford: have >= need, acceptLabel: 'Restore', cancelLabel: 'Later',
       onAccept: () => {
-        if (!Houses.isCastleWreck(this.save, house) || this._wreckRepair) return;
+        if (!Houses.isCastleWreck(this.save, house) || this._repairWork) return;
         const missing = need - Inventory.ownedCount(this.save, 'rubble');
         if (missing > 0) { this.flash(`Need ${missing} more stone`, sx, sy); return; }
         this._afterWreckGather(() => {
