@@ -127,14 +127,17 @@ class SceneStreets {
         || !(reachRadiusM(this) > 0)) return false;
     if (hit.todo.length) {
       this._runRepairAnimation('road', ROAD_REPAIR_MS, (work, tool) => {
-        const p = this.worldMetersToScreen(hit.wx, hit.wy);
+        const p = this.playerScreen();
         if (!p) return false;
+        const target = this.worldMetersToScreen(hit.wx, hit.wy);
         const feet = playerWorldM(this);
         this._playDirected(this.player, 'idle', hit.wx - feet.x, hit.wy - feet.y);
+        const side = target && target.x < p.x ? -1 : 1;
         const scale = Math.max(1, this.player.displayHeight / 30);
         const beat = work.elapsed / ROAD_REPAIR_MS * 4;
         const swing = (1 - Math.cos(beat * Math.PI * 2)) / 2;
-        drawRepairHammer(tool, p.x - 11 * scale, p.y - 5 * scale, scale, -0.45 + swing * 2.45);
+        drawRepairHammer(tool, p.x + side * 6 * scale, p.y + this.playerBodyDy(), scale,
+          side * (-0.45 + swing * 2.1));
         const strike = Math.floor(beat + 0.5);
         if (strike > 0 && strike !== work.strike) {
           work.strike = strike;

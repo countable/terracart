@@ -64,6 +64,7 @@
     f.advance(1800); // first frame includes loading time before the tap
     f.advance(50);
     const raised = f.tool.angle;
+    assert.lte(Math.hypot(f.tool.x - s.player.x, f.tool.y - s.player.y), 12, 'hammer stays in the player\'s hand');
     f.advance(150);
     assert.truthy(f.tool.angle !== raised);
     assert.eq(s.hits[0].kind, 'stone');
