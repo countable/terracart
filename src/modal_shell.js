@@ -711,7 +711,9 @@ class SceneModals {
   // from inside a shop, _itemDescTap); every other message replaces it.
   // `actions` ([{ label, onClick }]) are choices above the OK button — a
   // neighbour's "(offer home)": a tap closes the message (its onDismiss
-  // still runs) and then runs that choice.
+  // still runs) and then runs that choice. An `inline` action sits in the
+  // body instead, where the body holds `<span data-modal-action="i"></span>`
+  // (i its index in `actions`) — a roadsign's Look beside the street it names.
   showMessageModal({ title, body, okLabel, onDismiss, art, portrait, kind = art ? 'story' : 'note', kindLabel, mustAcknowledge = false, source, bookPage = false, sections, keepOffer = false, actions }) {
     if (!keepOffer) document.getElementById('offer-modal')?.closeModal?.();
     let close = () => false;
@@ -745,15 +747,18 @@ class SceneModals {
       }
     }
     const speech = kind === 'spirit' || kind === 'talk';
-    for (const action of Array.isArray(actions) ? actions : []) {
-      const choice = mkBtn(action.label, { variant: 'ghost' });
-      choice.style.margin = '0 8px 8px 0';
+    (Array.isArray(actions) ? actions : []).forEach((action, i) => {
+      const slot = action.inline ? box.querySelector(`[data-modal-action="${i}"]`) : null;
+      const choice = mkBtn(action.label, { variant: 'ghost',
+        css: slot ? 'padding:2px 8px;font-size:11px;margin-left:6px;vertical-align:middle;' : '' });
+      if (!slot) choice.style.margin = '0 8px 8px 0';
       choice.addEventListener('click', (e) => {
         e.stopPropagation();
         if (close()) action.onClick?.();
       });
-      box.appendChild(choice);
-    }
+      if (slot) slot.replaceWith(choice);
+      else box.appendChild(choice);
+    });
     const btn = mkBtn(okLabel || (speech ? 'Got it' : 'OK'));
     btn.addEventListener('click', (e) => {
       e.stopPropagation();

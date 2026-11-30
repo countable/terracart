@@ -57,15 +57,21 @@ test('creature table: a GIANT resolves to its base kind\'s row, like its art', (
 test('creature table: GAME is every wild animal but a companion, a foe, an ally or an opt-out', () => {
   // The crow and the deer still say so on their rows, beside their drops.
   assert.eq(ctKinds((k) => CT_BEH[k].game === true), 'crow,deer');
-  for (const k of ['crow', 'deer', 'rabbit', 'sea_turtle', 'chicken', 'cow', 'horse', 'butterfly'])
+  for (const k of ['crow', 'deer', 'rabbit', 'chicken', 'cow', 'horse', 'pig', 'sheep'])
     assert.truthy(CT_SL.isGame(k), `${k} is game: a bare-handed tap hunts it`);
   // A roster kind is never game: fought, or (the crab, the gull, the raven) caught.
-  for (const k of ['slime', 'crab', 'gull', 'raven', 'cat', 'dog', 'npc', 'green_dragon', 'spirit_raven', 'mercenary'])
+  // The butterfly and the sea turtle opt out: a hunt would drop nothing.
+  for (const k of ['slime', 'crab', 'gull', 'raven', 'cat', 'dog', 'npc', 'green_dragon', 'spirit_raven', 'mercenary',
+    'butterfly', 'sea_turtle', 'azure_butterfly'])
     assert.falsy(CT_SL.isGame(k), `${k} is not hunted`);
   // What a hunt drops: the pelt the delivery board asks for; livestock is meat.
   assert.eq(CT_SL.creatureDrop('rabbit'), 'rabbit_pelt');
   for (const k of ['chicken', 'cow', 'horse']) assert.eq(CT_SL.creatureDrop(k), 'meat', `a hunted ${k} is meat`);
   assert.eq(CT_SL.creatureDrop('sea_turtle'), null, 'the turtle shares the rabbit\'s gait, not its pelt');
+  // Every game kind pays a drop: a hunt that pays nothing is a kill for no
+  // reward behind the net's "catching..." label (resolveDefeat's fallback).
+  for (const k of Object.keys(CT_BEH).filter((kind) => CT_SL.isGame(kind)))
+    assert.truthy(CT_SL.creatureDrop(k), `${k} is game, so its hunt drops something`);
   // A giant of a hunted kind would be game too — but nothing hunted has one,
   // and the monsters are not game, so no giant is either.
   for (const k of CT_MONSTERS) {
