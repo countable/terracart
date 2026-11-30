@@ -656,8 +656,7 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
       `the opening screen shows the ring in ${quads.size}/4 quadrants: ${[...quads].join(',')}`);
   });
 
-  test('starter home seating: four berry bushes near Home, a flint a little further out', () => {
-    // Owner, Nov 2026: berry bushes in their near band, the flint past them.
+  test('starter home seating: four berry bushes near Home and a flint about 40 m out', () => {
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
     const of = crop => (entry.wildplants || []).filter(w => String(w.id).startsWith('starter_') && w.crop === crop);
@@ -668,7 +667,8 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     for (const b of bushes) assert.inRange(cellsOut(b), blo - 1, bhi + 1, `${b.id} sits in the berry band`);
     for (const f of flint) {
       assert.inRange(cellsOut(f), flo - 1, fhi + 1, `${f.id} sits in the flint band`);
-      assert.gt(cellsOut(f), Math.max(...bushes.map(cellsOut)) - 1, 'the flint lies past the bushes');
+      const distM = Math.hypot(f.x - (SPAWN + 0.5) * CELL_M, f.y - (SPAWN + 0.5) * CELL_M);
+      assert.inRange(distM, 35, 50, `${f.id} sits about 40 m from start (${distM.toFixed(1)} m)`);
     }
     assert.eq(new Set(bushes.map(b => Math.sign(Math.round(b.x / CELL_M - SPAWN - 0.5)) + ',' + Math.sign(Math.round(b.y / CELL_M - SPAWN - 0.5)))).size, 4,
       'the bushes spread around the compass');

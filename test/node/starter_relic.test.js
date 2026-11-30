@@ -534,6 +534,40 @@
     } finally { Difficulty.setMode(previous); }
   });
 
+  test('starter flint: placed on ground ~40 m from start in all modes without duplicating', () => {
+    const previous = Difficulty.mode();
+    try {
+      for (const mode of Difficulty.ORDER) {
+        Difficulty.setMode(mode);
+        const entry = srEntry();
+        const scene = srTrailScene();
+        if (mode === 'hard') Quests.starterSkipAll(scene.save);
+        scene._provisionStarterHome = function (e, tx, ty, sx, sy, used) {
+          return Starter.provisionStarterHome(this, e, tx, ty, sx, sy, used);
+        };
+        scene._starterHomeStream = function (e, rec) { return Starter.starterHomeStream(this, e, rec); };
+        scene._starterHomeObject = function (rec) { return Starter.starterHomeObject(this, rec); };
+        scene._starterHomeWildplant = function (rec) { return Starter.starterHomeWildplant(this, rec); };
+        placeStarterTrail.call(scene, entry, 0, 0);
+        Starter.stripStarterCrates(scene, entry);
+        const flints = (entry.wildplants || []).filter(w => w.kind === 'wildplant' && w.crop === 'flint');
+        assert.eq(flints.length, 1, `${mode}: exactly one starter flint`);
+        const f = flints[0];
+        const anchor = scene.save.starterCratesAt;
+        const distM = Math.hypot(f.x - anchor.x, f.y - anchor.y);
+        assert.inRange(distM, 35, 45, `${mode}: flint sits ~40 m from start (${distM.toFixed(1)} m)`);
+        assert.truthy(HomeVariant.isCurated(scene, f), `${mode}: flint survives HomeVariant clearing`);
+        // Rebuild places the same flint at the same coordinates.
+        const rebuilt = srEntry();
+        placeStarterTrail.call(scene, rebuilt, 0, 0);
+        Starter.stripStarterCrates(scene, rebuilt);
+        const again = (rebuilt.wildplants || []).filter(w => w.crop === 'flint');
+        assert.eq(again.length, 1, `${mode}: rebuild keeps one flint`);
+        assert.eq(`${again[0].id}@${again[0].x},${again[0].y}`, `${f.id}@${f.x},${f.y}`, `${mode}: deterministic seat`);
+      }
+    } finally { Difficulty.setMode(previous); }
+  });
+
   // ── Opening it ──────────────────────────────────────────────────────────
 
   const srChest = (slot, tier) => ({

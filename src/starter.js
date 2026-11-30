@@ -171,10 +171,93 @@
 
     scene._trailDebug = `doorstep anchor(${spawnIX},${spawnIY}) tile ${tx}/${ty} supplies=${seated.length}/${STARTER_LOOT.length}`
       + (trail ? ' chest=ok' : ' chest=none');
+    placeStarterFlint(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._carveStarterPlot(entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._provisionStarterHome(entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._scatterStarterStash(entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._revealStarterTrail(entry, tx, ty, spawnIX, spawnIY);
+  }
+
+  // One guaranteed flint nodule on the ground ~40 m (HomeArea.STARTER_FLINT_M)
+  // from start in every difficulty mode.
+  function placeStarterFlint(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats) {
+    const grid = entry?.grid;
+    if (!grid || typeof WorldGen === 'undefined' || typeof HomeArea === 'undefined') return null;
+    const f = WorldGen.tileFrame(entry, tx, ty, scene.tileEdgeM);
+    const { N, cellM } = f;
+    if (!(cellM > 0)) return null;
+    entry.wildplants = entry.wildplants || [];
+    const id = `starter_flint_${tx}_${ty}`;
+    if (entry.wildplants.some(w => w.id === id)) return null;
+    const anchor = f.centre(spawnIX, spawnIY);
+    const targetM = HomeArea.STARTER_FLINT_M || 40;
+    const taken = new Set(usedSeats || []);
+    const occupied = WorldGen.occupiedIndexSet(f, entry.objects, entry.wildplants);
+    const spawnOpts = WorldGen.spawnOptsOf(entry, { occupied });
+    const cellKey = (cx, cy) => cx + ',' + cy;
+    const isBlocked = (t) => t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t)
+      || WorldGen.isCobbleTerrain(t) || t === WorldGen.T.PIER
+      || t === WorldGen.T.CAVE_FLOOR || t === WorldGen.T.CAVE_WALL;
+
+    const minR = HomeArea.RING_MIN_CELLS;
+    const maxR = Math.max(HomeArea.RING_MAX_CELLS, Math.ceil((targetM + 20) / cellM));
+    const floodReach = (limit) => {
+      const seen = new Set([cellKey(spawnIX, spawnIY)]);
+      const queue = [[spawnIX, spawnIY]];
+      for (let head = 0; head < queue.length; head++) {
+        const [cx, cy] = queue[head];
+        for (const [ddx, ddy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + ddx, ny = cy + ddy;
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+          if (Math.max(Math.abs(nx - spawnIX), Math.abs(ny - spawnIY)) > limit) continue;
+          const k = cellKey(nx, ny);
+          if (seen.has(k) || !starterRoutePassable(grid[ny * N + nx])) continue;
+          seen.add(k);
+          queue.push([nx, ny]);
+        }
+      }
+      return seen;
+    };
+
+    const seed = ((tx * 0x1f1f1f1f) ^ (ty * 0x9e3779b1) ^ (spawnIX * 73856093) ^ (spawnIY * 19349663) ^ 0x464c4e54) >>> 0;
+    const wantBearing = (WorldGen.makeRng(seed)() * 2 - 1) * Math.PI;
+    const pickIn = (r0, r1, reachable) => {
+      let best = null, bestScore = Infinity;
+      WorldGen.ringCells(spawnIX, spawnIY, r0, r1, (cx, cy) => {
+        if (!f.inTile(cx, cy) || taken.has(cellKey(cx, cy))
+          || HomeArea.inFooting(cx - spawnIX, cy - spawnIY)
+          || isBlocked(grid[cy * N + cx]) || !reachable.has(cellKey(cx, cy))
+          || !WorldGen.isSpawnCell(grid, N, N, cx, cy, spawnOpts, 'minor')) return null;
+        const c = f.centre(cx, cy);
+        const distM = Math.hypot(c.x - anchor.x, c.y - anchor.y);
+        let da = Math.abs(Math.atan2(c.y - anchor.y, c.x - anchor.x) - wantBearing);
+        if (da > Math.PI) da = 2 * Math.PI - da;
+        const score = Math.abs(distM - targetM) * 100 + da;
+        if (score < bestScore) { bestScore = score; best = { cx, cy }; }
+        return null;
+      });
+      return best;
+    };
+
+    const nearReach = floodReach(maxR + 4);
+    const seat = pickIn(minR, maxR, nearReach)
+      || pickIn(2, minR - 1, nearReach)
+      || pickIn(maxR + 1, HomeArea.RING_MAX_ESCALATED_CELLS, floodReach(HomeArea.RING_MAX_ESCALATED_CELLS));
+    if (!seat) return null;
+
+    const raw = f.centre(seat.cx, seat.cy);
+    const hasCoords = typeof worldMetersToAbsCell === 'function'
+      && scene?.originPx && scene?.startWorldM && Number.isFinite(scene?.mPerPx);
+    const abs = hasCoords ? worldMetersToAbsCell(scene, raw.x, raw.y) : null;
+    const at = abs ? absCellCenterMeters(scene, abs.cellIX, abs.cellIY) : raw;
+    const flint = WorldGen.makeWildplant('flint', at.x, at.y, id, {
+      ...HomeArea.STARTER_FLINT,
+      _synthetic: true,
+      ...(abs ? { _ix: abs.cellIX, _iy: abs.cellIY } : {}),
+    });
+    entry.wildplants.push(flint);
+    if (usedSeats) usedSeats.add(cellKey(seat.cx, seat.cy));
+    return flint;
   }
 
   function scatterStarterStash(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats) {
@@ -643,7 +726,7 @@
 
     const ringCells = bandCells(R0, R1);
     if (need.ladder > 0) seatOrWiden('ladder', ringCells, -Math.PI / 2);
-    for (const [kind, phase] of [['berry', Math.PI / 4], ['flint', -Math.PI * 3 / 4]]) {
+    for (const [kind, phase] of [['berry', Math.PI / 4], ['flint', Math.PI / 2]]) {
       const count = need[kind] || 0;
       if (!count) continue;
       const [lo, hi] = HomeArea.STARTER_BANDS[kind];

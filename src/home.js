@@ -313,12 +313,11 @@ const HomeArea = {
   // the first crop matures. The residential flora window (biome_profiles.js) is
   // thin enough that a suburban spawn can have none in reach.
   QUOTA: { tree: 50, rock: 50, wreck: 6, ladder: 1, mushroom: 6, berry: 4, flint: 1 },
-  // `berry` and `flint` are seated in their own bands rather than the ring
-  // (owner, Nov 2026: "add 4 berry bushes near starting area… a flint on
-  // ground a little further than bushes"). A band is [min, max] cells from
-  // the anchor, and only what stands inside a kind's band counts toward it:
-  // a bush at the ring's far edge is not "near".
-  STARTER_BANDS: { berry: [6, 8], flint: [9, 11] },
+  // `berry` and `flint` are seated in their own bands rather than the full ring.
+  // A band is [min, max] Chebyshev cells from the anchor; `STARTER_FLINT_M`
+  // targets ~40 m Euclidean from start across every difficulty mode.
+  STARTER_FLINT_M: 40,
+  STARTER_BANDS: { berry: [6, 8], flint: [6, 7] },
   // Only the opening supply needs to be bare-hand harvestable. Preserve the
   // remaining natural trees at their grown sizes for later axes.
   BARE_HAND_TREE_MIN: 10,
