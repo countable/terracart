@@ -283,45 +283,208 @@
     });
   }
 
-  // Tile the 6 shipped ROAD-* materials directly with a light theme tint and
-  // weathering darken; no pixel readbacks or runtime stone geometry.
-  const selectedRoadCanvases = {};
-  function selectedRoadTile(variant, restored) {
+  // Approved sparse study: stable stone positions, open ground, denser repairs.
+  // The study's 16×16 layout is drawn at two-thirds scale (8px grid, 128px
+  // repeat): full-size stones read too large against 7m cells. The ROAD-*
+  // material is only the stone FACE; the wrecked state shows its decay as
+  // missing stones (a third survive, 40% of formal setts), repairs fill every
+  // slot at the same positions, growing each stone about its centre.
+  const SPARSE_SCALE = 2 / 3;
+  const REPAIRED_STONE_GROWTH = 1.15, REPAIRED_FORMAL_H = 7;
+  const WRECKED_KEEP = 0.32, WRECKED_FORMAL_KEEP = 0.40;
+  function sparseRoadTile(source, restored, formal = false) {
+    const S = SPARSE_SCALE, size = 192 * S, spacing = 12 * S;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = size;
+    const cx = tile.getContext('2d');
+    cx.imageSmoothingEnabled = false;
+    const pattern = cx.createPattern(source, 'repeat');
+    let seed = 2791;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let row = 0; row < 16; row++) for (let col = 0; col < 16; col++) {
+      // Consume the same random values before deciding whether a stone exists:
+      // restoration adds missing stones without moving the surviving ones.
+      const keep = rand();
+      const jitterX = (rand() - .5) * 3 * S, jitterY = (rand() - .5) * 3 * S;
+      const randomW = (6 + rand() * 3) * S, randomH = (5 + rand() * 3) * S;
+      const randomCut = (1 + rand()) * S, bright = rand();
+      // Formal lanes use equal setts in straight staggered courses.
+      const x = col * spacing + (row % 2) * spacing / 2 + (formal ? 0 : jitterX);
+      const y = row * spacing + (formal ? 0 : jitterY);
+      const grow = restored ? REPAIRED_STONE_GROWTH : 1;
+      const w = formal ? 7 : randomW * grow;
+      const h = formal ? (restored ? REPAIRED_FORMAL_H : 6) : randomH * grow;
+      const cut = formal ? .5 : randomCut;
+      if (!restored && keep > (formal ? WRECKED_FORMAL_KEEP : WRECKED_KEEP)) continue;
+      const points = [
+        [-w/2+cut,-h/2], [w/2-1,-h/2], [w/2,-h/2+cut], [w/2,h/2-1],
+        [w/2-cut,h/2], [-w/2+1,h/2], [-w/2,h/2-cut], [-w/2,-h/2+1],
+      ];
+      // Wrap footprints (including their shadow) across the repeat boundary.
+      for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+        const px = Math.round(x + ox), py = Math.round(y + oy);
+        if (px + w < 0 || py + h < 0 || px - w > size || py - h > size) continue;
+        const path = () => {
+          cx.beginPath();
+          points.forEach(([a, b], i) => {
+            if (i) cx.lineTo(px + Math.round(a), py + Math.round(b));
+            else cx.moveTo(px + Math.round(a), py + Math.round(b));
+          });
+          cx.closePath();
+        };
+        cx.save();
+        cx.translate(0, 1); path();
+        cx.fillStyle = formal ? 'rgba(23,27,22,.16)' : 'rgba(23,27,22,.35)'; cx.fill();
+        cx.restore();
+        cx.save(); path(); cx.clip();
+        cx.fillStyle = pattern; cx.fillRect(px - 6, py - 6, 12, 12);
+        cx.fillStyle = formal
+          ? (bright > .5 ? 'rgba(222,216,190,.06)' : 'rgba(35,32,29,.04)')
+          : (bright > .5 ? 'rgba(222,216,190,.13)' : 'rgba(35,32,29,.10)');
+        cx.fillRect(px - 6, py - 6, 12, 12);
+        cx.restore();
+        cx.beginPath();
+        cx.moveTo(px + Math.round(points[0][0]), py + Math.round(points[0][1]));
+        cx.lineTo(px + Math.round(points[1][0]), py + Math.round(points[1][1]));
+        cx.strokeStyle = formal ? 'rgba(227,223,200,.18)' : 'rgba(227,223,200,.28)'; cx.lineWidth = 1; cx.stroke();
+      }
+    }
+    return tile;
+  }
+
+  // The stone-face material, cut into the sparse layout (Burned Row stays a
+  // solid charcoal surface; Hedged Lane uses formal setts).
+  const baseRoadCanvases = {};
+  function baseRoadTile(variant, restored) {
     if (typeof drawSelectedMaterial !== 'function' || typeof document === 'undefined') return null;
-    variant = Object.prototype.hasOwnProperty.call(ROAD_THEME_COLORS, variant) ? variant : 'plain';
     const id = roadMaterialFor(variant);
-    const key = `${variant}:${!!restored}`;
-    if (selectedRoadCanvases[key]) return selectedRoadCanvases[key];
+    const key = id + ':' + !!restored + (variant === 'suppressed' ? ':rift' : '')
+      + (variant === 'burned' ? ':solid' : variant === 'hedgerow' ? ':formal' : ':sparse');
+    if (baseRoadCanvases[key]) return baseRoadCanvases[key];
     const tile = document.createElement('canvas');
     tile.width = tile.height = STONE_TILE_PX;
     const cx = tile.getContext('2d');
     if (!cx) return null;
-    const src = document.createElement('canvas');
-    src.width = src.height = 16;
-    const sx = src.getContext('2d');
-    if (!sx || !drawSelectedMaterial(sx, 16, id)) return null;
+    const source = document.createElement('canvas');
+    source.width = source.height = 16;
+    const sx = source.getContext('2d');
+    if (!sx) return null;
+    if (id === 'ROAD-warm') {
+      // Orchard Lane and its shared family use quiet, solid sandstone faces.
+      sx.fillStyle = '#aa9271'; sx.fillRect(0, 0, 16, 16);
+    } else if (!drawSelectedMaterial(sx, 16, id)) return null;
     cx.imageSmoothingEnabled = false;
     for (let y = 0; y < STONE_TILE_PX; y += 16)
-      for (let x = 0; x < STONE_TILE_PX; x += 16) cx.drawImage(src, x, y);
-    const tint = ROAD_THEME_COLORS[variant];
-    if (tint && variant !== 'plain' && variant !== 'burned') {
-      cx.save();
-      cx.globalCompositeOperation = 'source-atop';
-      cx.globalAlpha = restored ? 0.16 : 0.12;
-      cx.fillStyle = tint;
-      cx.fillRect(0, 0, STONE_TILE_PX, STONE_TILE_PX);
-      cx.restore();
+      for (let x = 0; x < STONE_TILE_PX; x += 16) cx.drawImage(source, x, y);
+    if (variant === 'suppressed') {
+      cx.fillStyle = 'rgba(69,115,108,.24)'; cx.fillRect(0, 0, STONE_TILE_PX, STONE_TILE_PX);
     }
     if (!restored) {
-      cx.fillStyle = 'rgba(31,29,26,0.14)';
-      cx.fillRect(0, 0, STONE_TILE_PX, STONE_TILE_PX);
+      cx.fillStyle = 'rgba(31,29,26,.10)'; cx.fillRect(0, 0, STONE_TILE_PX, STONE_TILE_PX);
     }
     if (id === 'ROAD-charcoal') paintEmbers(cx, STONE_TILE_PX, '#ff6a20');
-    return (selectedRoadCanvases[key] = tile);
+    return (baseRoadCanvases[key] = variant === 'burned' ? tile
+      : sparseRoadTile(tile, restored, variant === 'hedgerow'));
   }
 
+  // Mixed-stone themes: each cobble of the sparse layout takes one of these
+  // approved theme colours (its primary colour still tints the joints).
+  const ROAD_THEME_MIXES = {
+    // Main clay colours sampled from the two shipping clay_pot frames.
+    pottery: ['#bf6f4a', '#c29c67'],
+    way_of_variety: ['rocky_path', 'pottery', 'grassy_lane', 'toadstool', 'haunted_forest_path', 'golden', 'berry']
+      .map(id => ROAD_THEME_COLORS[id]),
+  };
+  function stoneLuminance(data) {
+    let count = 0, total = 0, squared = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      // Ignore transparent joints and partial-alpha edge shadows.
+      if (data[i + 3] !== 255) continue;
+      const light = .2126 * data[i] + .7152 * data[i + 1] + .0722 * data[i + 2];
+      count++; total += light; squared += light * light;
+    }
+    const mean = count ? total / count : 0;
+    return { mean, spread: count ? Math.sqrt(Math.max(0, squared / count - mean * mean)) : 0 };
+  }
+  // A base tile's pixels and stone luminance, read back once per material
+  // bake (prepareMaterials, when the atlas installs) — never on a cell rebuild.
+  let basePixelCache = new Map();
+  function basePixels(base) {
+    let read = basePixelCache.get(base);
+    if (!read) {
+      const data = base.getContext('2d').getImageData(0, 0, base.width, base.height).data;
+      basePixelCache.set(base, read = { data, luminance: stoneLuminance(data) });
+    }
+    return read;
+  }
+  function recolorRoadTile(variant, restored) {
+    const base = baseRoadTile(variant, restored);
+    if (variant === 'burned' || !base) return base;
+    const c = document.createElement('canvas');
+    c.width = base.width; c.height = base.height;
+    const g = c.getContext('2d');
+    const read = basePixels(base), reference = baseRoadTile('promenade', restored);
+    const pixels = g.createImageData(c.width, c.height), data = pixels.data;
+    data.set(read.data);
+    const source = read.luminance, contrast = basePixels(reference).luminance;
+    const target = themeColor(variant, restored);
+    // A mixed theme picks each stone's colour off its sparse-layout slot.
+    const mix = ROAD_THEME_MIXES[variant]?.map(color => themeColor(variant, restored, color));
+    const spacing = 12 * SPARSE_SCALE;
+    const stoneTarget = i => {
+      const px = (i >> 2) % c.width, py = Math.floor((i >> 2) / c.width);
+      const row = Math.round(py / spacing), col = Math.round((px - (row % 2) * spacing / 2) / spacing);
+      const slot = ((row % 16 + 16) % 16) * 16 + ((col % 16 + 16) % 16);
+      return mix[(Math.imul(slot + 1, 2654435761) >>> 0) % mix.length];
+    };
+    // Keep the stone texture; match its tonal spread to the approved Promenade.
+    const scale = (source.spread > 0 ? contrast.spread / source.spread : 1) * (variant === 'hedgerow' ? .45 : 1);
+    for (let i = 0; i < data.length; i += 4) {
+      if (!data[i + 3]) continue;
+      const light = .2126 * data[i] + .7152 * data[i + 1] + .0722 * data[i + 2];
+      const delta = (light - source.mean) * scale + (restored ? 8 : 0), stone = mix ? stoneTarget(i) : target;
+      for (let ch = 0; ch < 3; ch++) data[i + ch] = Math.max(0, Math.min(255, stone[ch] + delta));
+    }
+    g.putImageData(pixels, 0, 0);
+    // Wrecked joints carry the faint variant tint (compensating for the base
+    // pass alpha); restored joints show bare ground. Rift keeps a solid bed.
+    if (variant === 'suppressed' || !restored) {
+      g.save();
+      g.globalCompositeOperation = 'destination-over';
+      g.globalAlpha = variant === 'suppressed' ? 1 : VARIANT_SHADE_ALPHA / ALPHA;
+      g.fillStyle = variant === 'suppressed'
+        ? global.StreetVariants?.pavementFor(variant)?.weathered || ROAD_THEME_COLORS.suppressed
+        : ROAD_THEME_COLORS[variant];
+      g.fillRect(0, 0, c.width, c.height);
+      g.restore();
+    }
+    return c;
+  }
+  const selectedRoadCanvases = {};
+  function selectedRoadTile(variant, restored) {
+    variant = Object.prototype.hasOwnProperty.call(ROAD_THEME_COLORS, variant) ? variant : 'plain';
+    const key = `${variant}:${!!restored}`;
+    if (selectedRoadCanvases[key]) return selectedRoadCanvases[key];
+    const tile = recolorRoadTile(variant, restored);
+    // Assets can become ready after the first request; never cache a miss.
+    if (tile) selectedRoadCanvases[key] = tile;
+    return tile;
+  }
+
+  // Bake every palette when the source atlas installs, before any cell
+  // rebuild, so walking never triggers a pixel read.
   function prepareMaterials() {
-    for (const key of Object.keys(selectedRoadCanvases)) delete selectedRoadCanvases[key];
+    for (const cache of [baseRoadCanvases, selectedRoadCanvases])
+      for (const key of Object.keys(cache)) delete cache[key];
+    basePixelCache = new Map();
+    for (const variant of Object.keys(ROAD_THEME_COLORS)) {
+      selectedRoadTile(variant, false);
+      selectedRoadTile(variant, true);
+    }
+    basePixelCache = new Map();
   }
 
   function paintPavementTile(cx, size, isPath, restored, variant) {

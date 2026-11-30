@@ -1090,3 +1090,50 @@ test('road overlay: fixed-road repair removes the old surface while retaining la
   assert.eq(scene.roadRestoredGfx.paths.length, 1);
   assert.eq(scene.roadRestoredGfx.paths[0].style.surface, 'lg');
 });
+
+// Regression: a material refactor once tiled the bare ROAD-* face across the
+// whole band, so a wrecked road showed no cobbles at all. The stone face is
+// cut into the sparse layout: the wrecked tile keeps about a third of the
+// stones (40% of formal setts), and repair fills every slot.
+test('road overlay: wrecked small roads keep sparse cobbles; repair fills every slot', () => {
+  const previousCreate = document.createElement;
+  const previousMaterial = globalThis.drawSelectedMaterial;
+  let clips = 0, atlasReady = false;
+  document.createElement = () => {
+    const c = { width: 0, height: 0 };
+    const cx = {
+      fillStyle: '', strokeStyle: '', globalAlpha: 1, lineWidth: 1,
+      save() {}, restore() {}, translate() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+      fill() {}, stroke() {}, fillRect() {}, drawImage() {}, putImageData() {}, arc() {},
+      clip() { clips++; }, createPattern: () => ({}),
+      getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    };
+    c.getContext = () => (atlasReady ? cx : null);
+    return c;
+  };
+  globalThis.drawSelectedMaterial = () => atlasReady;
+  // One stone clip per placed footprint (plus wrapped copies at the edges).
+  const stones = (variant, restored) => {
+    atlasReady = false; RoadOverlay.prepareMaterials();   // empty caches, bake nothing
+    atlasReady = true; clips = 0;
+    assert.truthy(RoadOverlay.selectedRoadTile(variant, restored), `${variant} tile bakes`);
+    return clips;
+  };
+  try {
+    // Promenade is its own tonal reference, so its bake is one tile.
+    const wrecked = stones('promenade', false), mended = stones('promenade', true);
+    assert.gt(wrecked, 0, 'a wrecked road still shows cobbles');
+    assert.gte(mended, 256, 'repair fills all 16×16 slots');
+    assert.truthy(wrecked > mended * 0.2 && wrecked < mended * 0.45,
+      `about a third of the stones survive (${wrecked}/${mended})`);
+    const formalWrecked = stones('hedgerow', false) - wrecked;
+    const formalMended = stones('hedgerow', true) - mended;
+    assert.truthy(formalWrecked > formalMended * 0.25 && formalWrecked < formalMended * 0.55,
+      `Hedged Lane keeps ~40% of its setts (${formalWrecked}/${formalMended})`);
+  } finally {
+    document.createElement = previousCreate;
+    globalThis.drawSelectedMaterial = previousMaterial;
+    RoadOverlay.prepareMaterials();
+  }
+});
