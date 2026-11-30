@@ -2298,13 +2298,14 @@ Render.drawCells = function drawCells(scene) {
         }
         // A small pixel-art cork marker float marks the landed catch at the
         // logical cell centre, independent of the half-cell shoreline offset.
+        // Kept faint (half its former 0.92 alpha) so a spent spot reads as a hint.
         if (fishingWater && scene.fishedSpotSet?.size && scene.textures?.exists?.('fished_spot') && scene.fishedSpotSet.has(
           fishSpotId(_ringTX[_si], _ringTY[_si], _ringIX[_si], _ringIY[_si], scene.depth))) {
           const cs = Render.pierSpriteAt(scene, cobbleIdx++);
           if (setTextureIfDifferent(cs, 'fished_spot')) cs.setDisplaySize(CELL_PX, CELL_PX);
           cs.setPosition(Math.round(sx + CELL_PX / 2), Math.round(sy + CELL_PX / 2))
             .setTint(0xffffff)
-            .setAlpha(0.92)
+            .setAlpha(0.46)
             .setVisible(true);
         }
         if (!scene.depth && !skyLevel && !isTilled && typeof MountainEdges !== 'undefined') {
