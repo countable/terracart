@@ -966,9 +966,48 @@
   function stripStarterCrates(scene, entry) {
     if (typeof Difficulty === 'undefined' || Difficulty.get().starterCrates) return;
     if (!entry || !Array.isArray(entry.objects)) return;
-    const kept = entry.objects.filter(o => !(o.kind === 'chest' && o.crate)
-      && !(o.kind === 'groundstack' && /^(chest_start|stash_pile)_/.test(String(o.id))));
-    if (kept.length !== entry.objects.length) entry.objects = kept;
+    const isStarterCrate = (o) => o && o.kind === 'chest' && o.crate
+      && /^(chest_start|stash_start)_/.test(String(o.id || ''));
+    const kept = [];
+    const replaced = [];
+    for (const o of entry.objects) {
+      if (isStarterCrate(o)) { replaced.push(o); continue; }
+      if (o && o.kind === 'chest' && o.crate) continue;
+      if (o && o.kind === 'groundstack' && /^(chest_start|stash_pile)_/.test(String(o.id))) continue;
+      kept.push(o);
+    }
+    if (kept.length === entry.objects.length) return;
+    entry.objects = kept;
+    if (!replaced.length) return;
+    const presentObjects = new Set(entry.objects.map(o => o?.id).filter(Boolean));
+    entry.wildplants = entry.wildplants || [];
+    const presentWildplants = new Set(entry.wildplants.map(w => w?.id).filter(Boolean));
+    const hasCoords = typeof worldMetersToAbsCell === 'function'
+      && scene?.originPx && scene?.startWorldM && Number.isFinite(scene?.mPerPx);
+    // Replace stripped starting crates in place with bare-hands harvestable
+    // stones and bushes so Aaarrrggghhh starts with gatherable raw materials
+    // instead of supply handouts.
+    for (const crate of replaced) {
+      const slot = Number(String(crate.id).match(/_(\d+)$/)?.[1] || 0);
+      if (slot % 2 === 1) {
+        const id = `starter_rock_${crate.id}`;
+        if (presentObjects.has(id)) continue;
+        entry.objects.push(WorldGen.makeObject('mineralrock', crate.x, crate.y, id, {
+          ...HomeArea.STARTER_ROCK,
+          _synthetic: true,
+        }));
+        presentObjects.add(id);
+      } else {
+        const id = `starter_bush_${crate.id}`;
+        if (presentWildplants.has(id)) continue;
+        const abs = hasCoords ? worldMetersToAbsCell(scene, crate.x, crate.y) : null;
+        entry.wildplants.push(WorldGen.makeWildplant('shrub', crate.x, crate.y, id, {
+          _synthetic: true,
+          ...(abs ? { _ix: abs.cellIX, _iy: abs.cellIY } : {}),
+        }));
+        presentWildplants.add(id);
+      }
+    }
   }
 
   // Ground-ink BFS trails retired; no-op stubs kept while render.js / interact.js still call them.

@@ -495,15 +495,42 @@
     }
   });
 
-  test('starter supplies: hard mode removes supply crates, keeping treasure', () => {
+  test('starter supplies: hard mode replaces starting crates with stones and bushes, keeping treasure', () => {
     const previous = Difficulty.mode();
     try {
       const entry = srEntry();
-      const { chest } = srTrail(entry);
+      const { chest, supplies } = srTrail(entry);
+      const seatById = new Map(supplies.map(s => [s.id, { x: s.x, y: s.y }]));
       Difficulty.setMode('hard');
       Starter.stripStarterCrates({}, entry);
-      assert.eq(entry.objects.length, 1, 'no supply handouts');
-      assert.eq(entry.objects[0].id, chest.id, 'the relic chest remains');
+      assert.eq(entry.objects.filter(o => o.kind === 'chest').length, 1, 'no supply crates remain');
+      assert.eq(entry.objects.find(o => o.kind === 'chest').id, chest.id, 'the relic chest remains');
+      const rocks = entry.objects.filter(o => o.kind === 'mineralrock');
+      const bushes = (entry.wildplants || []).filter(w => w.kind === 'wildplant' && w.crop === 'shrub');
+      assert.eq(rocks.length, 2, 'odd doorstep crate seats become bare-hands stones');
+      assert.eq(bushes.length, 1, 'even doorstep crate seat becomes a bush');
+      for (const r of rocks) {
+        assert.truthy(HomeArea.isStarterRock(r), `${r.id} is bare-hands mineable`);
+        assert.truthy(HomeVariant.isCurated({ save: {} }, r), `${r.id} survives HomeVariant clearing`);
+        const src = seatById.get(r.id.replace(/^starter_rock_/, ''));
+        assert.truthy(src && r.x === src.x && r.y === src.y, `${r.id} sits in its crate seat`);
+      }
+      for (const b of bushes) {
+        assert.truthy(HomeVariant.isCurated({ save: {} }, b), `${b.id} survives HomeVariant clearing`);
+        const src = seatById.get(b.id.replace(/^starter_bush_/, ''));
+        assert.truthy(src && b.x === src.x && b.y === src.y, `${b.id} sits in its crate seat`);
+      }
+      // Idempotent on repeat call and also replaces stash crates (3 rocks + 3 bushes).
+      Starter.stripStarterCrates({}, entry);
+      assert.eq(entry.objects.filter(o => o.kind === 'mineralrock').length, 2, 'second pass does not duplicate rocks');
+      assert.eq(entry.wildplants.filter(w => w.crop === 'shrub').length, 1, 'second pass does not duplicate bushes');
+      for (let i = 1; i <= 6; i++) {
+        entry.objects.push(WorldGen.makeObject('chest', 100 + i * 7, 100, `stash_start_0_0_${i}`, { crate: true }));
+      }
+      Starter.stripStarterCrates({}, entry);
+      assert.eq(entry.objects.filter(o => o.kind === 'chest' && o.crate).length, 0, 'stash crates stripped too');
+      assert.eq(entry.objects.filter(o => o.kind === 'mineralrock').length, 5, '5 stones total across doorstep + stash');
+      assert.eq(entry.wildplants.filter(w => w.crop === 'shrub').length, 4, '4 bushes total across doorstep + stash');
     } finally { Difficulty.setMode(previous); }
   });
 
