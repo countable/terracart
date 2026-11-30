@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-211ec111';
+    window.__shellVersion = 'shell-4ef73613';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -728,20 +728,16 @@
       letter-spacing: 0.02em; pointer-events: none;
     }
     #depth-tag:empty, body.modal-open #depth-tag, body.booting #depth-tag { display: none; }
-    /* Tiny corner tag on the ☰ button naming the save's game mode (difficulty.js)
-       — the same gold/ember pair the how-to card's mode CTAs wear, so a glance
-       at the menu answers "which game is this" without opening it. Hidden until
-       a fresh save has actually answered the how-to card's mode question. */
+    /* The active save's difficulty sits just above the menu's metal rim. */
     .mode-badge {
-      position: absolute; right: -5px; bottom: -5px;
-      font: 700 8px var(--font-ui); letter-spacing: 0.02em;
-      padding: 1px 3px; border-radius: 4px; line-height: 1.2;
-      background: #1a1612; border: 0;
-      pointer-events: none;
+      position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+      font: 700 9px/1 var(--font-ui); letter-spacing: 0.04em;
+      padding: 2px 4px; border-radius: 4px;
+      background: #211d18; text-shadow: none; pointer-events: none;
     }
-    .mode-badge.casual { color: #7fbf6a; }
+    .mode-badge.casual { color: #a8dc94; }
     .mode-badge.easy { color: var(--gold); }
-    .mode-badge.hard { color: #c8552f; }
+    .mode-badge.hard { color: #ffac89; }
     /* Open = pressed in: the button sinks into the HUD and the panel it
        opened takes over the raised look. */
     #menu[open] summary {
@@ -2079,6 +2075,7 @@
     (function wireModeBadge() {
       const el = document.getElementById('mode-badge');
       if (!el) return;
+      const menuButton = el.closest('summary');
       const read = () => {
         if (typeof window.__gameMode === 'function') return window.__gameMode();
         const d = readActiveSlotData();
@@ -2087,11 +2084,14 @@
       window.__paintModeBadge = function paint() {
         const m = read();
         el.hidden = !m;
-        if (!m) return;
+        if (!m) {
+          menuButton.removeAttribute('aria-description');
+          return;
+        }
         el.className = 'mode-badge ' + m;
         el.textContent = { casual: 'CASUAL', easy: 'ADV', hard: 'AARGH' }[m] || 'ADV';
         const prof = (typeof Difficulty !== 'undefined') ? Difficulty.PROFILES[m] : null;
-        el.title = prof ? prof.label : '';
+        menuButton.setAttribute('aria-description', 'Difficulty: ' + (prof?.label || el.textContent));
       };
       window.__paintModeBadge();
     })();
@@ -2900,6 +2900,7 @@
     function replayOpening() {
       try { localStorage.removeItem('terracart.introSeen'); } catch {}
       try { localStorage.removeItem('terracart.howtoSeen'); } catch {}
+      try { sessionStorage.removeItem('terracart.skipSafety'); } catch {}
     }
 
     // Discover the compass, dream, then wake among the ruins and explore the street. The fresh-save
@@ -3145,10 +3146,15 @@
         // The loading view (#bootload) covers the wait; introOverlayUp counts
         // the pending story so nothing queued behind it shows first.
         __storyPending = true;
-        document.addEventListener('DOMContentLoaded', () => {
-          __storyPending = false;
-          startStory(() => { if (safetyEl) safetyEl.style.display = 'flex'; });
-        }, { once: true });
+        window.__openingFinished = new Promise(resolve => {
+          document.addEventListener('DOMContentLoaded', () => {
+            __storyPending = false;
+            startStory(() => {
+              if (safetyEl) safetyEl.style.display = 'flex';
+              resolve();
+            });
+          }, { once: true });
+        });
       }
     }
     // Reset THIS game: wipe only the active save slot's progress, plus every
@@ -3286,6 +3292,7 @@
   <script src="src/trail.js?v=744d9048"></script>
   <script src="src/streets.js?v=7e1a2d83"></script>
   <script src="src/street_variants.js?v=ec7c2e11"></script>
+  <script src="src/street_signs.js?v=2d49c39d"></script>
   <script src="src/scenic.js?v=76288367"></script>
   <script src="src/zones.js?v=c5c36e39"></script>
   <script src="src/zone_variant_data.js?v=315567e4"></script>
@@ -3363,7 +3370,7 @@
   <script src="src/temple_layout.js?v=fea86f9d"></script>
   <script src="src/temple_scene.js?v=a5d3ca96"></script>
   <script src="src/temples.js?v=30551103"></script>
-  <script src="src/interactables.js?v=7ae54604"></script>
+  <script src="src/interactables.js?v=ca4b85b6"></script>
   <script src="src/boss_encounters.js?v=b50f6336"></script>
   <script src="src/houses.js?v=708be0a7"></script>
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
@@ -3424,7 +3431,7 @@
   <script src="src/rogue_objects.js?v=bb5a3ec9"></script>
   <script src="src/geo.js?v=dfe73244"></script>
   <script src="src/art_thumbs.js?v=916d9823"></script>
-  <script src="src/modal_shell.js?v=9e3abbf5"></script>
+  <script src="src/modal_shell.js?v=ef4b35ac"></script>
   <script src="src/scene_geo.js?v=6bf15966"></script>
   <script src="src/npc.js?v=6bcfa0e3"></script>
   <script src="src/npc_benefits.js?v=54b55ca6"></script>

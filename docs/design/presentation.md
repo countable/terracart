@@ -765,8 +765,10 @@ pixels and decorative details do not define additional tap cells.
   (`_tickStreetFeet`) or first restore (`_scenicWalkStory`) only marks it met
   in `save.storySeen` (`StreetVariants.markMet`) and says its map line
   (`StreetVariants` row `flash`). A roadsign's directions dialog carries one
-  "Look: <title>" button per variant it names, its own road first
-  (`StreetVariants.signLooks`), which opens that variant's painting and story;
+  "Look" button per variant it names (`StreetVariants.signLooks`), set inline
+  on the direction line naming that street (a `showMessageModal` `inline`
+  action) and never repeated below; its own road, when no direction names it,
+  gets a "Here:" line first. A Look opens that variant's painting and story;
   its Back returns to the directions. After it is met the map line pops when
   a street of that kind enters the lit reach (`_tickStreetSight`, on its
   nearest lit cell) or the feet step onto it, on one per-story

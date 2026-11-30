@@ -251,7 +251,16 @@ test('street signs: each named variant gets a Look that opens its painting, then
   assert.eq(new Set(looks).size, looks.length, 'each variant once');
   assert.falsy(looks.includes('no_such_variant'));
   assert.eq(board.actions.length, looks.length, 'one Look per variant');
-  assert.eq(board.actions[0].label, `Look: ${SV.VARIANT_BY_ID.thorny.title}`);
+  // Each Look sits in the text on its street's line, not repeated below.
+  assert.truthy(board.actions.every(a => a.inline && a.label === 'Look'), 'inline Looks');
+  const bodyLines = board.body.split('\n');
+  looks.forEach((id, i) => {
+    const line = bodyLines.filter(l => l.includes(`data-modal-action="${i}"`));
+    assert.eq(line.length, 1, `${id}'s Look is placed once`);
+    const d = sign.directions.find(dir => dir.variant === id);
+    assert.truthy(line[0].startsWith(d ? `${d.direction}: ${d.title}` : 'Here: '), `on the line naming ${id}`);
+  });
+  assert.falsy(bodyLines.find(l => l.startsWith('South'))?.includes('data-modal-action'), 'an unknown variant gets no Look');
   board.actions[0].onClick();
   const story = modals[1], row = SV.VARIANT_BY_ID.thorny;
   assert.eq(story.art, row.art || row.story); assert.eq(story.title, row.title); assert.eq(story.body, row.body);

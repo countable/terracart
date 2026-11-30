@@ -532,14 +532,28 @@ const INTERACTABLES = {
 
   roadsign: {
     custom: (ctx, o) => {
-      const lines = (o.directions || []).map(d => `${d.direction}: ${d.title}`);
       // One "Look" per street variant the sign names: that street's painting
-      // and story (StreetVariants.signLooks), never popped on the street itself.
+      // and story (StreetVariants.signLooks), never popped on the street
+      // itself. Each sits on the line naming its street (an `inline` action);
+      // the sign's own street, when no direction names it, gets a line of its
+      // own first.
       const { scene } = ctx, SV = typeof StreetVariants !== 'undefined' ? StreetVariants : null;
       const looks = SV ? SV.signLooks(o) : [];
+      const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const slot = row => {
+        const i = looks.indexOf(row);
+        if (i < 0 || placed.has(i)) return '';
+        placed.add(i);
+        return `<span data-modal-action="${i}"></span>`;
+      };
+      const placed = new Set();
+      const lookFor = id => looks.find(row => row.id === id);
+      const lines = (o.directions || []).map(d => `${esc(d.direction)}: ${esc(d.title)}${slot(lookFor(d.variant))}`);
+      const own = lookFor(o._street);
+      if (own && !placed.has(looks.indexOf(own))) lines.unshift(`Here: ${esc(own.label || own.title)}${slot(own)}`);
       const open = () => scene.showMessageModal({ title: 'Roadside directions',
         body: lines.join('\n') || 'No connecting routes are mapped nearby.',
-        actions: looks.map(row => ({ label: `Look: ${row.label || row.title}`,
+        actions: looks.map(row => ({ label: 'Look', inline: true,
           onClick: () => scene.showMessageModal({ ...SV.lookStory(row), okLabel: 'Back', onDismiss: open }) })) });
       open();
       return true;
