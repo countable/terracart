@@ -2585,6 +2585,7 @@ Render.drawCells = function drawCells(scene) {
   const g = scene.cellGfx;
   g.clear();
   scene._groundFireGfx?.clear();
+  scene._fishedRippleGfx?.clear();
   const fireNow = Date.now();
   scene._slimeTrailGfx?.clear();
   for (const patch of Object.values(scene.save.slimeTrails || {})) {
@@ -3013,6 +3014,7 @@ Render.drawCells = function drawCells(scene) {
           ? TerrainTransitions.select(scene, transitionMaterials, RING, _si) : null;
         let texKey = selected?.key || null;
         let damageFrame = selected?.frame, terrainLayers = selected?.layers, rockOverlay;
+        let fishingWater = type === WorldGen.T.WATER;
         if (!selected) {
           if (isTilled) {
             texKey = `tilled_${Math.abs(h) % TILLED_VARIANTS}`;
@@ -3044,7 +3046,9 @@ Render.drawCells = function drawCells(scene) {
           if (!isTilled && scene.depth > 0 && typeof FloorWallMaterials !== 'undefined') {
             const entry = WorldGen.tileCache.get(WorldGen.tileKey(_ringTX[_si], _ringTY[_si]));
             const n = entry?.cellsPerEdge || rowCells(scene, _ringTY[_si]);
-            texKey = FloorWallMaterials.groundTexture(entry, _ringIY[_si] * n + _ringIX[_si], type, texNow) || texKey;
+            const index = _ringIY[_si] * n + _ringIX[_si];
+            texKey = FloorWallMaterials.groundTexture(entry, index, type, texNow) || texKey;
+            fishingWater ||= FloorWallMaterials.isSewerChannel(entry, index, type);
           }
           if (!isTilled && scene._sandboxMode && typeof SandboxArt !== 'undefined') {
             const entry = WorldGen.tileCache.get(WorldGen.tileKey(_ringTX[_si], _ringTY[_si]));
@@ -3058,6 +3062,19 @@ Render.drawCells = function drawCells(scene) {
               damageFrame = CastleStyles.damageCellIndex(_ringIX[_si], _ringIY[_si]);
             }
           }
+        }
+        // A small, still double ripple marks the landed catch at the logical
+        // cell centre, independent of the half-cell shoreline texture offset.
+        if (fishingWater && scene.fishedSpotSet?.size && scene.fishedSpotSet.has(
+          fishSpotId(_ringTX[_si], _ringTY[_si], _ringIX[_si], _ringIY[_si], scene.depth))) {
+          if (!scene._fishedRippleGfx) {
+            scene._fishedRippleGfx = scene.add.graphics();
+            scene.cobbleContainer.add(scene._fishedRippleGfx);
+          }
+          const ripple = scene._fishedRippleGfx;
+          const cx = Math.round(sx + CELL_PX / 2), cy = Math.round(sy + CELL_PX / 2);
+          ripple.lineStyle(1, 0x233e49, 0.48).strokeEllipse(cx, cy, 15, 6);
+          ripple.lineStyle(1, 0xb2d3d2, 0.47).strokeEllipse(cx, cy, 8, 3);
         }
         if (!scene.depth && !skyLevel && !isTilled && typeof MountainEdges !== 'undefined') {
           const rock = MountainEdges.select(types, RING, _si, AX(col, row), AY(col, row));

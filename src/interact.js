@@ -1944,9 +1944,7 @@ const TAP_HANDLERS = [
     // the rod's cast cost.
     return startToolJob(ctx, { x: ctx.cwmx, y: ctx.cwmy, tool: 'fishing_rod', durationMs: castMs, cost: fishCost, refund: 5, onDone: () => {
       const tier = save.relics?.fishing_rod?.tier || 0;   // 0 = bare hands (worst odds)
-      // An empty or fished-out spot looks and casts like any other and is
-      // always an empty cast — the player learns where the fish are by
-      // fishing. A spot still holding its fish always bites.
+      // Empty and depleted spots use the same empty-cast table.
       if (!stocked || scene.fishedSpotSet?.has(spotId)) {
         // An EMPTY CAST is not always empty (items.js rollEmptyCast): now and
         // then a treasure roll, a slime, or junk off the bottom.
