@@ -532,27 +532,29 @@ const INTERACTABLES = {
 
   roadsign: {
     custom: (ctx, o) => {
-      // One "Look" per street variant the sign names: that street's painting
-      // and story (StreetVariants.signLooks), never popped on the street
-      // itself. Each sits on the line naming its street (an `inline` action);
-      // the sign's own street, when no direction names it, gets a line of its
-      // own first.
       const { scene } = ctx, SV = typeof StreetVariants !== 'undefined' ? StreetVariants : null;
       const looks = SV ? SV.signLooks(o) : [];
       const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      const slot = row => {
-        const i = looks.indexOf(row);
-        if (i < 0 || placed.has(i)) return '';
-        placed.add(i);
-        return `<span data-modal-action="${i}"></span>`;
-      };
+      // A street continuing through the junction can have several bearings.
+      const routes = [];
+      for (const { direction, title, variant } of o.directions || []) {
+        let route = routes.find(r => r.variant === variant && r.title === title);
+        if (!route) { route = { title, variant, headings: [] }; routes.push(route); }
+        if (!route.headings.includes(direction)) route.headings.push(direction);
+      }
+      const own = looks.find(row => row.id === o._street);
+      if (own && !routes.some(r => r.variant === own.id))
+        routes.unshift({ title: own.label || own.title, variant: own.id, headings: ['Here'] });
       const placed = new Set();
-      const lookFor = id => looks.find(row => row.id === id);
-      const lines = (o.directions || []).map(d => `${esc(d.direction)}: ${esc(d.title)}${slot(lookFor(d.variant))}`);
-      const own = lookFor(o._street);
-      if (own && !placed.has(looks.indexOf(own))) lines.unshift(`Here: ${esc(own.label || own.title)}${slot(own)}`);
-      const open = () => scene.showMessageModal({ title: 'Roadside directions',
-        body: lines.join('\n') || 'No connecting routes are mapped nearby.',
+      const rows = routes.map(({ title, variant, headings }) => {
+        const index = looks.findIndex(row => row.id === variant);
+        const slot = index >= 0 && !placed.has(index) ? `<span data-modal-action="${index}"></span>` : '';
+        if (slot) placed.add(index);
+        return `<li><div><strong>${esc(title)}</strong><small>${headings.map(esc).join(' · ')}</small></div>${slot}</li>`;
+      });
+      const open = () => scene.showMessageModal({ kind: 'note', kindLabel: 'Roadside directions', art: 'roadside_directions',
+        body: rows.length ? `<ul class="roadsign-routes">${rows.join('')}</ul>`
+          : '<p class="roadsign-routes">No connecting routes are mapped nearby.</p>',
         actions: looks.map(row => ({ label: 'Look', inline: true,
           onClick: () => scene.showMessageModal({ ...SV.lookStory(row), okLabel: 'Back', onDismiss: open }) })) });
       open();

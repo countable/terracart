@@ -589,9 +589,12 @@
           }
         }
         if (object && !shape.cleared) matched.add(object.id);
+        const streetFront = shape.key && shape.key === homeId && !shape.cleared
+          ? RoadOverlay.streetFront(shape, tx, ty, entry.tileEdgeM, scene.cellM, true) : null;
         draws.push({
           object, shared, pts, south: by1, left: bx0, north: by0, right: bx1, cleared: !!shape.cleared,
           tier: shape.tier, key: shape.key, templeZone: shape.templeZone, templeKind: shape.templeKind,
+          streetFront,
           door: shape.door ? { x: projX(originMx + shape.door.x), y: projY(originMy + shape.door.y) } : null,
           seed: seedOf(tx, ty, r, shape.key),
         });
@@ -750,9 +753,9 @@
       }
 
       if (d.retail || (d.key && scene.save && d.key === scene.save.starterShopId)) {
-        // The saved firepit marks Home's entrance, including on older layouts.
-        const pit = !d.retail && scene.save.homeFirepit;
-        if (pit) d.door = { x: projX(pit.x), y: projY(pit.y) };
+        // The pit can be on a different wall when the doorstep was blocked.
+        const front = !d.retail && (d.streetFront || scene.save.homeFirepit);
+        if (front) d.door = { x: projX(front.x), y: projY(front.y) };
         const inside = d.retail || !!(scene.homeInside && scene.homeInside());
         drawHomeFloor(g, d, GRID, homePrisms || lowpoly);
         let model = null;

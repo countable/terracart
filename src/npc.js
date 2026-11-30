@@ -646,17 +646,7 @@ const NPC = (() => {
     if (!shape) return null;
     const origin = { x: tx * scene.tileEdgeM, y: ty * scene.tileEdgeM };
     if (shape.door) return { x: origin.x + shape.door.x, y: origin.y + shape.door.y };
-    if (typeof BuildingLowPoly === 'undefined' || typeof RoadOverlay === 'undefined' || !RoadOverlay.transportLines) return null;
-    const scale = (typeof CELL_PX === 'number' ? CELL_PX : 48) / (scene.tileEdgeM / entry.cellsPerEdge);
-    const points = [];
-    for (let i = 0; i < shape.ring.length; i += 2) points.push({ x: (origin.x + shape.ring[i]) * scale, y: (origin.y + shape.ring[i + 1]) * scale });
-    const streets = [];
-    const tiles = [...WorldGen.tileCacheFor(0)].map(([key, entry]) => { const [, tx, ty] = key.split('/').map(Number); return { entry, tx, ty }; });
-    for (const { line, mvtToM, originMx, originMy } of RoadOverlay.transportLines(tiles.filter(t => t.entry.layers))) {
-      for (let i = 1; i < line.length; i++) streets.push([line[i - 1], line[i]].map(p => ({ x: (originMx + p.x * mvtToM) * scale, y: (originMy + p.y * mvtToM) * scale })));
-    }
-    const door = BuildingLowPoly.streetDoor(points, streets);
-    return door ? { x: door.center.x / scale, y: door.center.y / scale } : null;
+    return RoadOverlay.streetFront(shape, tx, ty, scene.tileEdgeM, scene.tileEdgeM / entry.cellsPerEdge);
   }
   // THE HOUSING SURVEY: the loaded surface tiles, the live neighbours, and
   // the delivered plain houses (Delivery.isSatisfied — a roof opens only

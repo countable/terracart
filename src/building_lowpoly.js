@@ -771,11 +771,13 @@
       }
       if (i === g.entranceEdge) {
         const D = skin.door, W = skin.spec.right - skin.spec.left;
-        const center = F.period ? len / 2 : sourceFacadeSlices(skin.spec, len).center;
-        const from = Math.max(0, Math.min(len - D.w, F.period ? center - D.w / 2 : center + W / 2 - (D.u - skin.spec.left) - D.w));
         if (len >= D.w + 2) {
-          const nx = (b.y - a.y) / L * .1, ny = -(b.x - a.x) / L * .1, lift = p => ({ ...p, x: p.x + 2 * nx, y: p.y + 2 * ny }), z0 = D.bottom * d, z1 = z0 + D.h * d;
-          emit([at(from * d, z0), at((from + D.w) * d, z0), at((from + D.w) * d, z1), at(from * d, z1)].map(lift), [[D.u + D.w, D.v + D.h], [D.u, D.v + D.h], [D.u, D.v], [D.u + D.w, D.v]], 'wall', { ...dir, layer: .1 });
+          const doorTexel = Math.min((D.height ?? D.h * d) / D.h, (L - 2 * d) / D.w);
+          const width = D.w * doorTexel;
+          const center = F.period ? len / 2 : sourceFacadeSlices(skin.spec, len).center + W / 2 - (D.u - skin.spec.left) - D.w / 2;
+          const from = Math.max(0, Math.min(L - width, center * d - width / 2));
+          const nx = (b.y - a.y) / L * .1, ny = -(b.x - a.x) / L * .1, lift = p => ({ ...p, x: p.x + 2 * nx, y: p.y + 2 * ny }), z0 = D.bottom * d, z1 = z0 + D.h * doorTexel;
+          emit([at(from, z0), at(from + width, z0), at(from + width, z1), at(from, z1)].map(lift), [[D.u + D.w, D.v + D.h], [D.u, D.v + D.h], [D.u, D.v], [D.u + D.w, D.v]], 'wall', { ...dir, layer: .1 });
         }
       }
     });

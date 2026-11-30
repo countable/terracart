@@ -138,6 +138,27 @@
     });
   });
 
+  test('home firepit: cabins and adopted houses seat the pit on the street side at move-in', () => {
+    for (const mapped of [true, false]) for (const [dx, dy] of [[0,-1], [1,0], [0,1], [-1,0]]) {
+      const house = { kind: 'house', id: FAR.key, ...at(45, 45), tier: 9 };
+      const entry = tile(mapped ? [FAR] : [], [house]);
+      const line = (x, y) => [[{ x: x - dy * 24, y: y - dx * 24 }, { x: x + dy * 24, y: y + dx * 24 }]];
+      entry.tileEdgeM = EDGE;
+      entry.layers = [{ name: 'transportation', extent: EDGE, features: [
+        { type: 2, tags: { class: 'path' }, geom: line(house.x - dx * 14, house.y - dy * 14) },
+        { type: 2, tags: { class: 'minor' }, geom: line(house.x + dx * 25, house.y + dy * 25) },
+      ] }];
+      withTile(entry, () => {
+        const s = scene();
+        Houses.restoreAs(s.save, house, 'plain');
+        assert.truthy(s._moveIntoHouse(house));
+        const pit = s.save.homeFirepit, offset = mapped ? 2 * CELL_M : CELL_M;
+        assert.eq(pit.x, house.x + dx * offset);
+        assert.eq(pit.y, house.y + dy * offset);
+      });
+    }
+  });
+
   test('initial Home: compass never places a house before repair', () => {
     withTile(tile([]), () => {
       const s = scene();

@@ -52,8 +52,9 @@ posts together below the gables; their ridge rise is capped at the native half-d
 instead of the generic 14 scene units. Other gables use single source texels. Pitched overhangs retain at least half the original
 clearance around narrow returns, preventing almost-closed roof slits.
 Decorative flat-roof rims cap corner mitres at twice the band width to avoid
-inward spikes at acute corners. Doors stand 13 units tall on every model. Tier-one shops keep the full cottage
-facade and door scale. Model-only
+inward spikes at acute corners. On lot-outline buildings, doors stand 13 units
+tall. Both smithy models have an 18-unit entrance that scales proportionally to
+fit short walls. Tier-one shops keep the full cottage facade and door scale. Model-only
 features (porches and dormers) do not appear on lot-outline
 buildings. Smithies retain a broad stone chimney at every tier, with a flared
 base, capped dark mouth and smoke; their dedicated facade never uses the cottage. Wizard towers and the fort hall keep their whole shells, fit inside

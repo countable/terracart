@@ -242,8 +242,9 @@ test('street signs: each named variant gets a Look that opens its painting, then
   const scene = { showMessageModal(m) { modals.push(m); } };
   const sign = { kind: 'roadsign', _street: 'thorny', directions: [
     { direction: 'East', title: 'Hedgerow', variant: 'hedgerow' },
+    { direction: 'West', title: 'Hedgerow', variant: 'hedgerow' },
     { direction: 'North', title: 'Thorny Way', variant: 'thorny' },
-    { direction: 'South', title: 'Unknown', variant: 'no_such_variant' }] };
+    { direction: 'South', title: '<Unknown>', variant: 'no_such_variant' }] };
   runInteractable({ scene, save: {}, sx: 0, sy: 0 }, sign);
   const board = modals[0];
   const looks = SV.signLooks(sign).map(r => r.id);
@@ -253,19 +254,27 @@ test('street signs: each named variant gets a Look that opens its painting, then
   assert.eq(board.actions.length, looks.length, 'one Look per variant');
   // Each Look sits in the text on its street's line, not repeated below.
   assert.truthy(board.actions.every(a => a.inline && a.label === 'Look'), 'inline Looks');
-  const bodyLines = board.body.split('\n');
+  assert.eq(board.kindLabel, 'Roadside directions', 'the painting has a single specific heading below it');
+  assert.falsy(board.title);
+  assert.eq(board.art, 'roadside_directions');
+  const art = webpDims(`assets/art/${board.art}.webp`);
+  assert.truthy(art && art.w * 3 === art.h * 4, 'dedicated landscape painting ships');
+  const bodyLines = board.body.match(/<li>.*?<\/li>/g);
+  assert.eq(bodyLines.length, 3, 'two bearings for the same road share a row');
+  assert.truthy(bodyLines[0].includes('East · West'));
   looks.forEach((id, i) => {
     const line = bodyLines.filter(l => l.includes(`data-modal-action="${i}"`));
     assert.eq(line.length, 1, `${id}'s Look is placed once`);
     const d = sign.directions.find(dir => dir.variant === id);
-    assert.truthy(line[0].startsWith(d ? `${d.direction}: ${d.title}` : 'Here: '), `on the line naming ${id}`);
+    assert.truthy(line[0].includes(`<strong>${d.title}</strong>`), `on the line naming ${id}`);
   });
-  assert.falsy(bodyLines.find(l => l.startsWith('South'))?.includes('data-modal-action'), 'an unknown variant gets no Look');
+  assert.truthy(bodyLines[2].includes('&lt;Unknown&gt;'), 'map text remains plain text');
+  assert.falsy(bodyLines[2].includes('data-modal-action'), 'an unknown variant gets no Look');
   board.actions[0].onClick();
   const story = modals[1], row = SV.VARIANT_BY_ID.thorny;
   assert.eq(story.art, row.art || row.story); assert.eq(story.title, row.title); assert.eq(story.body, row.body);
   story.onDismiss();
-  assert.eq(modals[2].title, 'Roadside directions', 'Back returns to the directions');
+  assert.eq(modals[2].kindLabel, 'Roadside directions', 'Back returns to the directions');
 });
 
 test('street signs: a variant street\'s first entry says its line and pops no painting', () => {

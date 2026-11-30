@@ -1086,6 +1086,37 @@
     }
   }
 
+  // Select the frontage in the footprint's own pixel frame, independent of the
+  // viewport. A house near a tile boundary can face a street on the next tile.
+  function streetFront(shape, tx, ty, tileEdgeM, cellM, roadsOnly = false) {
+    if (!shape?.ring?.length) return null;
+    const scale = CELL_PX / cellM, ox = tx * tileEdgeM, oy = ty * tileEdgeM;
+    const ring = [];
+    for (let i = 0; i < shape.ring.length; i += 2)
+      ring.push({ x: shape.ring[i] * scale, y: shape.ring[i + 1] * scale });
+    const box = WorldGen.bboxOf([ring]), reach = BuildingLowPoly.DOOR.reach;
+    const tiles = [];
+    forEachLoadedTile(tx, ty, (entry, x, y) => {
+      if (!entry.layers) return;
+      const size = tileEdgeM * scale, left = (x - tx) * size, top = (y - ty) * size;
+      if (left <= box.maxX + reach && left + size >= box.minX - reach &&
+          top <= box.maxY + reach && top + size >= box.minY - reach) tiles.push({ entry, tx: x, ty: y });
+    });
+    const streets = [];
+    for (const { f, line, mvtToM, originMx, originMy } of transportLines(tiles)) {
+      if (roadsOnly && !StreetVariants.isVehicleTags(f.tags)) continue;
+      let a = null;
+      for (const p of line) {
+        const b = { x: (originMx - ox + p.x * mvtToM) * scale, y: (originMy - oy + p.y * mvtToM) * scale };
+        if (a && Math.min(a.x, b.x) <= box.maxX + reach && Math.max(a.x, b.x) >= box.minX - reach &&
+            Math.min(a.y, b.y) <= box.maxY + reach && Math.max(a.y, b.y) >= box.minY - reach) streets.push([a, b]);
+        a = b;
+      }
+    }
+    const door = streets.length && BuildingLowPoly.streetDoor(ring, streets);
+    return door ? { x: ox + door.center.x / scale, y: oy + door.center.y / scale } : null;
+  }
+
   // Split a world-metre polyline at the circular HomeVariant boundary.
   function homeRoadRuns(scene, pts) {
     const home = global.HomeVariant?.anchor(scene);
@@ -1219,7 +1250,7 @@
   global.RoadOverlay = {
     COBBLE_PX,
     primaryColor, labelInk, ALPHA, RESTORED_ALPHA, VARIANT_SHADE_ALPHA,
-    homeRoadRuns, transportLines, lampSitesForTile,
+    homeRoadRuns, transportLines, streetFront, lampSitesForTile,
     LAMP_DARK_CELLS, LAMP_SITE_R_CELLS, LAMP_DRAW_CELLS, LAMP_FOOT_R_CELLS,
     LAMP_LIGHT_RISE_CELLS, LAMP_LIGHT_OFFSET_CELLS,
     draw, invalidate, colorFor, paintPavementTile,

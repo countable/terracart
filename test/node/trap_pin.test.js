@@ -57,7 +57,7 @@ const tickMethods = new Function(`return {\n${TICK_SRC}\n};`)();
 const holdMethods = new Function(`return {\n${HOLD_SRC}\n};`)();
 const storyMethods = new Function(`return {\n${STORY_SRC},\n${TOOL_SRC},\n${lift(app, '_dialogOpen() {', '_dialogOpen')}\n};`)();
 
-const TRAP_STEMS = ['trap_jaw', 'trap_free'];
+const TRAP_STEMS = ['effect_pinned', 'trap_free'];
 const TOOL_STEMS = ['tool_till', 'tool_chop', 'tool_dig', 'tool_water',
                     'tool_catch', 'tool_sword', 'tool_shoot', 'tool_staff'];
 
@@ -71,8 +71,8 @@ test('trap pin: the spring branch applies the pinned status row', () => {
     'first contact pins the body through the status table');
   assert.eq(Conditions.DEFINITIONS.pinned.durationMs, 3000, 'the row owns the three seconds');
   assert.falsy(/_pinnedUntil/.test(SCENE_SRC), 'no scene-local pin timer survives');
-  assert.truthy(/this\._storySplashOnce\('trap', \{[\s\S]{0,200}art: 'trap_jaw'/.test(branch),
-    'the first trap ever splashes with the trap_jaw banner');
+  assert.truthy(/this\._storySplashOnce\('trap', \{[\s\S]{0,200}art: 'effect_pinned'/.test(branch),
+    'the first trap ever splashes with the effect_pinned banner');
   // The existing behaviour is untouched: the pin is added, nothing removed.
   assert.truthy(/this\._painFlash\(spent\)/.test(branch), 'the pain flash is still there');
   assert.truthy(/this\._popEnergy\(-spent, \{ ix, iy, label: '🪤 trap' \}\)/.test(branch),
@@ -194,7 +194,7 @@ test('trap pin (behaviour): first contact sets the pin ~3 s out and splashes onc
       'first contact pins for the row\'s duration');
     assert.eq(s.save.storySeen.trap, 1, 'the trap story is banked in the ledger');
     assert.eq(s.modals.length, 1, 'the splash modal opened');
-    assert.eq(s.modals[0].art, 'trap_jaw', 'with the trap_jaw banner');
+    assert.eq(s.modals[0].art, 'effect_pinned', 'with the effect_pinned banner');
     // A SECOND, different trap springs: the pin re-stamps, the story does not.
     Conditions.cure(s.save, 'pinned');
     s._trapHere = { id: 'trap_b', x: 30, y: 40 };

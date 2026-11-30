@@ -96,11 +96,13 @@ test('status looks: drawCreatures flicks the body over every state and pops the 
     return sprite.tint;
   };
   const pops = [];
-  const scene = { _popCreatureText: (c, text, color) => pops.push({ id: c.id, text, color }) };
+  const scene = { _popCreatureText: (c, text, color, tier) => pops.push({ id: c.id, text, color, tier }) };
   const c = { id: 'ice', kind: 'goblin', _frozenUntil: 10 ** 9, shiny: true };
   Combat.flagStatus(c, Combat.STATUS_LOOKS.frozen, 1000);
   assert.eq(draw(c, 1100, scene), FROZEN_TINT, 'the flick in the status\'s ink wins over ice and sheen');
   assert.eq(pops.length, 1); assert.eq(pops[0].text, 'Chilled'); assert.eq(pops[0].color, Combat.STATUS_LOOKS.frozen.color);
+  assert.eq(pops[0].tier, 'creatureStatus');
+  assert.includes(app, "TOAST_TIER.creatureStatus = { ...TOAST_TIER.damage, font: 'bold 20px' }");
   assert.eq(c._statusPop, null, 'the word is queued once');
   assert.eq(draw(c, 1200, scene), FROZEN_TINT);
   assert.eq(pops.length, 1, 'and popped once');
@@ -127,8 +129,9 @@ test('status announce: the player\'s landings are read off the two tables, first
   const realNow = Date.now;
   Date.now = () => T0;
   try {
-    const flashes = [];
-    const scene = { save: { energy: 100 }, _flashPlayerStatus: (label, color) => flashes.push({ label, color }) };
+    const flashes = [], stories = [];
+    const scene = { save: { energy: 100 }, _flashPlayerStatus: (label, color) => flashes.push({ label, color }),
+      _queueStatusStory: id => stories.push(id) };
     const run = () => announce.call(scene, Conditions, Buffs, slack);
     // Loaded with a potion running and a poison on: stock is taken, nothing announced.
     scene.save.speedPotionUntil = T0 + 30_000;
@@ -163,14 +166,58 @@ test('status announce: the player\'s landings are read off the two tables, first
     Conditions.apply(scene.save, 'burning', T0);
     run();
     assert.eq(flashes.length, 4);
+    assert.eq(stories.join(','), 'burning,speed,torch,burning');
   } finally { Date.now = realNow; }
   // Driven from the condition tick, ahead of the status row.
   const tick = app.match(/\n  _tickConditions\(\) \{([\s\S]*?)\n  \}\n/)[1];
   assert.truthy(/this\._announceStatuses\(\);\s*\n\s*this\._syncStatusRow\(\);/.test(tick), 'every frame, before the row');
-  // _applyCondition keeps no flash of its own for the word (poison keeps its lesson).
+  // The writer leaves both the map word and the first-time lesson to the landing.
   const apply = app.match(/\n  _applyCondition\(id, options = \{\}\) \{([\s\S]*?)\n  \}\n/)[1];
   assert.falsy(/flashAtPlayer/.test(apply), 'the announcement is the one word');
-  assert.truthy(/poisonLearned/.test(apply), 'the Antidote lesson stays');
+  assert.falsy(/showMessageModal/.test(apply), 'poison no longer interrupts another open dialog');
+});
+
+test('status stories: every effect has its own painting and a held or reloaded queue shows each once', () => {
+  const statusStoryKey = (0, eval)(app.match(/const statusStoryKey = (.*);/)[1]);
+  const enqueue = (0, eval)('({' + app.match(/\n  (_enqueueCeremony\([^\n]*[\s\S]*?\n  \})\n/)[1] + '})')._enqueueCeremony;
+  const make = save => ({ save, panels: [], busy: false,
+    _queueStatusStory: liftSceneMethod('_queueStatusStory', { statusStoryKey }),
+    _firstStatusStories: liftSceneMethod('_firstStatusStories', { statusStoryKey }),
+    _enqueueCeremony: enqueue,
+    _drainCeremonies: liftSceneMethod('_drainCeremonies'),
+    _dialogOpen() { return this.busy; },
+    showMessageModal(panel) { this.panels.push(panel); },
+  });
+  const ids = [...Object.keys(Conditions.DEFINITIONS), ...Object.keys(Buffs.KINDS)];
+  const before = make({});
+  before.busy = true;
+  for (const id of ids) {
+    before._queueStatusStory(id);
+    before._queueStatusStory(id);
+  }
+  before._firstStatusStories();
+  before._drainCeremonies();
+  assert.eq(before.panels.length, 0);
+  assert.eq(before.save.firstStatusesPending.length, ids.length);
+  const resumed = make(JSON.parse(JSON.stringify(before.save)));
+  resumed._firstStatusStories();
+  resumed._drainCeremonies();
+  for (const [i, id] of ids.entries()) {
+    assert.eq(resumed.panels.length, i + 1, 'one introduction at a time');
+    const panel = resumed.panels[i];
+    assert.eq(panel.art, `effect_${id}`);
+    const size = webpDims(`assets/art/${panel.art}.webp`);
+    assert.truthy(size && size.w * 3 === size.h * 4, `${id} has a 4:3 painting`);
+    assert.includes(panel.body, Conditions.DEFINITIONS[id] ? Conditions.describe(id) : Buffs.describe(id));
+    if (id === 'poison') assert.includes(panel.body, 'healthcare');
+    panel.onDismiss();
+    resumed._queueStatusStory(id);
+  }
+  assert.eq(resumed.save.firstStatusesPending.length, 0, 'extensions and reacquisitions earn no new story');
+  const legacy = make({ poisonLearned: true, storySeen: { trap: 1 } });
+  legacy._queueStatusStory('poison');
+  legacy._queueStatusStory('pinned');
+  assert.falsy(legacy.save.firstStatusesPending, 'existing poison and trap lessons count');
 });
 
 test('status announce: _flashPlayerStatus flicks the body in the row\'s ink and pops the word, chipped, over the player', () => {
@@ -197,7 +244,7 @@ test('status announce: _flashPlayerStatus flicks the body in the row\'s ink and 
   const tier = app.match(/\n  status:  \{ font: 'bold (\d+)px'[^\n]*\n[^\n]*\n[^\n]*hold: (\d+), fade: (\d+), rise: (\d+)/);
   const cell = app.match(/\n  cell:    \{ font: 'bold (\d+)px'[^\n]*\n[^\n]*\n[^\n]*hold: (\d+), fade: (\d+), rise: (\d+)/);
   assert.truthy(tier && cell, 'both tiers in the table');
-  assert.gt(+tier[1], +cell[1], 'bigger type than a cell number');
+  assert.eq(+tier[1], 24, 'double the original 12px status word');
   assert.gt(+tier[2] + +tier[3], 2 * (+cell[2] + +cell[3]), 'on screen at least twice as long');
   // The announcement hands each row's chip colours through: a condition's
   // bg, a buff's stroke at the status row's alpha (the chips _syncStatusRow builds).

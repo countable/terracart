@@ -79,11 +79,12 @@ body.compass-hud.modal-open:has(.compass-panel)::after {
   width: 100%; height: auto; aspect-ratio: 1;
   border-radius: 0 !important;
 }
-/* Story scenes keep their whole 4:3 frame: they start below the rail's
+/* Story scenes and the roadside fingerpost start below the rail's
    lower bar, so only the medallion tip and the wing corners overlap them
    (fit() adds the drop back). */
 .compass-panel[data-kind='story'] .modal-art,
-.compass-panel[data-kind='story'] .modal-art-mosaic {
+.compass-panel[data-kind='story'] .modal-art-mosaic,
+.compass-panel:has(.roadsign-routes) :is(.modal-art, .modal-art-mosaic) {
   top: calc(var(--panel-rail-height) * .7) !important;
   height: calc(100% - var(--panel-rail-height) * .7); aspect-ratio: 4 / 3;
 }
@@ -125,6 +126,17 @@ body.compass-hud.modal-open:has(.compass-panel)::after {
 .compass-panel .modal-scene .modal-content { box-sizing: border-box; padding: 0; }
 .compass-panel .modal-copy { scrollbar-width: thin; scrollbar-color: #a19670 transparent; }
 .compass-panel .modal-content { overflow-wrap: anywhere; }
+.roadsign-routes {
+  list-style: none; margin: 0; padding: 0; text-align: left; white-space: normal;
+}
+.roadsign-routes li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 12px; padding: 7px 2px; min-height: 38px;
+}
+.roadsign-routes li + li { border-top: 1px solid #4b4535; }
+.roadsign-routes strong { display: block; font-size: 15px; line-height: 1.25; color: #f5eed9; }
+.roadsign-routes small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.25; color: #c3b48e; }
+.roadsign-routes .compass-action { min-width: 50px; }
 .compass-panel .offer-selector { display: block; margin: 8px 0; }
 .compass-panel .offer-selector select { max-width: 100%; min-height: 38px; font: inherit; }
 .compass-panel .modal-scene .modal-kind {

@@ -642,7 +642,7 @@ mechanics.
   Its ward, interior, rest and firepit begin at move-in. The firepit stands
   on open ground at the front door, including when the player occupies the
   doorstep. A blocked entrance uses the nearest suitable cell along the
-  exterior. The saved pit marks the doorway through reloads and camera turns.
+  exterior. The firepit keeps its saved cell when the doorway faces a nearby road.
   Home's footing sweep (`clearHomeFooting`) removes generated objects and
   wild plants whose footprint touches the doorstep 3×3 or the pit, and any
   tree up to `HomeArea.FIREPIT_CANOPY_CELLS` due south of the pit, whose

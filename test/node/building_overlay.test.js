@@ -1400,6 +1400,28 @@ test('building overlay: Home upgrade rebuilds both walls and mask height without
   assert.truthy(scene._wallPerspective.home.blocks.every(b => b.top === HomeArea.HOUSE.wallPx * 2));
   clearTiles();
 });
+test('building overlay: a street on the next tile faces Home even with an old firepit on the opposite wall', () => {
+  clearTiles();
+  try {
+    putShapes(0, 0, [homeShape({ x: 15, y: 7.5 })]);
+    const west = putShapes(-1, 0, []);
+    west.layers = [{ name: 'transportation', extent: TILE_EDGE_M, features: [
+      { type: 2, tags: { class: 'minor' }, geom: [[{ x: TILE_EDGE_M - 8, y: 0 }, { x: TILE_EDGE_M - 8, y: 30 }]] },
+    ] }];
+    const { scene } = makePerspectiveScene();
+    const pit = { x: 17.5, y: 7.5 };
+    scene.save = { starterShopId: 'starter_trailer', homeFirepit: pit };
+    for (const inside of [false, true]) {
+      scene.homeInside = () => inside;
+      BuildingOverlay.draw(scene);
+      const walls = scene._wallPerspective.home.blocks.filter(b => b.bottom === 0);
+      const covers = (x, y) => walls.some(b => PolygonGeometry.pointInPolygon(b.points, { x: px(x), y: px(y) }));
+      assert.falsy(covers(.1, 7.5), 'west wall opens onto the road');
+      assert.truthy(covers(14.9, 7.5), 'east wall behind the old firepit is solid');
+      assert.eq(scene.save.homeFirepit, pit);
+    }
+  } finally { clearTiles(); }
+});
 test('building overlay: inside Home the roof comes off and the walls show their tops', () => {
   clearTiles();
   putShapes(0, 0, [homeShape({ x: 7.5, y: 15 })]);

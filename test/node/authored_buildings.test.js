@@ -139,6 +139,25 @@
     const house = BuildingLowPoly.authoredOutline({...skin, chimneys: null}, lot);
     assert.eq(house.faces.filter(f => f.chimney).length, 0, 'other source skins retain their roofline');
   });
+  test('authored smithy: both workshop doors fill the entrance and fit short walls', () => {
+    const texture = {}, scene = { textures: { exists: () => true, get: () => texture } };
+    for (const [role, tier, height] of [['blacksmith', 1, 18], ['blacksmith', 4, 18], ['trader', 1, 13]]) {
+      const { key, palette } = recipe(role, 'door', tier);
+      const skin = AuthoredBuildings.skin(scene, key, palette);
+      for (const width of [64, 16]) {
+        const lot = [{x:0,y:0}, {x:width,y:0}, {x:width,y:48}, {x:0,y:48}];
+        const house = BuildingLowPoly.authoredOutline(skin, lot, 2);
+        const door = house.faces.filter(f => f.kind === 'wall' && f.layer === .1).flatMap(f => f.points);
+        assert.truthy(door.length && door.every(p => p.y > 48 && p.x >= 0 && p.x <= width), key + ': fits the entrance edge');
+        const w = Math.max(...door.map(p => p.x)) - Math.min(...door.map(p => p.x));
+        const h = Math.max(...door.map(p => p.z)) - Math.min(...door.map(p => p.z));
+        assert.truthy(Math.abs(w / h - skin.door.w / skin.door.h) < 1e-6, key + ': native door proportions');
+        assert.truthy(Math.abs(h - Math.min(height, (width - 2 * skin.texel) * skin.door.h / skin.door.w)) < 1e-6,
+          key + ': full entrance height wherever it fits');
+        assert.eq(Math.min(...door.map(p => p.z)), 0, key + ': sill stays on the ground');
+      }
+    }
+  });
   test('authored buildings: tier-one shops and traders use the white cottage with its trade identity', () => {
     const colors = { trader: 'green', seed: 'lime', supply: 'blue',
       potion: 'teal', relic: 'red', pet: 'rose', book: 'plum', shop: 'blue' };

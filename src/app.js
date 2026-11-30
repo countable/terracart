@@ -486,7 +486,7 @@ const TOAST_TIER = {
   cell:    { font: 'bold 10px', stroke: 2, pad: 6,  padY: 4, depth: 100, dy:  -70,
              bg: null, shadow: { offsetX: 1, offsetY: 2, blur: 3 },
              pop: 90, popScale: 0.7, hold: 700, fade: 500, rise: 14, ease: 'Sine.In' },
-  status:  { font: 'bold 12px', stroke: 3, pad: 8,  padY: 4, depth: 102, dy:  -70,
+  status:  { font: 'bold 24px', stroke: 3, pad: 8,  padY: 4, depth: 102, dy:  -70,
              shadow: { offsetX: 1, offsetY: 2, blur: 3 },
              pop: 140, popScale: 0.6, overshoot: 1.15, hold: 1900, fade: 600, rise: 28, ease: 'Sine.In' },
   damage:  { font: 'bold 10px', stroke: 3, pad: 6,  padY: 4, depth: 96,  dy:  -70,
@@ -500,6 +500,7 @@ const TOAST_TIER = {
              pop: 220, popScale: 0.2, overshoot: 1.1, hold: 1800, fade: 700, rise: 60,
              ease: 'Sine.In' },
 };
+TOAST_TIER.creatureStatus = { ...TOAST_TIER.damage, font: 'bold 20px' };
 
 // Inventory category tabs (the top bar of the two-bar bottom HUD). The order
 // here is the on-screen left→right order. The table itself (INV_CATS /
@@ -746,6 +747,8 @@ const HIT_FLASH_TINT = 0xff5a5a;
 // A buff's expiry must move by more than this for _announceStatuses to call
 // it landed again (a timer rewritten to the same deadline is not news).
 const STATUS_EXTEND_SLACK_MS = 1000;
+// A trap's first spring already has a story ledger key on older saves.
+const statusStoryKey = id => id === 'pinned' ? 'trap' : 'effect:' + id;
 // UNNOTICED: how far the body fades while nothing can perceive it (scene
 // isUnnoticed — a Shadow Powder's minute, or collapsed on an empty bar). Low
 // enough to read as a ghost at a glance, high enough to keep the character
@@ -2180,7 +2183,7 @@ class MapScene extends Phaser.Scene {
       // returns false unmarked (see the story ledger), so the next trap asks
       // again rather than burning the moment - that is correct, not a bug.
       this._storySplashOnce('trap', {
-        art: 'trap_jaw',
+        art: 'effect_pinned',
         title: 'A trap!',
         body: 'Iron jaws snap around your leg. You are trapped!',
       });
@@ -3261,6 +3264,7 @@ class MapScene extends Phaser.Scene {
       this._firstSaleStory();
       this._firstCoinStory();
       this._firstTasteStories();
+      this._firstStatusStories();
       PetStories.drain(this);
       DragonStory.drain(this);
       NPC.tickArrivals(this, Date.now());
@@ -4250,19 +4254,10 @@ class MapScene extends Phaser.Scene {
   }
 
   _applyCondition(id, options = {}) {
-    // A fresh row pops its word and flicks the body from _announceStatuses
-    // (the next condition tick), as every status does; poison keeps its
-    // one-time lesson.
+    // The next condition tick announces each landing and queues its first lesson.
     const fresh = Conditions.apply(this.save, id, Date.now(), options);
     this._syncAttackConditionSpeed();
     if (fresh && id === 'confused') this._confusedRecover = true;
-    if (fresh && id === 'poison') {
-      if (!this.save.poisonLearned) {
-        this.save.poisonLearned = true;
-        this.showMessageModal({ title: 'Poisoned', body:
-          'A purple chill creeps from the bite. At the healthcare site, an antidote waits to draw it out.' });
-      }
-    }
     persistSave(this.save);
     this._syncStatusRow();
   }
@@ -4352,7 +4347,10 @@ class MapScene extends Phaser.Scene {
     for (const [id, def] of Object.entries(Conditions.DEFINITIONS)) {
       if (!Conditions.active(this.save, id)) continue;
       next['c:' + id] = 1;
-      if (seen && !seen['c:' + id]) this._flashPlayerStatus(def.label, def.ink, def.bg);
+      if (seen && !seen['c:' + id]) {
+        this._flashPlayerStatus(def.label, def.ink, def.bg);
+        this._queueStatusStory(id);
+      }
     }
     for (const [id, k] of Object.entries(Buffs.KINDS)) {
       const until = Buffs.until(id, this.save, this);
@@ -4361,7 +4359,10 @@ class MapScene extends Phaser.Scene {
       // Pushed out by more than a clock's jitter: a relit torch, a second
       // potion. A buff merely still running is not announced again.
       const prev = seen?.['b:' + id];
-      if (seen && (prev == null || until > prev + STATUS_EXTEND_SLACK_MS)) this._flashPlayerStatus(k.name, k.color, k.stroke + 'e8');
+      if (seen && (prev == null || until > prev + STATUS_EXTEND_SLACK_MS)) {
+        this._flashPlayerStatus(k.name, k.color, k.stroke + 'e8');
+        this._queueStatusStory(id);
+      }
     }
     this._statusSeen = next;
   }
@@ -5109,8 +5110,8 @@ class MapScene extends Phaser.Scene {
   // Any short word ON a creature: the "-N" above, and the name of a status
   // that has just landed on it (render.js drawCreatures, off
   // Combat.flagStatus — "Sleep", "Chilled", "Psychosis", in the status's own
-  // ink). Seated over the health bar like the number, in the `damage` tier.
-  _popCreatureText(c, text, color) {
+  // ink). Both sit over the health bar. The status word uses larger type.
+  _popCreatureText(c, text, color, tier = 'damage') {
     if (!this.add) return;                       // headless / teardown guard
     const screen = this.worldMetersToScreen(c.x, c.y);
     // Small horizontal scatter so back-to-back numbers (a bow hit landing
@@ -5121,7 +5122,7 @@ class MapScene extends Phaser.Scene {
     const y = Math.round(screen.y) + Math.round(SpriteLayout.creatureHealthBarTop(c.kind, SpriteLayout.creatureInstScale(c))) - 3;
     // Clip to the map viewport like every other world-anchored layer.
     this._toast(text, {
-      tier: 'damage', color, x, y, anchor: screen, stack: false,
+      tier, color, x, y, anchor: screen, stack: false,
       mask: this.enemyHealthGfx?.mask,
     });
   }
@@ -8879,6 +8880,34 @@ class MapScene extends Phaser.Scene {
         });
         return true;
       }, { key: `taste:${id}`, defer: true });
+    }
+  }
+
+  _queueStatusStory(id) {
+    if (this.save.storySeen?.[statusStoryKey(id)] || (id === 'poison' && this.save.poisonLearned)) return;
+    const pending = this.save.firstStatusesPending ||= [];
+    if (pending.includes(id)) return;
+    pending.push(id);
+    persistSave(this.save);
+  }
+
+  _firstStatusStories() {
+    for (const id of this.save.firstStatusesPending || []) {
+      const key = statusStoryKey(id);
+      this._enqueueCeremony('story', done => {
+        const condition = Conditions.DEFINITIONS[id], buff = Buffs.KINDS[id];
+        const show = (condition || buff) && !this.save.storySeen?.[key];
+        if (show) {
+          let body = condition ? Conditions.describe(id) : Buffs.describe(id);
+          if (id === 'poison') body += ' You can find an antidote at a healthcare site.';
+          this.showMessageModal({ kind: 'story', title: condition?.label || buff.name,
+            art: `effect_${id}`, body, onDismiss: done });
+          (this.save.storySeen ||= {})[key] = 1;
+        }
+        this.save.firstStatusesPending = this.save.firstStatusesPending.filter(pending => pending !== id);
+        persistSave(this.save);
+        return !!show;
+      }, { key, defer: true });
     }
   }
 

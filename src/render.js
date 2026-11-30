@@ -5131,7 +5131,7 @@ Render.drawObjects = function drawObjects(scene) {
     if (c._statusPop) {
       const pop = c._statusPop;
       c._statusPop = null;
-      if (flick != null && scene._popCreatureText) scene._popCreatureText(c, pop.label, pop.color);
+      if (flick != null && scene._popCreatureText) scene._popCreatureText(c, pop.label, pop.color, 'creatureStatus');
     }
     s.setTint(flick != null ? flick : chilled ? FROZEN_TINT : afire ? Conditions.DEFINITIONS.burning.tint : poisoned ? Conditions.DEFINITIONS.poison.tint : pet && Number.isFinite(c.tint) ? c.tint : npcArt ? npcArt.tint : creatureTint(c.kind));
     if (c._supportUntil > performance.now() && !chilled) s.setTintFill(0x8cefa0);

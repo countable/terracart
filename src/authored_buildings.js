@@ -188,16 +188,21 @@
     const tex = material(scene, key);
     AuthoredRoofPalette.prepare(scene, tex, { authoredKey: key, faces: [] }, palette, cache?.sources);
     const o = SKIN_OVERRIDES[key] || {}, period = roofTilePeriod(key) || [240, 240];
-    const [du, dv, dw, dh] = specialBuilder(key) || a.flatRoof ? a.door : facadeDoorRect(a, key);
+    const frame = specialBuilder(key) || a.flatRoof ? a.door : facadeDoorRect(a, key);
+    const texel = DOOR_HEIGHT / frame[3];
+    const smithy = key === 'fdr' || key === 'steam_blacksmith';
+    // The FDR facade frame includes the porch and crossbeam. Enlarge just the
+    // painted workshop entrance, keeping the surrounding masonry at its native scale.
+    const [du, dv, dw, dh] = smithy ? a.door : frame;
     const result = {
-      key, spec: a, texture: tex, template: { texture: tex }, texel: DOOR_HEIGHT / dh,
+      key, spec: a, texture: tex, template: { texture: tex }, texel,
       flat: !!a.flatRoof || (!!a.city && !a.gabled),
-      roofRise: key === 'fdr' ? a.depth / 2 * DOOR_HEIGHT / dh : undefined,
-      chimneys: ['fdr', 'steam_blacksmith'].includes(key) ? { count: 1, scale: 1.45, flare: 1.12 } : null,
+      roofRise: key === 'fdr' ? a.depth / 2 * texel : undefined,
+      chimneys: smithy ? { count: 1, scale: 1.45, flare: 1.12 } : null,
       gable: key === 'fdr' ? { u: 0, v: 640, w: 32, h: 16 } : undefined,
       facade: o.facade || { v: 900, rows: a.base - a.eave },
       roof: o.roof || { u: 256, v: 616, w: a.flatRoof ? 224 : period[0], h: a.flatRoof ? 240 : period[1] },
-      door: { u: du, v: dv + 16, w: dw, h: dh, bottom: a.base - dv - dh },
+      door: { u: du, v: dv + 16, w: dw, h: dh, bottom: smithy ? 0 : a.base - dv - dh, height: smithy ? 18 : DOOR_HEIGHT },
       wall: [a.wall[0] + a.wall[2] / 2, a.wall[1] + 16 + a.wall[3] / 2],
       ...(key === 'dreamland_house' ? { trim: [3.5, 100.5], gableWindow: { u: 24, v: 72, w: 16, h: 20, bottom: 5 } } : {}),
       recolor: faces => AuthoredRoofPalette.prepare(scene, tex, { authoredKey: key, faces }, palette)

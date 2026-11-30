@@ -302,9 +302,9 @@ the map's turn reaches their runes or ticks as a frame of their rotation strip
 (`Render.groundMarkFrame`), never as a sprite rotation that would stand the
 ellipse on its end.
 
-Home’s firepit marks the exterior doorstep. The Home overlay uses its saved
-world position to select the doorway wall in both the cabin mesh and the wall
-opening. The stone ring, smoke, lit fire and step-over footprint share its cell.
+Home’s cabin mesh and wall opening face the nearest eligible road. Where the
+map has no road within doorway reach, the saved firepit marks the entrance.
+The stone ring, smoke, lit fire and step-over footprint share its saved cell.
 
 Continuous architectural walls are background geometry, separate from object
 props. Their connected wall meshes remain attached to their ground footprints;
@@ -559,8 +559,8 @@ including generated exterior materials. Thickness is `HomeArea.HOUSE.thicknessPx
 prism path.
 A door faces the nearest street: `BuildingLowPoly.streetDoor` picks the
 wall (its `edge`), which becomes the facade's entrance bay (`geometry`'s
-`entrance`) and carries the plank door panel. Home uses the wall nearest its saved firepit for the entrance bay and
-the gap in the wall. The sign seats over the drawn top, or
+`entrance`) and carries the plank door panel. Home uses the same street-facing
+wall for its entrance bay and its indoor wall opening. The sign seats over the drawn top, or
 `HOUSE.signLiftPx` above the footprint's centre when there is no model.
 That sign carries Home's luxury rank ("Home (Homely)", `_houseSignText`);
 there is no separate luxury line. NPC house luxury appears in inspection.

@@ -1810,10 +1810,9 @@ The original repair remains in the
 restoration ledger. Existing saves retain their Homes. A ruined castle offers
 its restoration after the player has moved into their Home.
 
-Moving in places the firepit on open ground immediately outside the front door.
-Mapped houses use their exterior walls, including when the saved anchor lies
-inside a large footprint. The saved pit fixes the doorway through camera turns
-and reloads.
+Moving in places the firepit on the open perimeter cell nearest the street-facing
+door of a mapped house or one-cell cabin. A blocked doorstep can put the firepit
+along another wall. Its cell is saved, and the doorway still faces the road.
 
 ## Schoolyard game flags
 

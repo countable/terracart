@@ -629,14 +629,17 @@ class SceneVenues {
     const home = this.save.starterTrailer;
     const { tx, ty } = worldMetersToTile(this, homeX, homeY);
     const entry = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-    const shape = entry?.buildingShapes?.find(s => s.key === home.id);
+    const ox = tx * this.tileEdgeM, oy = ty * this.tileEdgeM;
+    const shape = entry?.buildingShapes?.find(s => s.key === home.id)
+      || HomeArea.cabinShape(this.save, this.cellM, ox, oy);
     let ring, front;
     if (shape?.ring?.length >= 6) {
       ring = [];
       for (let i = 0; i < shape.ring.length; i += 2) {
-        ring.push({ x: tx * this.tileEdgeM + shape.ring[i], y: ty * this.tileEdgeM + shape.ring[i + 1] });
+        ring.push({ x: ox + shape.ring[i], y: oy + shape.ring[i + 1] });
       }
-      front = NPC.houseFront(this, entry, tx, ty, home);
+      front = RoadOverlay.streetFront(shape, tx, ty, this.tileEdgeM, this.cellM, true);
+      if (!front && shape.door) front = { x: ox + shape.door.x, y: oy + shape.door.y };
     } else {
       ring = HomeArea.houseRingM(homeX, homeY, this.cellM);
     }

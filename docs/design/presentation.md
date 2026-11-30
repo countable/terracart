@@ -681,14 +681,18 @@ pixels and decorative details do not define additional tap cells.
   (max(now, until) + ms — a second dose extends, never resets or refuses). A status
   LANDING announces itself from those tables (`_announceStatuses`: the body
   flicks the row's ink, and the row's word pops over the player's head as a
-  `status`-tier toast in the row's own ink and chip background, bigger and
-  longer-lived than a cell number so it reads beside the "-N" and the dimmed
-  light a blinding touch brings) — never at the writer.
+  24px `status`-tier toast in the row's own ink and chip background.
+  Each buff and debuff also earns one illustrated introduction per save.
+  The painting uses `assets/art/effect_<id>.webp` and the copy uses the
+  effect's chip description. Pending introductions survive busy dialogs,
+  expiry and reload. Repeat landings still show the map word. The first
+  trap shares its introduction with Pinned, and older saves retain credit
+  for the trap and poison lessons they have seen.
   Food energy and condition notices stay separate; the food receipt must not
   repeat the condition announcement. A creature's status (sleep, charm, frost,
   fear, psychosis) is a row of
   `Combat.STATUS_LOOKS` and one `Combat.flagStatus` call at its applier;
-  render.js flicks and pops it through `_popCreatureText`.
+  render.js flicks and pops its 20px word through `_popCreatureText`.
 - Bearings on the map rim are rows of `MARKERS` (app.js). Each row's slot
   holds a list of marks, so any number of them show at once: several
   neighbours' directions, telescope finds, maps and the Pairy together. Writers
@@ -764,11 +768,11 @@ pixels and decorative details do not define additional tap cells.
 - A street variant never pops its painting. The feet's first entry
   (`_tickStreetFeet`) or first restore (`_scenicWalkStory`) only marks it met
   in `save.storySeen` (`StreetVariants.markMet`) and says its map line
-  (`StreetVariants` row `flash`). A roadsign's directions dialog carries one
-  "Look" button per variant it names (`StreetVariants.signLooks`), set inline
-  on the direction line naming that street (a `showMessageModal` `inline`
-  action) and never repeated below; its own road, when no direction names it,
-  gets a "Here:" line first. A Look opens that variant's painting and story;
+  (`StreetVariants` row `flash`). A roadsign shows a fingerpost painting above
+  the “Roadside directions” heading. Each row lists a street with its bearings
+  underneath and a “Look” button beside the first row for each known variant
+  (`StreetVariants.signLooks`). Its own road gets a “Here” row first if no
+  bearing names it. A Look opens that variant's painting and story;
   its Back returns to the directions. After it is met the map line pops when
   a street of that kind enters the lit reach (`_tickStreetSight`, on its
   nearest lit cell) or the feet step onto it, on one per-story
