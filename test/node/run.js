@@ -58,7 +58,9 @@ for (const f of fs.readdirSync(path.join(ROOT, 'src')).filter((n) => n.endsWith(
 }
 
 // ── Context: browser-ish globals the modules expect at load time ──────────
-const ctx = {};
+// Use the VM's own global object when available so hot simulation loops
+// can read globals directly. Older Node versions use the standard context.
+const ctx = vm.createContext(vm.constants?.DONT_CONTEXTIFY);
 ctx.window = ctx;            // modules do `(function(window){…})(window)` and `window.X = …`
 ctx.self = ctx;
 ctx.console = console;
@@ -68,7 +70,7 @@ ctx.SRC_PARSE_ERRORS = SRC_PARSE_ERRORS;
 ctx.Math = Math; ctx.Date = Date; ctx.JSON = JSON;
 ctx.Object = Object; ctx.Array = Array; ctx.Number = Number; ctx.String = String;
 ctx.Boolean = Boolean; ctx.RegExp = RegExp; ctx.Set = Set; ctx.Map = Map;
-ctx.Symbol = Symbol; ctx.Error = Error; ctx.Infinity = Infinity; ctx.NaN = NaN;
+ctx.Symbol = Symbol; ctx.Error = Error;
 ctx.isNaN = isNaN; ctx.parseInt = parseInt; ctx.parseFloat = parseFloat;
 // mvt.js's Reader.readString decodes tag-value strings with TextDecoder.
 ctx.TextDecoder = TextDecoder;
@@ -93,7 +95,6 @@ ctx.atob = (s) => Buffer.from(s, 'base64').toString('latin1');
 ctx.Uint8Array = Uint8Array;
 ctx.document = { visibilityState: 'visible', addEventListener() {} };
 ctx.addEventListener = () => {};      // window.addEventListener('pagehide', …)
-vm.createContext(ctx);
 
 // ── Load the pure / data modules (index.html order, render/app/etc. omitted) ─
 const FILES = [
