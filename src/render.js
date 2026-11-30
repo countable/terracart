@@ -1245,15 +1245,23 @@ Render.hiveLabel = (o, scene) => {
   const spec = Render.hiveSpec(o, scene);
   return spec ? `${spec.name} · ${Math.ceil(Hives.health(scene.save, o))}/${spec.hp} HP` : null;
 };
-// Site offers and blessed restorations share the shiny visual cue without
-// acquiring the Magic Hammer's trade discount or turret damage bonus.
-Render.buildingShines = (save, o) => !!o && o.kind === 'house'
-  && !!(Houses.isShinyHouse(save, o) || Houses.wreckOffer?.(save, o));
+// Site offers and blessed/hammer restorations share the warm shiny light, but
+// use distinct visual cues: unrestored shining wrecks keep their natural ruin
+// look and drift golden pixel motes (Render.WRECK_SHINE_MOTES), while restored
+// shiny houses wear the gilded building material (Render.SHINY_BUILDING).
+Render.wreckShines = (save, o) => !!o && o.kind === 'house' && !!Houses.wreckOffer?.(save, o);
+Render.buildingMaterialShines = (save, o) => !!o && o.kind === 'house' && !!Houses.isShinyHouse(save, o);
+Render.buildingShines = (save, o) => Render.buildingMaterialShines(save, o) || Render.wreckShines(save, o);
 // A shining building offers the warm shiny light but never the floating
-// sparkle star: its cue is its own material (Render.SHINY_BUILDING).
+// sparkle star: restored houses wear Render.SHINY_BUILDING and wrecks emit
+// rising golden motes (Render.WRECK_SHINE_MOTES).
 Render.buildingShineItems = (scene, items) => items
   .filter(item => Render.buildingShines(scene.save, item.o))
-  .map(item => ({ id: item.o.id, dx: item.dx, dy: item.dy, building: true }));
+  .map(item => ({ id: item.o.id, dx: item.dx, dy: item.dy, building: true, wreck: Render.wreckShines(scene.save, item.o) }));
+Render.WRECK_SHINE_MOTES = Object.freeze({
+  count: 4, periodMs: 3600, risePx: 28, spreadPx: 15, swayPx: 2.5, baseY: -4,
+  coreColor: 0xfff6cc, glowColor: 0xffd666, alpha: 0.95, glowAlpha: 0.52,
+});
 // THE SHINY BUILDING MATERIAL — one table for every renderer. The paint
 // leans `mix` of the way toward itself multiplied by `tint` (a gilded cast
 // that keeps the role's hue), and a pale diagonal band (`bandPx` wide, one
@@ -1342,7 +1350,7 @@ Render.spriteTint = function spriteTint(o, scene, textureKey) {
     const baked = typeof ASSETS !== 'undefined' && ASSETS[textureKey]?.unclaimedArt;
     if (!baked) tint = mulTint(tint, UNCLAIMED_SPRITE_TINT);
   }
-  if (Render.buildingShines(scene.save, o)) tint = mulTint(tint, Render.shinyBuildingSpriteTint);
+  if (Render.buildingMaterialShines(scene.save, o)) tint = mulTint(tint, Render.shinyBuildingSpriteTint);
   return tint;
 };
 
@@ -4124,8 +4132,9 @@ Render.drawObjects = function drawObjects(scene) {
     const { o, dx, dy } = item;
     const { x: sx, y: sy } = chasmAt.get(o) || project(dx, dy);
     setWorldDepth(s, item._z ?? 0);    // screen-row z-order (see the z-order pass)
-    // Shiny trees, marked wrecks, blessed sites and Magic Hammer buildings.
-    const shinyBuilding = Render.buildingShines(scene.save, o);
+    // Shiny trees and restored shiny (Magic Hammer / blessed) houses.
+    // Unrestored shining wrecks use rising golden motes instead of sprite shine.
+    const shinyBuilding = Render.buildingMaterialShines(scene.save, o);
     Render.setShine(s, (isTreeLike(o.kind) && isShiny(o.id, SHINY_RATE.tree)) || shinyBuilding, o.id, !shinyBuilding);
     // No art (a kind with no RENDER_SPEC row) hides the slot too: a pooled
     // sprite keeps its last texture, so returning early drew whatever the
@@ -5365,8 +5374,52 @@ Render.drawObjects = function drawObjects(scene) {
   }
   // A glint rock throws no light: its cue is the glint alone.
   if (LIGHTS) for (const it of sparkList) if (it.glint == null) LIGHTS.offerShiny(scene, it.id, it.dx, it.dy, halfM);
-  // Buildings never draw the star: their material shines instead
-  // (Render.SHINY_BUILDING), on top of the shared warm shiny light.
+  // Rising golden pixel motes over unrestored shining wrecks (Render.WRECK_SHINE_MOTES).
+  {
+    const wreckShines = sparkList.filter(it => it.wreck);
+    let g = scene.wreckShineGfx;
+    if (!g && wreckShines.length && scene.fxContainer) {
+      g = scene.wreckShineGfx = scene.add.graphics();
+      scene.fxContainer.add(g);
+    }
+    if (g) {
+      g.clear();
+      if (wreckShines.length) {
+        const M = Render.WRECK_SHINE_MOTES, now = performance.now();
+        const turn = typeof HeadingUp !== 'undefined' ? HeadingUp.angle(scene) : 0;
+        for (const item of wreckShines) {
+          const { x, y } = project(item.dx, item.dy);
+          const seed = strHash31(item.id || '');
+          const basePhase = (seed % 1000) / 1000;
+          if (turn) g.save().translateCanvas(x, y).rotateCanvas(-turn).translateCanvas(-x, -y);
+          for (let i = 0; i < M.count; i++) {
+            const k = scene._reducedMotion ? (i + 0.5) / M.count : (now / M.periodMs + basePhase + i / M.count) % 1;
+            const env = Math.sin(Math.PI * k);
+            const twinkle = scene._reducedMotion ? 0.9 : 0.78 + 0.22 * Math.sin(k * Math.PI * 6 + i * 2.1 + seed);
+            const slot = M.count > 1 ? (i / (M.count - 1) - 0.5) * 2 : 0;
+            const jitter = (((seed >> (i * 3)) & 7) / 7 - 0.5) * 3;
+            const sway = scene._reducedMotion ? 0 : Math.sin(k * Math.PI * 2 + i * 2.3 + basePhase * 6.28) * M.swayPx;
+            const px = Math.round(x + slot * M.spreadPx * 0.5 + jitter + sway);
+            const py = Math.round(y + M.baseY - k * M.risePx);
+            const ga = M.glowAlpha * env * twinkle;
+            const ca = M.alpha * env * twinkle;
+            if (ga > 0.02) {
+              g.fillStyle(M.glowColor, ga);
+              g.fillRect(px - 3, py - 1, 6, 2);
+              g.fillRect(px - 1, py - 3, 2, 6);
+            }
+            if (ca > 0.02) {
+              g.fillStyle(M.coreColor, ca);
+              g.fillRect(px - 1, py - 1, 2, 2);
+            }
+          }
+          if (turn) g.restore();
+        }
+      }
+    }
+  }
+  // Buildings never draw the star: restored houses wear Render.SHINY_BUILDING
+  // and shining wrecks emit rising golden motes, both with the warm shiny light.
   const canShine = Render.canShine(scene);
   const sparkDrawn = sparkList.filter(it => !it.building && (!canShine || it.glint != null));
   Render.renderPool(scene, scene.sparkPool, scene.sparkContainer, sparkDrawn, (s, item) => {

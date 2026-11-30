@@ -717,7 +717,6 @@
             wall: profile.palette?.wall != null ? paint(profile.palette.wall) : undefined,
             roof: profile.palette?.roof != null ? paint(profile.palette.roof) : undefined
           });
-          if (Render.buildingShines(scene.save, object)) recipe.shiny = true;
           const model = BuildingLowPoly.add(scene, d.pts, recipe, 'ridge', object.id, doorStreets);
           if (model?.faces?.length) {
             scene._proceduralBuildings.set(object.id, { height: model.height * BuildingLowPoly.LOOK.heightScale });
@@ -817,8 +816,8 @@
         }, Render.buildingStoreysFor(object, scene));
         recipe.authored = authoredRecipe(scene, object, role);
         recipe.trim = paint(recipe.trim);
-        // Shining houses wear the gilded material (Render.SHINY_BUILDING).
-        if (Render.buildingShines(scene.save, object)) recipe.shiny = true;
+        // Restored shining houses wear the gilded material (Render.SHINY_BUILDING).
+        if (Render.buildingMaterialShines(scene.save, object)) recipe.shiny = true;
         const variant = scene.buildingRoofVariant === 'styles' ? null : scene.buildingRoofVariant || recipe.variant || 'ridge';
         const model = BuildingLowPoly.add(scene, d.pts, recipe, variant, object.id, doorStreets);
         if (model?.faces?.length) {
