@@ -816,8 +816,6 @@
         }, Render.buildingStoreysFor(object, scene));
         recipe.authored = authoredRecipe(scene, object, role);
         recipe.trim = paint(recipe.trim);
-        // Restored shining houses wear the gilded material (Render.SHINY_BUILDING).
-        if (Render.buildingMaterialShines(scene.save, object)) recipe.shiny = true;
         const variant = scene.buildingRoofVariant === 'styles' ? null : scene.buildingRoofVariant || recipe.variant || 'ridge';
         const model = BuildingLowPoly.add(scene, d.pts, recipe, variant, object.id, doorStreets);
         if (model?.faces?.length) {

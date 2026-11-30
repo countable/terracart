@@ -427,15 +427,11 @@ House, fort and castle restoration retain separate gameplay routes.
 `Render.buildingShines` marks Magic Hammer houses, sites with a
 `Houses.wreckOffer` and completed Blessed sites. These visual marks apply only
 to houses, never forts or castles, and never write Magic Hammer state or grant
-its price/damage effects. Both offer the warm shiny light and never the floating
-sparkle star, with distinct visual cues: unrestored shining wrecks
-(`Render.wreckShines`) keep their natural weathered materials and drift rising
-golden pixel motes (`Render.WRECK_SHINE_MOTES`) in `fxContainer`; restored
-shining houses (`Render.buildingMaterialShines`) wear `Render.SHINY_BUILDING` —
-a gilded colour lean plus a screen-space diagonal band applied by low-poly
-(`BuildingMaterial…Shiny`) and authored-shell fragment shaders
-(`Render.shinyBuildingGlsl`), legacy sprite multiply tint + Phaser shine FX, or
-canvas prism palettes.
+its price/damage effects. Shining wrecks and restored shiny houses share one
+cue: natural building colours (no gilded multiply tint or diagonal foil sweep),
+the warm `LIGHTS.offerShiny` light pool, and rising golden pixel motes
+(`Render.BUILDING_SHINE_MOTES`) drawn in `fxContainer` — never the floating
+sparkle star.
 The overlay's `claimEpoch` includes the shine ledgers so a change rebuilds.
 Wrecks follow option B of the October 23 “Broken walls. Open ground” study.
 Individual 3D blocks extend inward from the old wall line, with eight-unit

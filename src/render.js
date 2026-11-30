@@ -1245,20 +1245,16 @@ Render.hiveLabel = (o, scene) => {
   const spec = Render.hiveSpec(o, scene);
   return spec ? `${spec.name} · ${Math.ceil(Hives.health(scene.save, o))}/${spec.hp} HP` : null;
 };
-// Site offers and blessed/hammer restorations share the warm shiny light, but
-// use distinct visual cues: unrestored shining wrecks keep their natural ruin
-// look and drift golden pixel motes (Render.WRECK_SHINE_MOTES), while restored
-// shiny houses wear the gilded building material (Render.SHINY_BUILDING).
-Render.wreckShines = (save, o) => !!o && o.kind === 'house' && !!Houses.wreckOffer?.(save, o);
-Render.buildingMaterialShines = (save, o) => !!o && o.kind === 'house' && !!Houses.isShinyHouse(save, o);
-Render.buildingShines = (save, o) => Render.buildingMaterialShines(save, o) || Render.wreckShines(save, o);
-// A shining building offers the warm shiny light but never the floating
-// sparkle star: restored houses wear Render.SHINY_BUILDING and wrecks emit
-// rising golden motes (Render.WRECK_SHINE_MOTES).
+// Site offers and restored shiny (Magic Hammer / blessed) houses share one
+// cue: natural building colours, the warm shiny light, and rising golden pixel
+// motes (Render.BUILDING_SHINE_MOTES), never the floating sparkle star or
+// gilded material sweep.
+Render.buildingShines = (save, o) => !!o && o.kind === 'house'
+  && !!(Houses.isShinyHouse(save, o) || Houses.wreckOffer?.(save, o));
 Render.buildingShineItems = (scene, items) => items
   .filter(item => Render.buildingShines(scene.save, item.o))
-  .map(item => ({ id: item.o.id, dx: item.dx, dy: item.dy, building: true, wreck: Render.wreckShines(scene.save, item.o) }));
-Render.WRECK_SHINE_MOTES = Object.freeze({
+  .map(item => ({ id: item.o.id, dx: item.dx, dy: item.dy, building: true }));
+Render.BUILDING_SHINE_MOTES = Object.freeze({
   count: 4, periodMs: 3600, risePx: 28, spreadPx: 15, swayPx: 2.5, baseY: -4,
   coreColor: 0xfff6cc, glowColor: 0xffd666, alpha: 0.95, glowAlpha: 0.52,
 });
@@ -1280,15 +1276,6 @@ Render.shinyBuildingGlsl = (() => {
     return paint+(vec3(1.0)-paint)*band*${f(S.strength)};
   }`;
 })();
-// The sprite's multiply tint: white leaned `mix` of the way toward `tint`,
-// the shader's gilded cast without the band.
-Render.shinyBuildingSpriteTint = (() => {
-  const S = Render.SHINY_BUILDING, lerp = sh => Math.round(255 + (((S.tint >> sh) & 255) - 255) * S.mix) << sh;
-  return lerp(16) | lerp(8) | lerp(0);
-})();
-// Without a shader (BuildingStyles prisms) the same cast tints the palette.
-Render.shinyBuildingPalette = palette => Object.fromEntries(Object.entries(palette)
-  .map(([key, c]) => [key, typeof c === 'number' ? mulTint(c, Render.shinyBuildingSpriteTint) : c]));
 // Seconds on the shared shine clock, wrapped so float precision holds.
 Render.shinyBuildingTime = () => (Date.now() % 3600000) / 1000;
 Render.proceduralHouse = (o, scene) => !Render.hiveSpec(o, scene) && Render.proceduralBuildings()
@@ -1350,7 +1337,6 @@ Render.spriteTint = function spriteTint(o, scene, textureKey) {
     const baked = typeof ASSETS !== 'undefined' && ASSETS[textureKey]?.unclaimedArt;
     if (!baked) tint = mulTint(tint, UNCLAIMED_SPRITE_TINT);
   }
-  if (Render.buildingMaterialShines(scene.save, o)) tint = mulTint(tint, Render.shinyBuildingSpriteTint);
   return tint;
 };
 
@@ -4132,10 +4118,9 @@ Render.drawObjects = function drawObjects(scene) {
     const { o, dx, dy } = item;
     const { x: sx, y: sy } = chasmAt.get(o) || project(dx, dy);
     setWorldDepth(s, item._z ?? 0);    // screen-row z-order (see the z-order pass)
-    // Shiny trees and restored shiny (Magic Hammer / blessed) houses.
-    // Unrestored shining wrecks use rising golden motes instead of sprite shine.
-    const shinyBuilding = Render.buildingMaterialShines(scene.save, o);
-    Render.setShine(s, (isTreeLike(o.kind) && isShiny(o.id, SHINY_RATE.tree)) || shinyBuilding, o.id, !shinyBuilding);
+    // Shiny trees wear sprite shine; shining buildings (wrecks and restored)
+    // use rising golden motes + warm light instead.
+    Render.setShine(s, isTreeLike(o.kind) && isShiny(o.id, SHINY_RATE.tree), o.id, true);
     // No art (a kind with no RENDER_SPEC row) hides the slot too: a pooled
     // sprite keeps its last texture, so returning early drew whatever the
     // slot held before — surface houses floating in a cave after a descent.
@@ -5374,20 +5359,21 @@ Render.drawObjects = function drawObjects(scene) {
   }
   // A glint rock throws no light: its cue is the glint alone.
   if (LIGHTS) for (const it of sparkList) if (it.glint == null) LIGHTS.offerShiny(scene, it.id, it.dx, it.dy, halfM);
-  // Rising golden pixel motes over unrestored shining wrecks (Render.WRECK_SHINE_MOTES).
+  // Rising golden pixel motes over shining buildings — both unrestored wrecks
+  // and restored shiny houses (Render.BUILDING_SHINE_MOTES).
   {
-    const wreckShines = sparkList.filter(it => it.wreck);
-    let g = scene.wreckShineGfx;
-    if (!g && wreckShines.length && scene.fxContainer) {
-      g = scene.wreckShineGfx = scene.add.graphics();
+    const shinyBuildings = sparkList.filter(it => it.building);
+    let g = scene.buildingShineGfx;
+    if (!g && shinyBuildings.length && scene.fxContainer) {
+      g = scene.buildingShineGfx = scene.add.graphics();
       scene.fxContainer.add(g);
     }
     if (g) {
       g.clear();
-      if (wreckShines.length) {
-        const M = Render.WRECK_SHINE_MOTES, now = performance.now();
+      if (shinyBuildings.length) {
+        const M = Render.BUILDING_SHINE_MOTES, now = performance.now();
         const turn = typeof HeadingUp !== 'undefined' ? HeadingUp.angle(scene) : 0;
-        for (const item of wreckShines) {
+        for (const item of shinyBuildings) {
           const { x, y } = project(item.dx, item.dy);
           const seed = strHash31(item.id || '');
           const basePhase = (seed % 1000) / 1000;
@@ -5418,8 +5404,8 @@ Render.drawObjects = function drawObjects(scene) {
       }
     }
   }
-  // Buildings never draw the star: restored houses wear Render.SHINY_BUILDING
-  // and shining wrecks emit rising golden motes, both with the warm shiny light.
+  // Buildings never draw the star: shining wrecks and restored shiny houses
+  // both emit rising golden motes on top of the shared warm shiny light.
   const canShine = Render.canShine(scene);
   const sparkDrawn = sparkList.filter(it => !it.building && (!canShine || it.glint != null));
   Render.renderPool(scene, scene.sparkPool, scene.sparkContainer, sparkDrawn, (s, item) => {
