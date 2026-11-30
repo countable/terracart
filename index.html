@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-23f4ad8e';
+    window.__shellVersion = 'shell-ac1f32c7';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=a26ea589" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=19621f86" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -3505,13 +3505,13 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=a26ea589';
+      const APP_SRC = 'src/app.js?v=19621f86';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
         'src/sandbox_destinations.js?v=5806a223',
         'src/sandbox.js?v=62bcf6f7',
         'src/sandbox_scenarios.js?v=277dff08',
-        'src/floor_sandbox.js?v=b58a07e4',
+        'src/floor_sandbox.js?v=ffd3ed39',
         'src/sandbox_art.js?v=ec5360fe',
       ];
       const wantsSandbox = () => {

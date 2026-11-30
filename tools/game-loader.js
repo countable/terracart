@@ -21,6 +21,8 @@
     // Tools share the game's generated-tile namespace, even without its worker.
     window.__shellVersion = html.match(/window\.__shellVersion\s*=\s*'([^']*)'/)?.[1] || null;
     const srcs = [...html.matchAll(/<script src="(src\/[^"?]+)(?:\?([^"]*))?"><\/script>/g)].map((m) => m[1] + (m[2] ? '?' + m[2] : ''));
+    const sbBlock = html.match(/const SANDBOX_SRCS = \[([\s\S]*?)\];/)?.[1] || '';
+    for (const m of sbBlock.matchAll(/'(src\/[^']+)'/g)) srcs.push(m[1]);
     srcs.push(html.match(/const APP_SRC = '([^']+)'/)?.[1] || 'src/app.js');
     // Fetch together, execute in document order: these classic scripts share
     // globals. Keep the game's content hashes so unchanged modules can cache.

@@ -11601,8 +11601,10 @@ function runPreBootOnboarding(launch) {
     launch();
     return;
   }
-  if (typeof document === 'undefined' || window.__TEST_MODE || window.__skipIntro
+  if (typeof document === 'undefined' || !document.getElementById('game')
+      || window.__TEST_MODE || window.__skipIntro
       || window.__sandboxSkipTutorial || (typeof Sandbox !== 'undefined' && Sandbox.detect())
+      || (typeof FloorSandbox !== 'undefined' && FloorSandbox.active?.())
       || typeof Difficulty === 'undefined') {
     launch();
     return;

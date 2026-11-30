@@ -252,7 +252,7 @@
           if (spec.onLoad) spec.onLoad(scene);
         } catch (error) { failures.push(key); console.warn('asset', key, error); }
       }));
-      try { makeBerryBushTexture(scene);makeTowerTexture(scene); makePotOfGoldTexture(scene); makeTrapTextures(scene); } catch (e) { console.warn(e); }
+      try { makeBerryBushTexture(scene); makeTowerTexture(scene); makeTrapTextures(scene); } catch (e) { console.warn(e); }
       try {
         for (const [type, spec] of Object.entries(BIOME_TEX)) for (let v = 0; v < spec.variants; v++) {
           const t = store.createCanvas('biome' + type + '_' + v, 32, 32);

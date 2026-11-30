@@ -20,7 +20,7 @@
   }
   function isScenario() { return active() && read().scenario === true; }
   function encode(key, value) {
-    if (value instanceof Promise) return undefined;
+    if (value instanceof Promise || key === '_encounterGroups' || key === '_entry') return undefined;
     if (ArrayBuffer.isView(value) && TYPES[value.constructor.name])
       return { _floorType: value.constructor.name, values: Array.from(value) };
     if (value instanceof Set) return { _floorType: 'Set', values: Array.from(value) };
