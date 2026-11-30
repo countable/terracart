@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-dbd04f98';
+    window.__shellVersion = 'shell-279e720b';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=68646240" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=3af52e58" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -1613,7 +1613,7 @@
       <div id="howto-modes">
         <button id="howto-casual" type="button" data-mode="casual">
           <span class="mode-name">Casual</span>
-          <span class="mode-sub">Enable tutorial &mdash; half the foes, half the damage, slower attacks.</span>
+          <span class="mode-sub">Enable tutorial &mdash; half the foes, half the damage, slower attacks, more animals.</span>
         </button>
         <button id="howto-easy" type="button" data-mode="easy">
           <span class="mode-name">Adventure</span>
@@ -3298,7 +3298,7 @@
   <script src="src/spawn_pipeline.js?v=494353d8"></script>
   <script src="src/creature_spawns.js?v=aa4f20cb"></script>
   <script src="src/enemy_habitats.js?v=b02b4b19"></script>
-  <script src="src/difficulty.js?v=eae3efc8"></script>
+  <script src="src/difficulty.js?v=7235acd1"></script>
   <script src="src/util.js?v=52df3272"></script>
   <script src="src/polygon_geometry.js?v=45c1ab56"></script>
   <script src="src/particles.js?v=139210f6"></script>
@@ -3327,7 +3327,7 @@
   <script src="src/fog.js?v=f59fad6c"></script>
   <script src="src/biome_profiles.js?v=21a66947"></script>
   <script src="src/rare_encounters.js?v=176dca38"></script>
-  <script src="src/habitat_spawns.js?v=8f7b449e"></script>
+  <script src="src/habitat_spawns.js?v=e345071f"></script>
   <script src="src/environment_populations.js?v=602a6f59"></script>
   <script src="src/traps.js?v=4c90ab4d"></script>
   <script src="src/whirlwinds.js?v=a87ce5a8"></script>
@@ -3471,7 +3471,7 @@
   <script src="src/scene_geo.js?v=6947857c"></script>
   <script src="src/npc.js?v=66ac38c6"></script>
   <script src="src/npc_benefits.js?v=2f3841b4"></script>
-  <script src="src/scene_creatures.js?v=59ac409d"></script>
+  <script src="src/scene_creatures.js?v=71cb3a48"></script>
   <script src="src/scene_fire.js?v=ee713499"></script>
   <script src="src/scene_shops.js?v=80595e5a"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
@@ -3556,7 +3556,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=68646240';
+      const APP_SRC = 'src/app.js?v=3af52e58';
       // How long the gate waits for that first fix before giving up and
       // booting at the default origin. A cold GPS start can take far longer
       // than this indoors, so app.js keeps its capture-then-reload path as a

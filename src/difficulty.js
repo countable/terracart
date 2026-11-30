@@ -6,7 +6,8 @@
 // saves keep their mode. Casual is Adventure with the fighting halved for the
 // receiving player only: half the hostile population shown (enemyCountMul —
 // a per-player hide, never a reroll), half the damage taken
-// (incomingDamageMul) and half the attack rate (enemyAttackIntervalMul).
+// (incomingDamageMul) and half the attack rate (enemyAttackIntervalMul) —
+// and twice the peaceful animals (faunaCountMul).
 //
 // Hard penalizes the receiving player's damage after armour. Enemy stats,
 // ordinary populations and lair eligibility remain shared with Easy so players
@@ -76,6 +77,10 @@
       // (EnemySpawns.modeShowsEnemy: surface residents and cave packs, not
       // lair guards — lairGuardMax caps those). A hide, never a reroll.
       enemyCountMul: 1,
+      // Peaceful animals (habitat density fauna rows): the world rolls a
+      // reserve sized for the largest mode's figure, seated after everything
+      // else; a mode shows its share of it (HabitatSpawns.faunaReserveVisible).
+      faunaCountMul: 1,
       monsterCountMul: 1,       // over the cave spawner's 50 + 10/level
       // Landcover enemies (HabitatSpawns species density rows). The world seats
       // the largest mode's figure for everyone; a smaller mode hides the
@@ -148,6 +153,7 @@
       enemyDmgMul: 1,           // damage penalty belongs to the recipient
       enemyAttackIntervalMul: 1,
       enemyCountMul: 1,
+      faunaCountMul: 1,
       monsterCountMul: 1,       // shared enemy population
       landEnemyCountMul: 1.5,   // half again the landcover enemies (owner, Oct 2026)
       streetGangShown: null,    // every themed street's gang in full (StreetVariants.STREET_GANGS)
@@ -174,16 +180,17 @@
   };
 
   // CASUAL: Adventure with a further 50% off enemy count, damage and attack
-  // rate (owner, Nov 2026). Every other rule — tutorial, crates, economy,
+  // rate, and 2x the non-hostile fauna (owner, Nov 2026). Every other rule — tutorial, crates, economy,
   // traps, the chicken at the door — is Adventure's.
   PROFILES[CASUAL] = {
     ...PROFILES[EASY],
     id: CASUAL,
     label: 'Casual',
-    blurb: 'Guided steps, fewer and gentler foes.',
+    blurb: 'Guided steps, fewer and gentler foes, more animals.',
     incomingDamageMul: PROFILES[EASY].incomingDamageMul * 0.5,
     enemyAttackIntervalMul: PROFILES[EASY].enemyAttackIntervalMul * 2,
     enemyCountMul: PROFILES[EASY].enemyCountMul * 0.5,
+    faunaCountMul: PROFILES[EASY].faunaCountMul * 2,   // twice the peaceful animals
     lairGuardMax: Math.max(1, Math.round(PROFILES[EASY].lairGuardMax * 0.5)),
   };
   // The order the how-to card offers them in.

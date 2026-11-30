@@ -41,8 +41,10 @@
   });
   test('shared spawn pipeline: historical aliases distribute across distinct current inhabitants before reuse', () => {
     const first = run(fixture(), 0, {}, ['chicken_0_0_0']);
-    const chickens = first.filter(c => c.kind === 'chicken');
+    // Casual's fauna reserve is a mode overlay and never takes a historical ID.
+    const chickens = first.filter(c => c.kind === 'chicken' && !c._faunaReserve);
     assert.gte(chickens.length, 2);
+    assert.truthy(first.filter(c => c._faunaReserve).every(c => !c._legacyDefeatIds?.length), 'no reserve animal inherits a saved defeat');
     const assignments = new Map();
     for (const c of chickens) for (const alias of c._legacyDefeatIds || []) if (/^chicken_0_0_\d+$/.test(alias)) assignments.set(alias, c.id);
     const aliases = [...assignments.keys()].sort();

@@ -137,6 +137,17 @@
       assert.eq(cs.filter(c => c._landEnemyReserve).length, entry.habitatPopulation.totals.reserve.placed, `${mode} shows the generated reserve`);
     assert.eq(signature(hard), signature(easy), 'both modes show the same population');
   });
+  test('habitat populations: casual shows twice the peaceful animals from a reserve that moves nobody', () => {
+    const peaceful = cs => cs.filter(c => !Combat.isEnemyKind(c.kind));
+    const easyEntry = fixture(), casualEntry = fixture();
+    const easy = generate(easyEntry), casual = generate(casualEntry, [], 'casual');
+    const base = peaceful(easy).length, extra = peaceful(casual).filter(c => c._faunaReserve).length;
+    assert.gt(base, 0);
+    assert.falsy(easy.some(c => c._faunaReserve), 'adventure shows none of the fauna reserve');
+    assert.truthy(extra > base * 0.8 && extra < base * 1.2, `casual adds about as many again (${base} + ${extra})`);
+    assert.truthy(casual.filter(c => c._faunaReserve).every(c => !Combat.isEnemyKind(c.kind)), 'the reserve is never hostile');
+    assert.eq(signature(casual.filter(c => !c._faunaReserve)), signature(easy), 'every shared seat is where it was');
+  });
   test('habitat populations: safety holes remove candidate cells without relocating or refilling quotas', () => {
     const plain = fixture(), holes = fixture();
     holes.spawnWhy = new Uint16Array(4096);

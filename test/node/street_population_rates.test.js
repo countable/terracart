@@ -40,7 +40,8 @@ test('street population rates: ambient fauna and foes plus finite residents reta
    const gang=rule=>!!(StreetVariants.STREET_GANGS[rule]||StreetVariants.STREET_HORDES[rule]);
    assert.truthy(d.creatureRequests.some(q=>gang(q.rule)),variant+' holds a street gang post');
    if(lendsGround(variant)&&layout===0)assert.truthy(creatures.some(lentByRoad),variant+' lends its ground\'s animals back');
-   const base=creatures.filter(c=>!gang(c._streetRequest)&&!lentByRoad(c)&&!themedSince(c));
+   // Casual's fauna reserve (HabitatSpawns.faunaReserveVisible) is seated after and apart from this baseline.
+   const base=creatures.filter(c=>!gang(c._streetRequest)&&!lentByRoad(c)&&!themedSince(c)&&!c._faunaReserve);
    assert.truthy(creatures.filter(c=>gang(c._streetRequest)).every(c=>c._streetGang?.sid&&Number.isInteger(c._streetGang.n)),variant+' gang bodies carry their visibility tag');
    sum.sites+=d.creatureRequests.filter(q=>!gang(q.rule)).length;
    sum.lent+=creatures.filter(c=>lentByRoad(c)||themedSince(c)).length;

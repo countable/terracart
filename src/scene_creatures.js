@@ -409,7 +409,13 @@ class SceneCreatures {
       }
       EnemySpawns.surfaceActive(this, creature);
       rememberTempleEnemy(creature);
-      if (!this._habitatPopulationVisible(creature, caughtSet, pestFree)) continue;
+      if (!this._habitatPopulationVisible(creature, caughtSet, pestFree)) {
+        // Kept for a later mode answer (app.js _revealFaunaReserveForMode): the
+        // how-to card is answered after the starter tile has spawned.
+        if (creature._faunaReserve && !caughtSet.has(creature.id))
+          (entry._hiddenFaunaReserve ||= []).push(creature);
+        continue;
+      }
       creatures.push(creature);
     }
     yield 'spawn habitat populations';

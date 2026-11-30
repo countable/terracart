@@ -81,7 +81,8 @@ kept for the life of the save):
 - **Casual — enable tutorial.** Adventure, with the fighting halved for this
   player: half the hostile population shown (a stable per-id hide of the shared
   world, `EnemySpawns.modeShowsEnemy`), half the damage taken after armour,
-  foes attacking at half the rate, and at most one guard per garrison.
+  foes attacking at half the rate, at most one guard per garrison, and twice
+  the peaceful animals (a reserve seated apart from the shared world).
 - **Adventure — enable tutorial** (save id `easy`). The starter ladder and its
   green arrow, the supply-crate trail, and a pest-free home until the first
   harvest; farming, exploring and rebuilding are the loop.

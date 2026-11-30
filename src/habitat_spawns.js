@@ -34,7 +34,21 @@
   const maxLandEnemyMul = () => Math.max(1, ...Object.values(root.Difficulty?.PROFILES || {})
     .map(p => p.landEnemyCountMul || 1));
   const reserveBudget = () => Math.round(ENEMIES_PER_TILE * (maxLandEnemyMul() - 1));
+  // FAUNA RESERVE (Difficulty faunaCountMul — Casual doubles the peaceful
+  // animals): rolled like the enemy reserve, for every mode, but seated LAST
+  // and without claiming any seat another population could use, so the shared
+  // world is unchanged; only a mode whose share covers a reserve animal's
+  // roll keeps it (scene_creatures.js _habitatPopulationVisible).
+  const maxFaunaMul = () => Math.max(1, ...Object.values(root.Difficulty?.PROFILES || {})
+    .map(p => p.faunaCountMul || 1));
+  function faunaReserveVisible(creature, modeProfile) {
+    if (!creature?._faunaReserve) return true;
+    const spare = maxFaunaMul() - 1;
+    const share = spare > 0 ? ((modeProfile?.faunaCountMul || 1) - 1) / spare : 0;
+    return root.EnemySpawns.roll(creature.id + ':fauna') < share;
+  }
   function reserveVisible(creature, modeProfile) {
+    if (!faunaReserveVisible(creature, modeProfile)) return false;
     if (!creature?._landEnemyReserve) return true;
     const spare = maxLandEnemyMul() - 1;
     const share = spare > 0 ? ((modeProfile?.landEnemyCountMul || 1) - 1) / spare : 0;
@@ -704,11 +718,11 @@
       if (!owner || !densityRows(owner, entry, index).length || opts.ownerType && owner.type !== opts.ownerType) continue;
       const key = habitat.key || owner.key;
       if (!regions.has(key)) regions.set(key, { key, profile: owner.id, owner: owner.key, rawCells: 0,
-        fauna: counts(), enemies: counts(), reserve: counts() });
+        fauna: counts(), enemies: counts(), reserve: counts(), faunaReserve: counts() });
       regions.get(key).rawCells++;
     }
     const sectionAt = entry.streetIndex ? root.StreetVariants.variantOwner(entry.streetIndex, N, Infinity, true) : null;
-    const out = [], requests = [], reserves = [];
+    const out = [], requests = [], reserves = [], faunaReserves = [], faunaReserveSeats = new Set();
     for (let index = 0; index < N * N; index++) {
       if ((index & 1023) === 0) yield 'spawn zone rate rows';
       const owner = owners[index], habitat = habitats[index];
@@ -740,6 +754,9 @@
         };
         if (root.SpawnPipeline.roll(key, row.per1000 / 1000 / mean))
           request(fauna ? 'fauna' : 'enemies', key, id, requests);
+        if (fauna && !root.Combat?.isEnemyKind?.(row.kind)
+            && root.SpawnPipeline.roll(key + '|faunaReserve', row.per1000 / 1000 * (maxFaunaMul() - 1)))
+          request('faunaReserve', key + '|faunaReserve', id + '_x', faunaReserves);
         // Mode reserve is another individual rate; packs do not multiply it.
         if (!fauna && owner.type === 'terrain'
             && root.SpawnPipeline.roll(key + '|reserve', row.per1000 / 1000 / mean * (maxLandEnemyMul() - 1)))
@@ -749,8 +766,10 @@
     // Stable category/identity order; reserve placement cannot displace base.
     requests.sort((a, b) => (a.row.category === 'fauna' ? 0 : 1) - (b.row.category === 'fauna' ? 0 : 1)
       || keyOrder(a.id, b.id));
-    for (const request of [...requests, ...reserves]) {
+    function* placeRequests(list) { for (const request of list) {
       const { row, owner, habitat, region, field, index, cx, cy, id, size, key } = request;
+      // A fauna-reserve animal claims only its own ledger (see maxFaunaMul).
+      const reserveOnly = field === 'faunaReserve';
       const fauna = row.category === 'fauna', pack = !fauna && ENEMY_PACKS[row.kind];
       const candidates = packCells(row.kind, key, index, N, size);
       let anchorPlaced = false;
@@ -759,13 +778,15 @@
         seat: member => {
           if (member.ordinal && !anchorPlaced) return null;
           const legal = i => {
-            if (reserved.has(i)) return false;
+            if (reserved.has(i) || faunaReserveSeats.has(i)) return false;
             if (owners[i]?.key !== owner.key || habitats[i]?.key !== habitat.key) return false;
             if (owner.type === 'road' && sectionAt && sectionAt(i % N, Math.floor(i / N))?.key !== sectionAt(cx, cy)?.key) return false;
             if (!densityRows(owners[i], entry, i).some(candidate => candidate.kind === row.kind
                 && candidate.category === row.category)) return false;
             if (row.beach && !beachCell(entry, grid, N, i)) return false;
-            if (fauna && (!allows(row.kind, grid[i], habitats[i].profile) || spacing.clearance(i) < FAUNA_SPACING_CELLS)) return false;
+            // Twice the animals cannot keep the full spacing: a reserve animal stands one cell closer.
+            const gap = reserveOnly ? FAUNA_SPACING_CELLS - 1 : FAUNA_SPACING_CELLS;
+            if (fauna && (!allows(row.kind, grid[i], habitats[i].profile) || spacing.clearance(i) < gap)) return false;
             const movement = root.EnemyRoster.get(row.kind)?.movement;
             const x = i % N, y = Math.floor(i / N);
             if (movement?.waterOnly && movement.shoreOnly && !WG.isShoreWaterCell(grid, N, N, x, y, spawnOpts)) return false;
@@ -798,11 +819,13 @@
             ...(hostile ? { _surfaceSpawn: { tx, ty, ...seat },
               ...root.EnemySpawns.concealment(kind, member.id, owner.id) } : {}),
             ...(field === 'reserve' ? { _landEnemyReserve: true } : {}),
+            ...(reserveOnly ? { _faunaReserve: true } : {}),
           });
         },
         onPlaced: (_, member, seat) => {
           if (!member.ordinal) anchorPlaced = true;
-          reserved.add(seat.index); occupied.add(seat.index);
+          if (reserveOnly) faunaReserveSeats.add(seat.index);
+          else { reserved.add(seat.index); occupied.add(seat.index); }
           if (fauna) spacing.add(seat.index);
           region[field].placed++;
         },
@@ -814,7 +837,8 @@
         if (!fauna && owner.type === 'zone') root.EnemyHabitats.registerDensityEncounter(entry, c, reserved, owners);
       }
       if (size > 1) yield 'spawn enemy pack';
-    }
+    } }
+    yield* placeRequests([...requests, ...reserves]);
     // Finite road populations use explicit section requests, not ambient
     // density or a tile allowance. The current map's section keys are bounded
     // by its canonical geometry (including tile-boundary cuts).
@@ -831,7 +855,7 @@
       const h = habitats[feature.cells[0]], regionKey = h.key || feature.owner.key;
       let region = regions.get(regionKey);
       if (!region) regions.set(regionKey, region = { key: regionKey, profile: feature.owner.id, owner: feature.owner.key,
-        rawCells: feature.cells.length, fauna: counts(), enemies: counts(), reserve: counts() });
+        rawCells: feature.cells.length, fauna: counts(), enemies: counts(), reserve: counts(), faunaReserve: counts() });
       region.enemies.requested += feature.row.count;
       const candidates = feature.cells.slice().sort((a, b) => unit(feature.key + ':' + a) - unit(feature.key + ':' + b));
       const records = yield* root.SpawnPipeline.generateSteps({ frequency: { count: feature.row.count } }, {
@@ -867,7 +891,7 @@
         const regionKey = habitats[cy * N + cx]?.key || ownerKey;
         let region = regions.get(regionKey);
         if (!region) regions.set(regionKey, region = { key: regionKey, profile: request._street,
-          owner: ownerKey, rawCells: 0, fauna: counts(), enemies: counts(), reserve: counts() });
+          owner: ownerKey, rawCells: 0, fauna: counts(), enemies: counts(), reserve: counts(), faunaReserve: counts() });
         const candidates = [];
         for (let y = Math.max(0, cy - 6); y <= Math.min(N - 1, cy + 6); y++)
           for (let x = Math.max(0, cx - 6); x <= Math.min(N - 1, cx + 6); x++) {
@@ -901,6 +925,8 @@
         yield 'street resident population';
       }
     }
+    // Last of all, so no shared population above lost a seat to it.
+    yield* placeRequests(faunaReserves);
     // The older species-first stream is still replayed by the scene to retain
     // unrelated treasure RNG. Attach each historical cell ID once, without
     // deriving another population or consulting saved captures.
@@ -925,6 +951,7 @@
         legacy.push(...yield* root.EnemyHabitats.legacySurfaceEncountersSteps(legacyEntry, tx, ty, new Set(originalOccupied)));
       const buckets = new Map();
       for (const c of out) {
+        if (c._faunaReserve) continue;   // a mode overlay, never a historical identity
         const key = `${c.kind}|${c._habitatSpawn?.key || c._spawnOwner}|${!!c._landEnemyReserve}`;
         if (!buckets.has(key)) buckets.set(key, []);
         buckets.get(key).push(c);
@@ -955,8 +982,8 @@
         }
       }
     }
-    const totals = { fauna: counts(), enemies: counts(), reserve: counts() };
-    for (const region of regions.values()) for (const field of ['fauna', 'enemies', 'reserve']) {
+    const totals = { fauna: counts(), enemies: counts(), reserve: counts(), faunaReserve: counts() };
+    for (const region of regions.values()) for (const field of ['fauna', 'enemies', 'reserve', 'faunaReserve']) {
       region[field].shortfall = region[field].requested - region[field].placed;
       for (const name of ['requested', 'placed', 'shortfall']) totals[field][name] += region[field][name];
     }
@@ -964,7 +991,7 @@
       faunaRequested: totals.fauna.requested, enemyRequested: totals.enemies.requested };
     return out;
   }
-  const api = { FAUNA_DENSITY, faunaCount, FAUNA_PER_TILE, FAUNA_SPACING_CELLS, faunaSpacing, ENEMIES_PER_TILE, reserveBudget, reserveVisible, LAND_FAUNA, VARIANT_FAUNA, landProfile, shoreProfile, variantProfile, roadProfile, resolve,
+  const api = { FAUNA_DENSITY, faunaCount, FAUNA_PER_TILE, FAUNA_SPACING_CELLS, faunaSpacing, ENEMIES_PER_TILE, reserveBudget, reserveVisible, faunaReserveVisible, LAND_FAUNA, VARIANT_FAUNA, landProfile, shoreProfile, variantProfile, roadProfile, resolve,
     faunaRows, pickFauna, faunaBudget, allows, enemyRows, enemyKind, surfaceWeight, DENSITY_ROWS, SIGNATURE_ENEMIES, densityRows, enemyDeclaration, ENEMY_PACKS, packMean, packSize, packCells, packMemberId, populationSteps };
   root.HabitatSpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

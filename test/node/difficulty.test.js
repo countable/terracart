@@ -112,6 +112,7 @@
     assert.eq(c.enemyAttackIntervalMul, e.enemyAttackIntervalMul * 2, 'half the attack rate');
     assert.eq(c.enemyCountMul, e.enemyCountMul * 0.5, 'half the hostile headcount');
     assert.eq(c.lairGuardMax, 1, 'and half the lair group cap');
+    assert.eq(c.faunaCountMul, e.faunaCountMul * 2, 'twice the peaceful animals');
     for (const k of ['tutorial', 'starterCrates', 'pestAmnesty', 'cropPests', 'buyMul', 'sellMul', 'trapCountMul', 'homeGreeter'])
       assert.eq(c[k], e[k], `casual keeps adventure's ${k}`);
     assert.eq(withMode('casual', () => Combat.playerDamage(10, null)), withMode('easy', () => Combat.playerDamage(10, null)) * 0.5,

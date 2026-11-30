@@ -9943,11 +9943,31 @@ class MapScene extends Phaser.Scene {
     // the one tile a new hard save spends its first minutes walking over. Re-lay every cached surface tile
     // at the density the answer just chose.
     this._relayTrapsForMode();
+    this._revealFaunaReserveForMode?.();
     persistSave(this.save);
     this.updateObjectiveDOM();
     this.buildInventoryDOM();
     if (this.updateHUD) this.updateHUD();
     return true;
+  }
+  // ── The fauna reserve race ─────────────────────────────────────────────────
+  // Casual shows twice the peaceful animals (Difficulty faunaCountMul,
+  // HabitatSpawns.faunaReserveVisible). Tiles spawned before the card was
+  // answered read as Adventure and set their reserve animals aside on
+  // `entry._hiddenFaunaReserve`; seat the ones the chosen mode shows.
+  _revealFaunaReserveForMode() {
+    const prof = Difficulty.get();
+    WorldGen.tileCache?.forEach?.((entry) => {
+      const hidden = entry?._hiddenFaunaReserve;
+      if (!hidden?.length || !entry.creatures) return;
+      const have = new Set(entry.creatures.map(c => c.id));
+      entry._hiddenFaunaReserve = hidden.filter(c => {
+        if (!HabitatSpawns.faunaReserveVisible(c, prof)) return true;
+        if (!have.has(c.id)) entry.creatures.push(c);
+        return false;
+      });
+    });
+    EnemySpawns.refreshHomeFauna?.(this);
   }
   // ── The trap density race ──────────────────────────────────────────────────
   // Re-lay the roadside traps on every cached SURFACE tile at the active mode's
