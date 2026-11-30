@@ -461,8 +461,6 @@
   function provisionStarterHome(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats) {
     const grid = entry.grid;
     if (!grid || typeof HomeArea === 'undefined' || typeof WorldGen === 'undefined') return;
-    if (!scene.save.starterHome &&
-        (typeof Quests === 'undefined' || Quests.starterHidden(scene.save))) return;
     const f = WorldGen.tileFrame(entry, tx, ty, scene.tileEdgeM);
     const { N, cellM, ox: tx0, oy: ty0 } = f;
     entry.objects = entry.objects || [];
@@ -517,6 +515,9 @@
     // Only the tile holding the spawn anchor plans the doorstep ring.
     if (!f.inTile(spawnIX, spawnIY)) return;
 
+    // Every start has forage. The remaining teaching supplies belong to guided starts.
+    const guided = typeof Quests !== 'undefined' && !Quests.starterHidden(scene.save);
+    const quota = guided ? RING_QUOTA : { berry: RING_QUOTA.berry };
     const { x: anchorX, y: anchorY } = f.centre(spawnIX, spawnIY);
     const have = { tree: 0, rock: 0, wreck: 0, ladder: 0, mushroom: 0, berry: 0, flint: 0 };
     const pocket = { tree: 0, rock: 0 };
@@ -547,7 +548,7 @@
     // Tame nearest unusable natural trees/rocks in place rather than crowding.
     const tamed = [];
     for (const k of ['tree', 'rock']) {
-      const short = Math.max(0, RING_QUOTA[k] - have[k]);
+      const short = Math.max(0, (quota[k] || 0) - have[k]);
       if (!short) continue;
       tameCand[k].sort((a, b) => a.d - b.d);
       for (const c of tameCand[k].slice(0, short)) {
@@ -560,7 +561,7 @@
     }
 
     const need = {};
-    for (const k of Object.keys(RING_QUOTA)) need[k] = Math.max(0, RING_QUOTA[k] - have[k]);
+    for (const [k, count] of Object.entries(quota)) need[k] = Math.max(0, count - have[k]);
 
     const blocked = (t) => t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t) || WorldGen.isCobbleTerrain(t)
       || t === WorldGen.T.PIER || t === WorldGen.T.CAVE_FLOOR || t === WorldGen.T.CAVE_WALL;
@@ -634,10 +635,10 @@
 
     // Pocket teaching tokens: 1 bare-hands tree + 1 bare-hands rock in sight of Home.
     const pocketCells = bandCells(HomeArea.TOKEN_MIN_CELLS, HomeArea.POCKET_CELLS);
-    if (pocket.tree < HomeArea.TOKEN.tree && seatOrWiden('tree', pocketCells, 0, true)) {
+    if (guided && pocket.tree < HomeArea.TOKEN.tree && seatOrWiden('tree', pocketCells, 0, true)) {
       need.tree = Math.max(0, need.tree - 1);
     }
-    if (pocket.rock < HomeArea.TOKEN.rock && seatOrWiden('rock', pocketCells, Math.PI, true)) {
+    if (guided && pocket.rock < HomeArea.TOKEN.rock && seatOrWiden('rock', pocketCells, Math.PI, true)) {
       need.rock = Math.max(0, need.rock - 1);
     }
 

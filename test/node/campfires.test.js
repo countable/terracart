@@ -83,7 +83,7 @@
     });
   });
 
-  test('campfires: cold pits cannot cook and flint relights the same saved row', () => {
+  test('campfires: cold pits cannot cook and wood relights the same saved row', () => {
     withClock(day * 2, () => {
       const fire = Campfires.light({ x: 0, y: 0, depth: 1 }, 0);
       const scene = makeScene({ depth: 1, cellM: 2, buildInventoryDOM() {}, flash() {} });
@@ -92,7 +92,12 @@
       assert.falsy(TAP_HANDLERS.find(h => h.name === 'fire-held').try(ctx));
       assert.eq(save.inv[0].count, 2, 'raw food remains untouched');
       save.inv = [{ id: 'flint_shard', count: 2 }];
-      assert.truthy(TAP_HANDLERS.find(h => h.name === 'extinguish-fire').try(ctx));
+      const pit = TAP_HANDLERS.find(h => h.name === 'firepit');
+      assert.truthy(pit.try(ctx), 'flint gives a fuel hint');
+      assert.eq(fire.litAt, 0);
+      assert.eq(save.inv[0].count, 2);
+      save.inv[0].id = 'wood';
+      assert.truthy(pit.try(ctx));
       assert.eq(save.fires.length, 1);
       assert.eq(save.fires[0], fire);
       assert.eq(fire.depth, 1);

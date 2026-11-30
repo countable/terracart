@@ -91,18 +91,30 @@ const HomeArea = {
     const turn = ({ dx, dy }) => ({ dx: Math.round(dx * c - dy * s), dy: Math.round(dx * s + dy * c) });
     return { wagon: turn(this.WAGON_OFFSET), firepit: turn(this.FIREPIT_OFFSET) };
   },
-  // Simple adjacent firepit cell offsets from Home's cabin cell: preferred
-  // cardinal first, then the remaining three cardinal neighbours.
-  firepitOffsets(heading = 0) {
-    const pref = this.placementOffsets(heading).firepit;
-    const base = [pref, { dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: -1 }];
-    const seen = new Set();
-    return base.filter(c => {
-      const k = `${c.dx},${c.dy}`;
-      if (seen.has(k) || (c.dx === 0 && c.dy === 0)) return false;
-      seen.add(k);
-      return true;
-    });
+  // Pick an exterior cell at a wall, preferring the house's front entrance.
+  // Use the full perimeter since a mapped house's anchor can be deep inside it.
+  doorstepCell(scene, ring, front) {
+    PolygonGeometry.ensureCCW(ring);
+    let best = null, distance = Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+      if (!length) continue;
+      const steps = Math.ceil(length / scene.cellM);
+      // Offset half a cell diagonal so snapping cannot put the centre behind the wall.
+      const outward = scene.cellM * Math.SQRT1_2 / length;
+      for (let j = 0; j < steps; j++) {
+        const t = (j + 0.5) / steps;
+        const cell = worldMetersToAbsCell(scene, a.x + t * dx + dy * outward, a.y + t * dy - dx * outward);
+        const m = absCellCenterMeters(scene, cell.cellIX, cell.cellIY);
+        const d = Math.hypot(m.x - front.x, m.y - front.y);
+        if (d >= distance || PolygonGeometry.pointInPolygon(ring, m) || !scene._firepitGroundOK(m.x, m.y)
+            || Starter.onStarterPlot(scene, m.x, m.y)) continue;
+        best = m;
+        distance = d;
+      }
+    }
+    return best;
   },
   // A tree's canopy rises into the cells north of its trunk, so a tree up to
   // this many cells due south of the pit would stand over the fire; Home's
@@ -274,8 +286,8 @@ const HomeArea = {
   //   0..POCKET_CELLS   the cleared tutorial pocket (app.js CLEAR_R, derived
   //                     from this number). Kept clean so the crate trail and
   //                     starter soil plot read without competing scenery —
-  //                     EXCEPT one token tree and one token rock, in plain
-  //                     sight from Home. Exactly the opening screen.
+  //                     with the four berry bushes and the guided starts’
+  //                     tree and rock visible from Home.
   //   RING_MIN..RING_MAX  where the rest goes: it begins at the screen's edge,
   //                     so the pocket reads as a clearing RINGED by the
   //                     neighbourhood.
@@ -318,7 +330,7 @@ const HomeArea = {
   // ground a little further than bushes"). A band is [min, max] cells from
   // the anchor, and only what stands inside a kind's band counts toward it:
   // a bush at the ring's far edge is not "near".
-  STARTER_BANDS: { berry: [6, 8], flint: [9, 11] },
+  STARTER_BANDS: { berry: [3, 4], flint: [9, 11] },
   // Only the opening supply needs to be bare-hand harvestable. Preserve the
   // remaining natural trees at their grown sizes for later axes.
   BARE_HAND_TREE_MIN: 10,

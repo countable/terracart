@@ -302,11 +302,9 @@ the map's turn reaches their runes or ticks as a frame of their rotation strip
 (`Render.groundMarkFrame`), never as a sprite rotation that would stand the
 ellipse on its end.
 
-The home firepit is centred two cells due south of the house's centre after the
-first device-compass reading, or out front toward a street facing the door
-(see [Home](combat.md)), without an inward artwork
-nudge. The ring, matching fire, smoke, interaction and step-over footprint use
-that position. Its cold and lit states are both step-over props.
+Home’s firepit marks the exterior doorstep. The Home overlay uses its saved
+world position to select the doorway wall in both the cabin mesh and the wall
+opening. The stone ring, smoke, lit fire and step-over footprint share its cell.
 
 Continuous architectural walls are background geometry, separate from object
 props. Their connected wall meshes remain attached to their ground footprints;
@@ -561,15 +559,8 @@ including generated exterior materials. Thickness is `HomeArea.HOUSE.thicknessPx
 prism path.
 A door faces the nearest street: `BuildingLowPoly.streetDoor` picks the
 wall (its `edge`), which becomes the facade's entrance bay (`geometry`'s
-`entrance`) and carries the plank door panel. Home's door has one source,
-the trailer's saved doorway wall (`save.starterTrailer.door`): the nearest
-road or path cell within `HomeArea.DOOR_STREET_CELLS` of its anchor at
-placement (`_homeDoorSideToStreet`), the placement heading deciding only
-with none that near. The overlay hands that wall to the low-poly house
-(`ringEdgeNearest` → `add`'s `entrance` → `edgeDoor`) and the prism path
-cuts its doorway there, so the painted bay, the panel, the doorway gap and
-`homeInside` agree; an adopted house without a saved doorway asks the
-streets like every other house. The sign seats over the drawn top, or
+`entrance`) and carries the plank door panel. Home uses the wall nearest its saved firepit for the entrance bay and
+the gap in the wall. The sign seats over the drawn top, or
 `HOUSE.signLiftPx` above the footprint's centre when there is no model.
 That sign carries Home's luxury rank ("Home (Homely)", `_houseSignText`);
 there is no separate luxury line. NPC house luxury appears in inspection.
