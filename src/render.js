@@ -1847,7 +1847,6 @@ Render.drawCells = function drawCells(scene) {
   const g = scene.cellGfx;
   g.clear();
   scene._groundFireGfx?.clear();
-  scene._fishedRippleGfx?.clear();
   const fireNow = Date.now();
   scene._slimeTrailGfx?.clear();
   for (const patch of Object.values(scene.save.slimeTrails || {})) {
@@ -2303,18 +2302,16 @@ Render.drawCells = function drawCells(scene) {
             texKey = SandboxArt.groundTexture(entry, _ringIY[_si] * n + _ringIX[_si], type) || texKey;
           }
         }
-        // A small, still double ripple marks the landed catch at the logical
-        // cell centre, independent of the half-cell shoreline texture offset.
-        if (fishingWater && scene.fishedSpotSet?.size && scene.fishedSpotSet.has(
+        // A small pixel-art cork marker float marks the landed catch at the
+        // logical cell centre, independent of the half-cell shoreline offset.
+        if (fishingWater && scene.fishedSpotSet?.size && scene.textures?.exists?.('fished_spot') && scene.fishedSpotSet.has(
           fishSpotId(_ringTX[_si], _ringTY[_si], _ringIX[_si], _ringIY[_si], scene.depth))) {
-          if (!scene._fishedRippleGfx) {
-            scene._fishedRippleGfx = scene.add.graphics();
-            scene.cobbleContainer.add(scene._fishedRippleGfx);
-          }
-          const ripple = scene._fishedRippleGfx;
-          const cx = Math.round(sx + CELL_PX / 2), cy = Math.round(sy + CELL_PX / 2);
-          ripple.lineStyle(1, 0x233e49, 0.48).strokeEllipse(cx, cy, 15, 6);
-          ripple.lineStyle(1, 0xb2d3d2, 0.47).strokeEllipse(cx, cy, 8, 3);
+          const cs = Render.pierSpriteAt(scene, cobbleIdx++);
+          if (setTextureIfDifferent(cs, 'fished_spot')) cs.setDisplaySize(CELL_PX, CELL_PX);
+          cs.setPosition(Math.round(sx + CELL_PX / 2), Math.round(sy + CELL_PX / 2))
+            .setTint(0xffffff)
+            .setAlpha(0.92)
+            .setVisible(true);
         }
         if (!scene.depth && !skyLevel && !isTilled && typeof MountainEdges !== 'undefined') {
           const rock = MountainEdges.select(types, RING, _si, AX(col, row), AY(col, row));

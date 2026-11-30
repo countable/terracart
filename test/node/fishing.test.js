@@ -176,6 +176,14 @@ test('fished spots persist as an id set bound at scene boot', () => {
   assert.falsy(/'fishedSpots'/.test(ALL_SRC['save_state.js'] || ''), 'never capped: gone forever');
 });
 
+test('depleted fishing marker uses pre-baked pixel-art float sprite instead of vector ellipses', () => {
+  const texSrc = ALL_SRC['textures.js'];
+  const renderSrc = ALL_SRC['render.js'];
+  assert.truthy(texSrc.includes("bakeCanvas(scene, 'fished_spot', 16, 16"), 'baked 16x16 pixel-art float texture');
+  assert.truthy(renderSrc.includes("setTextureIfDifferent(cs, 'fished_spot')"), 'drawn through pooled cobble sprite');
+  assert.falsy(renderSrc.includes('_fishedRippleGfx'), 'vector double-ellipse ripple removed');
+});
+
 (function () {
   const fishing = TAP_HANDLERS.find((h) => h.name === 'fishing');
   // First stocked / empty spot on a tile, found through the module's own hash.

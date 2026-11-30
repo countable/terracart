@@ -1219,10 +1219,55 @@ function makeBiomeTextures(scene, size) {
     }
   }
   bakeCanvas(scene, 'selected_pier_deck', size, size, ctx => drawSelectedMaterial(ctx,size,'F08'));
+  makeFishedSpotTexture(scene);
   makeCastlePavingTexture(scene, size);
   for (let v = 0; v < TILLED_VARIANTS; v++) {
     bakeCanvas(scene, `tilled_${v}`, size, size, (ctx) => drawTilledTex(ctx, size, seededRand(7919 + v)));
   }
+}
+
+// Depleted fishing spot marker: a small weathered cork-and-terracotta fishing
+// float in 16×16 pixel art (scaled 2× to CELL_PX), matching Rogue Adventure's
+// pixel density and muted palette with no black waterline baseline.
+function makeFishedSpotTexture(scene) {
+  const palette = {
+    o: 'rgba(38,29,23,0.88)',
+    p: '#b0926c',
+    h: '#da8670',
+    r: '#b05242',
+    d: '#80382e',
+    c: '#dcceae',
+    m: '#b09e7e',
+    s: 'rgba(18,44,54,0.52)',
+    w: 'rgba(198,228,226,0.48)',
+  };
+  const rows = [
+    '................',
+    '................',
+    '................',
+    '................',
+    '.......o........',
+    '......opo.......',
+    '.....ohrdo......',
+    '.....ocmmo......',
+    '....wsssssw.....',
+    '......w.w.......',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ];
+  bakeCanvas(scene, 'fished_spot', 16, 16, (ctx) => {
+    ctx.clearRect(0, 0, 16, 16);
+    for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[y].length; x++) {
+      const ink = palette[rows[y][x]];
+      if (!ink) continue;
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  });
 }
 
 // === Concrete pads ===
