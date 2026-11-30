@@ -2675,6 +2675,17 @@ Render.tallPropHit = function tallPropHit(scene, sx, sy, wm) {
     const z = sin * anchor.x + cos * anchor.y;
     if (z >= depth && Render.spriteArtContains(sprite, appearance, sx, sy, sin, cos)) { owner = o; depth = z; }
   }
+  // The retained solids are never counter-rotated: their projected triangles,
+  // offset by the group's scroll, lie in the same 1x view space as the tap.
+  const group = scene._wallPerspective?.roadSigns;
+  if (group?.gfx?.visible) for (const { o, blocks } of scene._roadSignMeshes || []) {
+    const support = blocks[0]?.support;
+    if (!support || !neighbour(o)) continue;
+    const z = sin * (support.x + group.x) + cos * (support.y + group.y);
+    if (z < depth) continue;
+    const lx = sx - group.x, ly = sy - group.y;
+    if (blocks.some(b => b.materialFaces.some(f => f.visible && Render.triangleContains(f.projected, lx, ly)))) { owner = o; depth = z; }
+  }
   return owner;
 };
 Render.triangleContains = function triangleContains([a, b, c], x, y) {
@@ -3170,6 +3181,48 @@ Render.drawGrassPrisms = function (scene, plantItems) {
             { face: 0x7f7f46, top: 0x7f7f46, dark: 0x7f7f46 }, null, false,
             { materialFaces: faces.slice(blade, blade + 2) });
         }
+      }
+    });
+  return drawn;
+};
+
+// Fingerposts are small closed solids (StreetSigns.mesh) on the same retained
+// mesh path, in a group of their own on the cel wall sheet, whose wood slots
+// they sample (roadSignTexel) under their cel tints. One part per solid: a board pointing at the camera
+// draws over the post and one pointing away draws behind it, while every part
+// shares the post's foot as its support, so the sign sorts against the player
+// as one. The foot keeps its sub-cell seat beside the road edge
+// (StreetSigns.cornerSeats); only the anchor cell's scroll offsets the group.
+// The retained pieces stay on the scene for the tap (Render.tallPropHit).
+const roadSignTexel = (material, s, t) => WallMaterials.texel(material === 'top' ? 'woodTop' : 'woodSide', s, t);
+Render.drawRoadSignMeshes = function (scene, items) {
+  const drawn = new Set();
+  if (typeof StreetSigns === 'undefined' || typeof WallPerspective === 'undefined'
+      || typeof WallMaterials === 'undefined' || typeof PropLowPoly === 'undefined') return drawn;
+  const pieces = [], keys = [];
+  for (const item of items) {
+    const o = item.o;
+    if (o.kind !== 'roadsign') continue;
+    const cell = worldMetersToAbsCell(scene, o.x, o.y);
+    drawn.add(item); pieces.push({ o, cell });
+    keys.push(`${o.id}:${cell.cellIX}:${cell.cellIY}`);
+  }
+  const pxPerM = CELL_PX / scene.cellM;
+  Render.prismGroupPass(scene, 'roadSigns', '_roadSignKey',
+    { pieces, piecesKey: keys.join('|'), onClear: () => { scene._roadSignMeshes = null; } },
+    (group, pc, fx, fy) => {
+      group.perWall = true; group.renderDepth = scene.depth ?? 0;
+      const meshes = scene._roadSignMeshes = [];
+      for (const { o, cell } of pieces) {
+        const at = absCellScreenCentre(scene, pc, cell.cellIX, cell.cellIY);
+        const centre = absCellCenterMeters(scene, cell.cellIX, cell.cellIY);
+        const x = at.x + fx + (o.x - centre.x) * pxPerM, y = at.y + fy + (o.y - centre.y) * pxPerM;
+        const support = { x, y, order: group.blocks.length }, first = group.blocks.length;
+        for (const part of StreetSigns.mesh(o, { x, y, texel: roadSignTexel })) {
+          WallPerspective.prism(scene, 'roadSigns', part.points, 0, StreetSigns.ART.post.height, part.colors, support, true,
+            { materialFaces: part.faces, topOutline: PropLowPoly.outline(part.faces, StreetSigns.ART.ink) });
+        }
+        meshes.push({ o, blocks: group.blocks.slice(first) });
       }
     });
   return drawn;
@@ -3945,6 +3998,7 @@ Render.drawObjects = function drawObjects(scene) {
     })).filter(it => Math.abs(it.dx) <= halfM + scene.cellM && Math.abs(it.dy) <= halfM + scene.cellM);
   // The buildings that sort with the world: the low-poly meshes, and the
   // prism path's per-wall parts (Home's interior without low-poly).
+  const roadSignMeshes = Render.drawRoadSignMeshes(scene, filteredObj);
   const grassPrisms = Render.drawGrassPrisms(scene, plantedList);
   const zList = typeof BuildingLowPoly !== 'undefined' ? BuildingLowPoly.worldPieces(scene) : [];
   if (typeof WallPerspective !== 'undefined' && WallPerspective.worldPieces) zList.push(...WallPerspective.worldPieces(scene));
@@ -4008,7 +4062,9 @@ Render.drawObjects = function drawObjects(scene) {
       // building_overlay.js drawHome) has no art to shadow.
       if (isBuilding(k)) { if (item._appearance?.visible) shadowList.push(item); continue; }
       if (!RENDER_SPEC[k]?.shadow) continue;
-      const foot = item._appearance?.foot;
+      const foot = roadSignMeshes.has(item)
+        ? { w: StreetSigns.ART.post.side + 4, footFromCentre: 0 }
+        : item._appearance?.foot;
       if (foot) shadowList.push({ ...item, _foot: foot });
     }
     for (const item of plantedList) {
@@ -4121,6 +4177,7 @@ Render.drawObjects = function drawObjects(scene) {
   // the building background; their sprite slots stay empty this frame.
   const prismDrawn = Render.drawConnectedWallPrisms(scene, filteredObj, plantedList, connectedArt);
   for (const item of grassPrisms) prismDrawn.add(item);
+  for (const item of roadSignMeshes) prismDrawn.add(item);
   const towerList = filteredObj.filter(({ o }) => o.kind === 'tower' && o.castle !== scene.save?.starterShopId);
   const nonTowerObj = (filteredObj.some(({ o }) => o.kind === 'tower') || prismDrawn.size)
     ? filteredObj.filter(it => it.o.kind !== 'tower' && !prismDrawn.has(it)) : filteredObj;
@@ -5793,6 +5850,11 @@ const { RENDER_SPEC, resolveAppearance, _houseRole, _houseKey, _houseScale, _hou
     // a GATE POST is one of the pair either side of a gate — scenery marking
     // the spawn point a foe rises from each day (lairs.js 'gate' tier). Not
     // tappable: no interactable row matches 'gatepost'.
+    // A ROADSIDE FINGERPOST (street_variants.js, StreetSigns) is drawn as
+    // retained solids (Render.drawRoadSignMeshes, like the crates), so this
+    // row supplies only its contact shadow and the sprite fallback: the post
+    // alone, baked from StreetSigns.ART (textures.js makeRoadSignTextures).
+    roadsign: { key: 'roadsign_post', frame: 0, origin: [0.5, 0.5], scale: 1, seat: true, shadow: true },
     infoboard: { key: 'signpost', frame: 0, origin: [0.5, 0.5], scale: 1.6, seat: true, shadow: true },
     // A message bottle on the waterline (src/scenic.js) lies on the sand:
     // the old tide crop's 16px art, no contact shadow.
@@ -5944,7 +6006,7 @@ Render.objectAppearance = function (scene, houseRoles) {
 // its scene token prevents a review scene from reusing another scene's tuple.
 const CACHED_APPEARANCE_KINDS = new Set([
   'zone_prop', 'reef_coral', 'tree', 'mineralrock', 'waystone', 'stakes', 'tar', 'stalagmites', 'inactive_poison_vent',
-  'infoboard', 'bottle', 'gatepost', 'hive', 'headstone', 'vista_scope', 'well',
+  'roadsign', 'infoboard', 'bottle', 'gatepost', 'hive', 'headstone', 'vista_scope', 'well',
   'groundstack',
 ]);
 Render.objectAppearanceIsStable = function objectAppearanceIsStable(object, art) {

@@ -110,6 +110,7 @@ const FILES = [
   // Street variants. Pure (reads WorldGen / Streets at CALL time), before worldgen.js like the page.
   'street_variants.js',
   'street_lights.js',
+  'street_signs.js',
   // Scenic paths, beaches and viewpoints. Pure, after street_variants.js like the page.
   'scenic.js',
   // Influence zones. Pure (reads WorldGen at CALL time), before worldgen.js like the page.
