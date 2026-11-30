@@ -464,7 +464,7 @@ const starterWrapper = (name) => {
                    '_setStreetPreview(meta, iv) {', '_streetSpreadPts(meta, s0, s1, k) {',
                    '_ripenStreets(now, sight) {', '_restoreStreetRuns(runs, now, payAll) {',
                    '_oneRoadPay(perLine, now) {',
-                   '_roadSectionAt(wx, wy) {', '_tapRoadSection(hit, sx, sy) {',
+                   '_roadSectionAt(wx, wy) {', '_tapRoadSection(hit, sx, sy) {', '_finishRoadSection(hit, sx, sy) {',
                    '_roadMetresMul() {', '_offGps() {',
                    '_scenicIntervals(tileKey, lineKey) {',
                    '_scenicWalkStory(kind, meta, newly) {', '_afterRestoreBeat(fn) {',

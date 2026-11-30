@@ -3596,7 +3596,7 @@ class MapScene extends Phaser.Scene {
     const bodyHold = this._bodyHold();
     if (this._confusedLoop && !Conditions.active(this.save, 'confused')) this._endConfusedWalk();
     this._expireConfusedRecover?.(performance.now());
-    if (this._wreckRepair) {
+    if (this._repairWork) {
       // The repair's postupdate pass owns the walk/hammer pose.
     } else if (this._storyPause) {
       // A story can open while a pointer is held or a target is still ahead.
@@ -4450,7 +4450,7 @@ class MapScene extends Phaser.Scene {
     // An armed player, or one who owns no weapon yet, engages the nearest
     // enemy IN REACH automatically. Explicit Unequip disables this lane
     // (Gear.meleeActive).
-    if (!Combat.playerDowned(this.save.energy) && !Conditions.attacksBlocked(this.save) && Gear.meleeActive(this.save) && !this._workProgress && !this._wreckRepair) {
+    if (!Combat.playerDowned(this.save.energy) && !Conditions.attacksBlocked(this.save) && Gear.meleeActive(this.save) && !this._workProgress && !this._repairWork) {
       let best = null, bestD2 = Infinity;
       for (const c of visibleEnemies) {
         // ARM'S LENGTH, not the lit reach (Combat.MELEE_REACH_CELLS): a sword
@@ -5654,7 +5654,7 @@ class MapScene extends Phaser.Scene {
   // Melee never enters this queue.
   _busyWheel() {
     const wp = this._workProgress;
-    return this._wreckRepair || ((wp && !wp.auto) ? wp : null);
+    return this._repairWork || ((wp && !wp.auto) ? wp : null);
   }
 
   // --- Work-progress wheel (rock-break / tree-chop / fish / defeat / catch) ---
@@ -6262,7 +6262,7 @@ class MapScene extends Phaser.Scene {
   }
 
   playerScreen() {
-    const player = this._wreckRepair?.at || playerWorldM(this), anchor = viewAnchorWorldM(this);
+    const player = this._repairWork?.at || playerWorldM(this), anchor = viewAnchorWorldM(this);
     return deltaMToScreen(this, player.x - anchor.x, player.y - anchor.y);
   }
 
@@ -10286,7 +10286,7 @@ class MapScene extends Phaser.Scene {
       });
     };
     const restore = (key, hammer, ready = false) => {
-      if (!ready && this._wreckRepair) return;
+      if (!ready && this._repairWork) return;
       const picked = options.find((r) => r.key === key);
       const cost = picked ? costFor(picked) : null;
       const item = cost && ITEM_BY_ID[cost.id];
