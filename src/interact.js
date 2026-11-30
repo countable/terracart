@@ -348,8 +348,8 @@ function tillBlockerLine(o) {
 function groundObjectBlocker(scene, save, cwmx, cwmy, cellHalfM, spent = spentSets(scene, save)) {
   const inCell = o => Math.abs(o.x - cwmx) < cellHalfM && Math.abs(o.y - cwmy) < cellHalfM;
   for (const e of WorldGen.tileCache.values()) {
-    const wp = (e.wildplants || []).find(wp => !isSpent(wp, spent) && inCell(wp));
-    if (wp) return `Pick ${cropName(wp.crop)} first.`;
+    const wp = (e.wildplants || []).map(wp => inCell(wp) && Render.wildplantView(wp, spent)).find(Boolean);
+    if (wp) return wp._pickedRemnant ? 'A bush stands here.' : `Pick ${cropName(wp.crop)} first.`;
     const oo = (e.objects || []).find(o =>
       !(isSpent(o, spent) && !(isBarrel(o) && chestLook(o).smashedKey)) && inCell(o));
     if (oo) return tillBlockerLine(oo);
@@ -1062,21 +1062,29 @@ const TAP_HANDLERS = [
   // rooted in picks them.
   { name: 'wildplant', try: (ctx) => {
     const { scene, save, wm, sx, sy } = ctx;
+    const pickedSet = new Set([...(save.picked || []), ...(save.burnedObjects || [])]);
     // A TIDE pickup (src/scenic.js) is the day's: it answers through the one
     // spent predicate (isSpent — on the waterline today, not taken today).
     const tideSets = spentSets(scene, save);
-    const wp = findItemInTapCell(scene, 'wildplants', wm,
-      (p) => (!ctx.grassOnly || WorldGen.isGrassCover(p)) && !isSpent(p, tideSets));
-    if (wp) {
+    const bestWp = findItemInTapCell(scene, 'wildplants', wm,
+      (p) => (!ctx.grassOnly || WorldGen.isGrassCover(p))
+        && ((!isSpent(p, tideSets) && (p.tide || !pickedSet.has(p.id)))
+          || !!wildplantRemnant(p, tideSets)));
+    if (bestWp) {
+      const wp = wildplantRemnant(bestWp, tideSets) || bestWp;
       if (tooFar(ctx, wp.x, wp.y)) return 'far';
       const rule = wildplantRule(wp.crop);
       if (rule?.unpickable) { scene.flash('Cannot pick this up.', sx, sy); return true; }
       const reqRelic = wildplantWorkRelic(wp.crop);
       const award = () => {
-        if (isSpent(wp, spentSets(scene, save))) return false;
-        const nest = isNestBush(wp.crop, wp.id) ? nestBushContents(wp.id) : null;
+        const current = spentSets(scene, save);
+        if (wp._pickedRemnant ? !wildplantRemnant(bestWp, current) : isSpent(wp, current)) return false;
+        const nest = !wp._pickedRemnant && isNestBush(wp.crop, wp.id) ? nestBushContents(wp.id) : null;
         const babyId = nest?.type === 'baby' ? nest.item : null;
-        if (wp.tide) {
+        if (wp._pickedRemnant) {
+          save.chopped = [...(save.chopped || []), wp.id];
+          if (save.grassRegrowth) delete save.grassRegrowth[wp.id];
+        } else if (wp.tide) {
           Macros.markToday(save, wp.id);
         } else {
           if (save.picked.includes(wp.id) || (save.burnedObjects || []).includes(wp.id)) return false;
@@ -1090,7 +1098,7 @@ const TAP_HANDLERS = [
         const hiddenItem = WorldGen.isGrassCover(wp) ? wildplantHiddenItem(wp.crop, wp.id) : null;
         if (hiddenItem) scene.addToInv(hiddenItem, 1);
         let bonus = hiddenItem ? ` ✨${itemName(hiddenItem)}` : '';
-        const treasure = wildplantTreasure(wp.crop);
+        const treasure = !wp._pickedRemnant && wildplantTreasure(wp.crop);
         if (treasure && Math.random() < treasure.chance) {
           if (treasure.coins) {
             addMoney(save, treasure.coins);
@@ -1106,7 +1114,7 @@ const TAP_HANDLERS = [
         if (bonus) scene.flashLoot(`${outName}${bonus}`, '#ff8aff', 1, outId);
         else scene.flashLoot(wildplantHarvestLine(wp.crop), undefined, rewards[0].qty, outId);
         if (rule?.sting) scene._sting?.(rule.sting, wp.x, wp.y);
-        if (isShiny(wp.id, SHINY_RATE.flora)) scene.awardShinyBonus(outId, sx, sy);
+        if (!wp._pickedRemnant && isShiny(wp.id, SHINY_RATE.flora)) scene.awardShinyBonus(outId, sx, sy);
         if (babyId) {
           placeFoundAnimal(scene, babyId, wp.id, wp.x, wp.y);
           persistSave(save);

@@ -570,11 +570,12 @@ test('scenic: a tide pickup taps into the day ledger, never save.picked', () => 
   const src = INTERACT_SRC;
   const at = src.indexOf("{ name: 'wildplant', try: (ctx) => {");
   const body = src.slice(at, src.indexOf("{ name: 'coindrop'", at));
-  assert.truthy(body.includes('if (isSpent(wp, spentSets(scene, save))) return false;'),
-    'ordinary and tide awards recheck the shared spent predicate');
+  assert.truthy(body.includes('const current = spentSets(scene, save);')
+      && body.includes(': isSpent(wp, current)) return false;'),
+    'ordinary and tide awards recheck the shared spent predicate; remnants recheck their own state');
   assert.truthy(/if \(wp\.tide\) \{\s*Macros\.markToday\(save, wp\.id\);/.test(body),
     'a tide pick is written to the day ledger');
-  assert.truthy(body.includes('!isSpent(p, tideSets)'),
+  assert.truthy(body.includes('!isSpent(p, tideSets) && (p.tide || !pickedSet.has(p.id))'),
     'ordinary and tide tap targets use the shared spent predicate');
 });
 

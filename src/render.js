@@ -49,8 +49,10 @@
 
 const Render = {};
 
+// Picked fruit remains choppable scenery until the plant itself is cleared.
 Render.wildplantView = function (plant, sets) {
   if (sets.chopped?.has(plant.id) || sets.burned?.has(plant.id) || sets.burnedGround?.(plant)) return null;
+  if (!plant.tide && sets.picked.has(plant.id)) return wildplantRemnant(plant, sets);
   return isSpent(plant, sets) ? null : plant;
 };
 

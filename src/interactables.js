@@ -1122,6 +1122,16 @@ function restocks(o) {
   return !!(L.box && !L.stand && !L.bike && !L.macro && !L.wagon);
 }
 
+// Fruit picking leaves a bare plant that can still be chopped. Rendering and
+// taps share this view; the generated fruit record and its picked id stay intact.
+function wildplantRemnant(plant, sets) {
+  if (plant.tide || !sets.picked.has(plant.id) || sets.chopped?.has(plant.id)
+      || sets.burned?.has(plant.id) || sets.burnedGround?.(plant)) return null;
+  const crop = wildplantRule(plant.crop)?.pickedCrop;
+  return crop ? { ...plant, crop, _pickedRemnant: true, _plantArt: 'ordinary',
+    _hedgeFrame: undefined, _zoneObjectFrame: undefined, _streetArt: undefined } : null;
+}
+
 function isSpent(o, sets) {
   if (o && sets.burned?.has(o.id)) return true;
   if (o && sets.burnedGround?.(o)) return true;
