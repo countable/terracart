@@ -5361,8 +5361,8 @@ class MapScene extends Phaser.Scene {
         grantTreasureRoll(this, save, this.viewCenterX, this.viewCenterY - 24, '💀');
       }
     } else if (mine && !dropId) {
-      // Nothing defeatable reaches here today — interact.js sends only slimes,
-      // crows and deer down the hunt wheel, and the other two routes only ever
+      // Nothing defeatable reaches here today — every game kind has a drop
+      // (creature_table.test.js pins it), and the other routes only ever
       // carry enemies. A kind that ever did would otherwise die in silence.
       this.flashAtWorld(`${victim.kind} defeated`, victim.x, victim.y);
     }

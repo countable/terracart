@@ -514,12 +514,13 @@ mechanics.
   and `untameable` kinds (the crow: hunted for its feather, never a pet; old
   saves drop a kept one) are not catchable (`Pets.catchable`). Only one pet per species, including
   baby/shiny variants. Every wild animal is GAME unless its row opts out
-  (`SpriteLayout.isGame`: not a foe, an ally, a companion kind, the villager
-  or the story's dragon): a tap with nothing or a non-food in hand hunts it on
+  (`SpriteLayout.isGame`: not a foe, an ally, a companion kind, the villager,
+  the story's dragon, or a kind whose hunt would drop nothing — the butterfly
+  and the sea turtle): a tap with nothing or a non-food in hand hunts it on
   the net wheel, its favourite in hand catches it, plant produce feeds a
   producer, and other food is refused. A hunt pays the row's `drop` (deer,
-  chicken, cow and horse: meat; rabbit: pelt; crow: feather; the rest:
-  nothing) — livestock fed its favourite is caught alive instead. A
+  chicken, cow, pig, sheep and horse: meat; rabbit: pelt; crow: feather), and
+  every game kind has one — livestock fed its favourite is caught alive instead. A
   roster kind is never game: it is fought, or (the crab, the gull, the raven)
   caught.
   Use `Pets.carry/deploy/release`, never inventory stacks or id prefixes, for
