@@ -11593,13 +11593,12 @@ function applyPreBootMode(save, mode) {
   if (!Difficulty.PROFILES[mode].tutorial && typeof Quests !== 'undefined') Quests.starterSkipAll(save);
   if (typeof persistSave === 'function') persistSave(save);
   if (typeof flushSave === 'function') flushSave();
-  try { localStorage.setItem('terracart.introSeen', '1'); } catch {}
   try { localStorage.setItem('terracart.howtoSeen', '1'); } catch {}
   try { sessionStorage.setItem('terracart.safetySeen', '1'); } catch {}
   return true;
 }
 
-function runPreBootOnboarding(launch) {
+async function runPreBootOnboarding(launch) {
   let sv = null;
   try { sv = (typeof loadSave === 'function') ? loadSave() : null; } catch {}
   if (sv && typeof Difficulty !== 'undefined' && Difficulty.isMode(sv.mode)) {
@@ -11615,7 +11614,9 @@ function runPreBootOnboarding(launch) {
     launch();
     return;
   }
-  for (const id of ['story', 'safety']) document.getElementById(id)?.remove();
+  // After a same-session reset the location gate can load us during the story.
+  if (window.__openingFinished) await window.__openingFinished;
+  document.getElementById('safety')?.remove();
   const howto = document.getElementById('howto');
   if (howto) howto.style.display = 'none';
   const overlay = document.createElement('div');

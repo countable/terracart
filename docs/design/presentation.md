@@ -208,7 +208,10 @@ pixels and decorative details do not define additional tap cells.
 - The four opening panes show the compass discovery, dragon-war dream,
   bed amid the rubble, then the ruined street. They open at `DOMContentLoaded`,
   after the classic script chain parses, so every pane's button answers taps
-  at once; the loading view covers the parse. Discovery and the street each
+  at once; the loading view covers the parse. Resetting or starting a new game
+  replays the panes. The mode picker waits for the last pane or **Skip intro**,
+  even when location permission carries over from the previous game.
+  Discovery and the street each
   dissolve between two aligned paintings after a brief hold. The dream uses
   four aligned portrait paintings under one camera. They dissolve once in
   sequence during the 16-second push toward the dragon's eye. Each successive

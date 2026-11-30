@@ -137,14 +137,33 @@ test('opening: four dragon paintings move during the zoom with no late close sho
     'reduced motion stops both the camera and painting transitions');
 });
 
-test('opening: the story plays FIRST, and the safety CTA waits for its last slide', () => {
-  // The CTA is hidden for the duration and shown again by the story's own
-  // onDone — so a brand-new player is never asked for their location over a
-  // sentence they are still reading.
-  const flow = html.slice(html.indexOf('let freshIntro = false;'), html.indexOf('// Reset THIS game:'));
-  assert.truthy(/if \(safetyEl\) safetyEl\.style\.display = 'none';/.test(flow), 'the CTA is hidden first');
-  assert.truthy(/startStory\(\(\) => \{ if \(safetyEl\) safetyEl\.style\.display = 'flex'; \}\);/.test(flow),
-    'and comes back when the last slide clears');
+test('opening: an early app load waits for story dismissal before showing the mode picker', async () => {
+  const gate = html.slice(html.indexOf('let freshIntro = false;'), html.indexOf('\n    }\n    // Reset THIS game:'));
+  const onboarding = APP_JS_SRC.match(/(?:async )?function runPreBootOnboarding\(launch\) \{[\s\S]*?\n\}/)[0];
+  const element = () => ({ style: {}, dataset: {}, append() {}, appendChild() {}, addEventListener() {}, remove() {} });
+  for (const hasSafety of [true, false]) {
+    const window = {}, safety = hasSafety ? element() : null, shown = [];
+    const game = element(), frame = { append: el => shown.push(el.id) };
+    let ready, finishStory;
+    const document = {
+      getElementById: id => ({ game, frame, safety })[id],
+      createElement: element,
+      addEventListener: (event, cb) => { if (event === 'DOMContentLoaded') ready = cb; },
+    };
+    new Function('window', 'document', 'localStorage', 'startStory',
+      'let __storyPending = false;\n' + gate)(window, document, { getItem: () => null }, cb => { finishStory = cb; });
+    const run = new Function('window', 'document', 'loadSave', 'Difficulty', 'Sandbox', 'FloorSandbox',
+      onboarding + '\nreturn runPreBootOnboarding;')(window, document, () => ({}), Difficulty, undefined, undefined);
+    const pending = run(() => { throw new Error('mode must be chosen first'); });
+    ready();
+    await Promise.resolve();
+    assert.eq(shown.length, 0, 'the mode picker waits while slides are on screen');
+    if (safety) assert.eq(safety.style.display, 'none');
+    finishStory();
+    if (safety) assert.eq(safety.style.display, 'flex');
+    await pending;
+    assert.eq(shown.join(), 'boot-onboarding');
+  }
 });
 test('opening: wake up is available immediately during the zoom', () => {
   const start = html.indexOf('    const STORY_PAN_MS');

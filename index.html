@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-4bb388ad';
+    window.__shellVersion = 'shell-3e0550dd';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=22e437e1" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=2e115e82" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -2900,6 +2900,7 @@
     function replayOpening() {
       try { localStorage.removeItem('terracart.introSeen'); } catch {}
       try { localStorage.removeItem('terracart.howtoSeen'); } catch {}
+      try { sessionStorage.removeItem('terracart.skipSafety'); } catch {}
     }
 
     // Discover the compass, dream, then wake among the ruins and explore the street. The fresh-save
@@ -3145,10 +3146,15 @@
         // The loading view (#bootload) covers the wait; introOverlayUp counts
         // the pending story so nothing queued behind it shows first.
         __storyPending = true;
-        document.addEventListener('DOMContentLoaded', () => {
-          __storyPending = false;
-          startStory(() => { if (safetyEl) safetyEl.style.display = 'flex'; });
-        }, { once: true });
+        window.__openingFinished = new Promise(resolve => {
+          document.addEventListener('DOMContentLoaded', () => {
+            __storyPending = false;
+            startStory(() => {
+              if (safetyEl) safetyEl.style.display = 'flex';
+              resolve();
+            });
+          }, { once: true });
+        });
       }
     }
     // Reset THIS game: wipe only the active save slot's progress, plus every
@@ -3513,7 +3519,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=22e437e1';
+      const APP_SRC = 'src/app.js?v=2e115e82';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
         'src/sandbox_destinations.js?v=5806a223',
