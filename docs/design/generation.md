@@ -1459,7 +1459,10 @@ Higher-priority placements and their access space take precedence in this order:
    pins its identity and entrance; `starter.chickenArrived` records first entry
    into view. The ordinary caught-id ledger prevents a second bird after capture.
    Incidental chickens in the Home fauna circle also wait during the lessons.
-   Hard's slime greeters retain their immediate seats.
+   Hard's slime greeters retain their immediate seats. All difficulties supply four
+   edible berry bushes near the starting fix. The planner prefers open cells
+   three to four cells out and spreads the bushes around the player. The save
+   keeps their locations and harvest identities across tile rebuilds.
    Until the first road weapon is chosen, the starter relic chest offers tools
    rather than Sword, Bow or Staff, so it cannot pre-empt that introduction.
    The starter trail has three crates: nine potato seeds, nine Rock and nine
@@ -1807,9 +1810,10 @@ The original repair remains in the
 restoration ledger. Existing saves retain their Homes. A ruined castle offers
 its restoration after the player has moved into their Home.
 
-Home's firepit waits for move-in and the existing compass grace period.
-It uses open ground near the rebuilt house, separated from buildings by a full
-ground cell. The saved layout stays fixed through heading changes and reloads.
+Moving in places the firepit on open ground immediately outside the front door.
+Mapped houses use their exterior walls, including when the saved anchor lies
+inside a large footprint. The saved pit fixes the doorway through camera turns
+and reloads.
 
 ## Schoolyard game flags
 

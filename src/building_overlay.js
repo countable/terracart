@@ -751,6 +751,9 @@
       }
 
       if (d.retail || (d.key && scene.save && d.key === scene.save.starterShopId)) {
+        // The saved firepit marks Home's entrance, including on older layouts.
+        const pit = !d.retail && scene.save.homeFirepit;
+        if (pit) d.door = { x: projX(pit.x), y: projY(pit.y) };
         const inside = d.retail || !!(scene.homeInside && scene.homeInside());
         drawHomeFloor(g, d, GRID, homePrisms || lowpoly);
         let model = null;

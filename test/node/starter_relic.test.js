@@ -534,7 +534,7 @@
     } finally { Difficulty.setMode(previous); }
   });
 
-  test('starter flint: placed on ground ~40 m from start in all modes without duplicating', () => {
+  test('starter forage: every mode starts with four nearby berry bushes and a flint about 40 m away', () => {
     const previous = Difficulty.mode();
     try {
       for (const mode of Difficulty.ORDER) {
@@ -550,6 +550,14 @@
         scene._starterHomeWildplant = function (rec) { return Starter.starterHomeWildplant(this, rec); };
         placeStarterTrail.call(scene, entry, 0, 0);
         Starter.stripStarterCrates(scene, entry);
+        const berrySeats = e => e.wildplants.filter(w => w.crop === 'berry')
+          .map(w => `${w.id}@${w.x},${w.y}`).sort();
+        const bushes = entry.wildplants.filter(w => w.crop === 'berry');
+        assert.eq(bushes.length, 4, `${mode}: four edible bushes`);
+        for (const bush of bushes) {
+          assert.truthy(HomeVariant.contains(scene, bush.x, bush.y), `${mode}: berry in the starting area`);
+          assert.truthy(HomeVariant.isCurated(scene, bush), `${mode}: survives Home clearing`);
+        }
         const flints = (entry.wildplants || []).filter(w => w.kind === 'wildplant' && w.crop === 'flint');
         assert.eq(flints.length, 1, `${mode}: exactly one starter flint`);
         const f = flints[0];
@@ -561,6 +569,7 @@
         const rebuilt = srEntry();
         placeStarterTrail.call(scene, rebuilt, 0, 0);
         Starter.stripStarterCrates(scene, rebuilt);
+        assert.eq(berrySeats(rebuilt).join(), berrySeats(entry).join(), `${mode}: same berry locations and harvest IDs`);
         const again = (rebuilt.wildplants || []).filter(w => w.crop === 'flint');
         assert.eq(again.length, 1, `${mode}: rebuild keeps one flint`);
         assert.eq(`${again[0].id}@${again[0].x},${again[0].y}`, `${f.id}@${f.x},${f.y}`, `${mode}: deterministic seat`);

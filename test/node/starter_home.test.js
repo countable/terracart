@@ -572,13 +572,14 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
       're-tamed on rebuild');
   });
 
-  test('starter home seating: a veteran save is never provisioned', () => {
+  test('starter home seating: a finished tutorial still gets four berry bushes when the area is first laid out', () => {
     // A veteran save: the ladder is finished (Quests.starterHidden → true).
     const scene = makeScene({ save: { starter: { step: 99, done: {}, dismissed: false } } });
     const entry = makeEntry();
     run(scene, entry);
-    assert.eq(added(entry).length, 0, 'nothing seated');
-    assert.falsy(scene.save.starterHome, 'and nothing frozen');
+    assert.eq(added(entry).length, 4);
+    assert.truthy(added(entry).every(w => w.crop === 'berry'));
+    assert.eq(scene.save.starterHome.placed.length, 4);
   });
 
   test('starter home seating: a finished player keeps the home they were given', () => {
@@ -605,7 +606,7 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
     const entry = makeEntry(T.GRASS, objs);
     run(scene, entry);
     const seated = added(entry);
-    const inPocket = seated.filter(o => cellsOut(o) <= SH_HA.POCKET_CELLS);
+    const inPocket = seated.filter(o => cellsOut(o) <= SH_HA.POCKET_CELLS && o.crop !== 'berry');
     assert.eq(inPocket.filter(o => o.kind === 'tree').length, 1, 'a tree in sight of Home');
     assert.eq(inPocket.filter(o => o.kind === 'mineralrock').length, 1, 'and a rock');
     for (const o of inPocket) {
@@ -716,7 +717,7 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
   test('starter home seating: mushrooms sit in the ring, not the tidy pocket', () => {
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
-    for (const w of (entry.wildplants || []).filter(w => String(w.id).startsWith('starter_'))) {
+    for (const w of (entry.wildplants || []).filter(w => SH_HA.isStarterMushroom(w))) {
       assert.gt(cellsOut(w), SH_HA.POCKET_CELLS, `${w.id} is outside the cleared pocket`);
     }
   });
@@ -736,7 +737,7 @@ test('starter home: a rolled synthetic find keeps its slot and its tier', () => 
   test('starter home seating: the two pocket tokens sit apart, not side by side', () => {
     const scene = makeScene(), entry = makeEntry();
     run(scene, entry);
-    const tok = added(entry).filter(o => cellsOut(o) <= SH_HA.POCKET_CELLS);
+    const tok = added(entry).filter(o => cellsOut(o) <= SH_HA.POCKET_CELLS && o.crop !== 'berry');
     assert.eq(tok.length, 2, 'a tree and a rock');
     const gap = Math.max(Math.abs(tok[0].x - tok[1].x), Math.abs(tok[0].y - tok[1].y)) / CELL_M;
     assert.gte(gap, SH_HA.TOKEN_MIN_CELLS, 'placed on opposite sides of the door');

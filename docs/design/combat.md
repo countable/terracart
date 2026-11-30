@@ -561,7 +561,8 @@ mechanics.
   Do not merge this with campfires' refused-target-cell ward, which would trap
   enemies inside Home's ring. Campfires burn for 24 real hours, including offline
   time (`Campfires.active`, saved `litAt`). After expiry their smoking pits give
-  no rest, ward, light or burning contact; flint relights them for another day.
+  no rest, ward, light or burning contact. One Wood relights a smoking pit
+  for another day. Flint starts a new fire on clear ground.
 - Explosive barrels arm on tap with a saved five-second foreground fuse.
   They flash and show a countdown, then become permanently spent. The blast
   deals 20 base damage within one cell (a circle), applies six seconds of
@@ -637,33 +638,17 @@ mechanics.
   with the other action gates. Washing Tub clears only `Conditions` debuffs;
   buffs, energy, food cooldown and terrain remain unchanged.
 - Home is `save.starterShopId`. A new player earns it by repairing a wreck.
-  Its ward, interior, rest and firepit begin at the rebuilt site. The firepit
-  defaults to an open cell south of Home (`FIREPIT_OFFSET`, `save.homeFirepit`).
-  Flint lights a fire in it. When a
-  street faces the door (`_homeNearestStreet`), the pit instead stands out
-  front between the door and that street, the same two cells past the
-  doorstep or closer, never on the road (`HomeArea.firepitCellsToward`). With
-  no street there and the player outside the house when the pit is placed, it
-  goes between them and the house, else behind them on that side
-  (`HomeArea.playerSideFirepitCells`); it is never placed on the player's own
-  cell. The first
-  valid device-compass reading unlocks placement once per save
-  (`homeCompassDetected`); `homeFirepitPending` waits for Home and the surface
-  if the reading arrives earlier. With no reading after
-  `FIREPIT_COMPASS_GRACE_MS` on the surface (desktop, no motion permission) the
-  pit is placed anyway, on the same cell. A pit cell on water, a pier or a
-  road falls back to the nearest suitable cell one, then two, cells out from
-  the player (`HomeArea.firepitCandidates`), so a new game always gets its pit
-  when one fits. Later headings and reloads do not move it.
+  Its ward, interior, rest and firepit begin at move-in. The firepit stands
+  on open ground at the front door, including when the player occupies the
+  doorstep. A blocked entrance uses the nearest suitable cell along the
+  exterior. The saved pit marks the doorway through reloads and camera turns.
   Home's footing sweep (`clearHomeFooting`) removes generated objects and
   wild plants whose footprint touches the doorstep 3×3 or the pit, and any
   tree up to `HomeArea.FIREPIT_CANOPY_CELLS` due south of the pit, whose
   canopy would stand over the fire; saved and player-owned things stay.
   This step-over prop sits at its cell centre, with its ring, fire, smoke and
-  step-up footprint sharing that anchor. On the first compass reading, older
-  saved rings move to this southern cell too; a matching surface fire follows
-  the ring and retains its state. Cave fires at the same coordinates are
-  unaffected.
+  step-up footprint sharing that anchor. Existing rings keep their saved cell
+  and any surface fire there retains its burn time.
   A mapped wreck keeps its footprint. A provisioned wreck receives a
   `HomeArea.HOUSE` footprint on open ground, limited to its own cell if a
   neighbour is blocked. `_stampHomeFootprint` gives it owned building cells,
