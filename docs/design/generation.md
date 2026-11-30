@@ -118,7 +118,17 @@ access or tile lifecycle mechanics.
   Finite street rows may mark specific members as mode reserves too. Every mode
   materializes the same shared bodies; `HabitatSpawns.reserveVisible` shows its
   share without rerolling identities. Counts are expected density, not an exact
-  1.5× ratio in each individual tile. Nexus density singles opt into existing
+  1.5× ratio in each individual tile.
+- The fauna reserve (`faunaCountMul`: Casual 2×) rolls each peaceful fauna row
+  again at the maximum additional share and is seated after every other
+  population, including street residents. It claims no shared seat (only its
+  own ledger, one cell closer than the usual fauna spacing), so every other
+  body stands where it would without it; `HabitatSpawns.faunaReserveVisible`
+  shows a mode its share. Tiles spawned before the how-to card is answered
+  keep the hidden animals on `entry._hiddenFaunaReserve` for the answer.
+- Casual's half headcount (`enemyCountMul`) is a per-player hide of hostile
+  surface residents and cave packs (`EnemySpawns.modeShowsEnemy`); lair guards
+  use `lairGuardMax` instead. Nexus density singles opt into existing
   party scaling, which creates owned extras without changing their base rates.
 - Every themed street holds one gang post per owning tile
   (`StreetVariants.STREET_GANGS`): a group drawn off the street's `rec.key`,

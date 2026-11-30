@@ -498,7 +498,8 @@
     const s = scene.save || {};
     const n = (o) => (o ? (Array.isArray(o) ? o.length : Object.keys(o).length) : 0);
     return [!!scene._headingUp, scene.game?.renderer?.type, Render.buildingArtStyle, scene.buildingRoofVariant, scene.buildingRoofDetail, scene.buildingStoreys].join(':') + ',' + n(s.restoredHouses) + ',' + n(s.unlockedForts) + ',' + n(s.claimedCastles)
-      + ',' + JSON.stringify([s.restoredHouses, s.restoredCastles, s.shopLines, s.shopTiers, s.bookshopId, s.petshopId, s.starterBlacksmithId])
+      // The shine ledgers too: a shining house wears its own material (Render.buildingShines).
+      + ',' + JSON.stringify([s.restoredHouses, s.restoredCastles, s.shopLines, s.shopTiers, s.bookshopId, s.petshopId, s.starterBlacksmithId, s.shinyHouses, s.wreckOffers])
       + ',' + Object.keys(s.hives || {}).filter(id => s.hives[id].hp === 0).sort().join('|')
       + ',' + (s.starterShopId || '') + ',' + HomeArea.storeys(s) + ',' + Object.values(s.temples || {}).filter(r => r.active).length
       + ',' + (scene.homeInside ? Number(!!scene.homeInside()) : '')
@@ -710,6 +711,7 @@
             wall: profile.palette?.wall != null ? paint(profile.palette.wall) : undefined,
             roof: profile.palette?.roof != null ? paint(profile.palette.roof) : undefined
           });
+          if (Render.buildingShines(scene.save, object)) recipe.shiny = true;
           const model = BuildingLowPoly.add(scene, d.pts, recipe, 'ridge', object.id, doorStreets);
           if (model?.faces?.length) {
             scene._proceduralBuildings.set(object.id, { height: model.height * BuildingLowPoly.LOOK.heightScale });
@@ -806,6 +808,8 @@
         }, Render.buildingStoreysFor(object, scene));
         recipe.authored = authoredRecipe(scene, object, role);
         recipe.trim = paint(recipe.trim);
+        // Shining houses wear the gilded material (Render.SHINY_BUILDING).
+        if (Render.buildingShines(scene.save, object)) recipe.shiny = true;
         const variant = scene.buildingRoofVariant === 'styles' ? null : scene.buildingRoofVariant || recipe.variant || 'ridge';
         const model = BuildingLowPoly.add(scene, d.pts, recipe, variant, object.id, doorStreets);
         if (model?.faces?.length) {

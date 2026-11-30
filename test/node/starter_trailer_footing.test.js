@@ -159,4 +159,37 @@
       assert.truthy(e.objects.includes(protectedObj), 'player-owned object stays');
     });
   });
+  test('initial Home: moving into a repaired house keeps its exact site and stays usable across reloads', () => {
+    const north = { key: 'h_0_0_30_27', x0: 29, x1: 31, y0: 26, y1: 27 };
+    for (const mapped of [false, true]) {
+      const selected = { kind: 'house', id: 'my-wreck', tier: 9, ...at(32, 30) };
+      const other = { kind: 'house', id: north.key, tier: 9, ...at(30, 27) };
+      const shapes = [north];
+      if (mapped) shapes.push({ key: selected.id, x0: 32, x1: 34, y0: 29, y1: 30 });
+      withTile(tile(shapes, [selected, other]), () => {
+        const s = scene();
+        s.playerM = at(30, 28);
+        const row = Houses.restoreAs(s.save, selected, 'plain');
+        assert.eq(row.role, 'plain');
+        assert.falsy(s.save.starterShopId);
+        assert.falsy(s.save.starterTrailer);
+        assert.truthy(s._moveIntoHouse(selected));
+        assert.eq(s.save.starterShopId, selected.id);
+        assert.eq(s.save.firstHomeId, selected.id);
+        assert.eq(!!s.save.starterTrailer.adopted, mapped);
+        assert.truthy(s.homeInside(selected.x, selected.y));
+        assert.falsy(s.homeInside(other.x, other.y));
+        assert.eq(Houses.displayRole(s.save, other), 'wreck');
+        const reload = scene(JSON.parse(JSON.stringify(s.save)));
+        WorldGen.tileCache.set(KEY, tile(shapes, [selected, other]));
+        reload.ensureStarterTrailerObject();
+        assert.eq(reload.homeWorldPos().id, selected.id);
+        assert.truthy(reload.homeInside(selected.x, selected.y));
+        assert.eq(reload.save.homeFirepit.x, s.save.homeFirepit.x);
+        assert.truthy(Houses.restoreAs(reload.save, other, 'plain'));
+        assert.falsy(reload._moveIntoHouse(other));
+        assert.eq(reload.save.starterShopId, selected.id);
+      });
+    }
+  });
 })();

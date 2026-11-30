@@ -1,5 +1,13 @@
 // ─────────────────────────────────────────────────────────────────────────
-// Difficulty — the ONE table the two game modes are read from.
+// Difficulty — the ONE table the three game modes are read from.
+//
+// Casual / Adventure / Aaarrrggghhh. The save ids stay `casual` / `easy` /
+// `hard` (Adventure is the old Easy, Aaarrrggghhh the old Hard), so existing
+// saves keep their mode. Casual is Adventure with the fighting halved for the
+// receiving player only: half the hostile population shown (enemyCountMul —
+// a per-player hide, never a reroll), half the damage taken
+// (incomingDamageMul) and half the attack rate (enemyAttackIntervalMul) —
+// and twice the peaceful animals (faunaCountMul).
 //
 // Hard penalizes the receiving player's damage after armour. Enemy stats,
 // ordinary populations and lair eligibility remain shared with Easy so players
@@ -12,6 +20,7 @@
 (function (root) {
   'use strict';
 
+  const CASUAL = 'casual';
   const EASY = 'easy';
   const HARD = 'hard';
 
@@ -22,7 +31,7 @@
     [EASY]: {
       ...SHARED,
       id: EASY,
-      label: 'Easy mode',
+      label: 'Adventure',
       blurb: 'Guided steps, supply crates, a quiet starting area.',
       // ── Tutorial ──
       tutorial: true,           // starter ladder chip + green rim dot + step rewards
@@ -61,6 +70,17 @@
       sellMul: 1,               // over trailerSellMultiplier — what Home pays for a haul
       // ── Combat ──
       incomingDamageMul: 1,    // recipient penalty, after armour
+      // The time between a foe's attacks (creature_ai.js cadence, the attack
+      // slot only): 2 = half the attack rate. Per player, like the damage.
+      enemyAttackIntervalMul: 1,
+      // The share of the shared hostile population this player is shown
+      // (EnemySpawns.modeShowsEnemy: surface residents and cave packs, not
+      // lair guards — lairGuardMax caps those). A hide, never a reroll.
+      enemyCountMul: 1,
+      // Peaceful animals (habitat density fauna rows): the world rolls a
+      // reserve sized for the largest mode's figure, seated after everything
+      // else; a mode shows its share of it (HabitatSpawns.faunaReserveVisible).
+      faunaCountMul: 1,
       // STREET GANGS (StreetVariants.STREET_GANGS — every themed street holds
       // one, the same for everyone): the equally likely numbers of its
       // members easy shows, from the gang's tail — half the streets none, a
@@ -105,7 +125,7 @@
     [HARD]: {
       ...SHARED,
       id: HARD,
-      label: 'Hard mode',
+      label: 'Aaarrrggghhh',
       blurb: 'Greedy traders, more damage taken, foes in the bushes.',
       tutorial: false,
       starterCrates: false,
@@ -121,6 +141,9 @@
       buyMul: 1.15,             // traders want 1.38..3.45× base
       sellMul: 0.9,             // Home pays 90% — farming is a living, not the fastest one
       incomingDamageMul: 2.5,  // recipient penalty, after armour
+      enemyAttackIntervalMul: 1,
+      enemyCountMul: 1,
+      faunaCountMul: 1,
       streetGangShown: null,    // every themed street's gang in full (StreetVariants.STREET_GANGS)
       streetHordes: true,       // half the themed streets hold a larger horde too
       bushAmbushShare: 0.15,    // one bush in seven hides a thief or a slime (owner, Nov 2026)
@@ -143,11 +166,28 @@
     },
   };
 
+  // CASUAL: Adventure with a further 50% off enemy count, damage and attack
+  // rate, and 2x the non-hostile fauna (owner, Nov 2026). Every other rule — tutorial, crates, economy,
+  // traps, the chicken at the door — is Adventure's.
+  PROFILES[CASUAL] = {
+    ...PROFILES[EASY],
+    id: CASUAL,
+    label: 'Casual',
+    blurb: 'Guided steps, fewer and gentler foes, more animals.',
+    incomingDamageMul: PROFILES[EASY].incomingDamageMul * 0.5,
+    enemyAttackIntervalMul: PROFILES[EASY].enemyAttackIntervalMul * 2,
+    enemyCountMul: PROFILES[EASY].enemyCountMul * 0.5,
+    faunaCountMul: PROFILES[EASY].faunaCountMul * 2,   // twice the peaceful animals
+    lairGuardMax: Math.max(1, Math.round(PROFILES[EASY].lairGuardMax * 0.5)),
+  };
+  // The order the how-to card offers them in.
+  const ORDER = [CASUAL, EASY, HARD];
+
   // The mode the pure modules read (items.js, combat.js, energy.js have no
   // save handle). app.js pins it from save.mode at boot and at the choice.
   let active = EASY;
 
-  function isMode(m) { return m === EASY || m === HARD; }
+  function isMode(m) { return m === CASUAL || m === EASY || m === HARD; }
   // A save's mode, with the two fallbacks described above: an unset mode is
   // easy (a fresh save before the card, or a pre-mode veteran).
   function of(save) {
@@ -159,5 +199,5 @@
   function get() { return PROFILES[active]; }
   function isHard() { return active === HARD; }
 
-  root.Difficulty = { EASY, HARD, PROFILES, isMode, of, setMode, mode, get, isHard };
+  root.Difficulty = { CASUAL, EASY, HARD, ORDER, PROFILES, isMode, of, setMode, mode, get, isHard };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

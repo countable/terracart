@@ -533,8 +533,15 @@ const INTERACTABLES = {
   roadsign: {
     custom: (ctx, o) => {
       const lines = (o.directions || []).map(d => `${d.direction}: ${d.title}`);
-      ctx.scene.showMessageModal({ title: 'Roadside directions',
-        body: lines.join('\n') || 'No connecting routes are mapped nearby.' });
+      // One "Look" per street variant the sign names: that street's painting
+      // and story (StreetVariants.signLooks), never popped on the street itself.
+      const { scene } = ctx, SV = typeof StreetVariants !== 'undefined' ? StreetVariants : null;
+      const looks = SV ? SV.signLooks(o) : [];
+      const open = () => scene.showMessageModal({ title: 'Roadside directions',
+        body: lines.join('\n') || 'No connecting routes are mapped nearby.',
+        actions: looks.map(row => ({ label: `Look: ${row.label || row.title}`,
+          onClick: () => scene.showMessageModal({ ...SV.lookStory(row), okLabel: 'Back', onDismiss: open }) })) });
+      open();
       return true;
     },
   },

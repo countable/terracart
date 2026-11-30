@@ -80,7 +80,8 @@ const HomeArea = {
   storeys(save) { return save?.homeStoreys === 2 ? 2 : 1; },
 
   // ── Home's footing ────────────────────────────────────────────────────
-  // Open-ground Home is a 1-cell cabin with an adjacent firepit.
+  // Open-ground Home is a 1-cell cabin with an adjacent firepit. Moving in uses
+  // the position of the selected house.
   WAGON_OFFSET: { dx: 0, dy: -1 },
   FIREPIT_OFFSET: { dx: 0, dy: 1 },
   // Rotate the layout into its saved placement heading, then snap to

@@ -54,14 +54,14 @@ implementation rationale lives beside the code.
 - Serve locally with `python3 -m http.server 8000`; use `?sandbox=true` for the
   test world. The game needs HTTP for fetches and the service worker.
 - After editing a file loaded by `index.html`, run
-  `node tools/cachebust.js --write`. During iteration run `npm run test:fast`
-  plus the relevant simulation/stress files, for example
+  `node tools/cachebust.js --write`. During iteration run the test files that
+  cover the touched code, for example
   `npm test -- --file tile_build_blocks.test.js`. Use `--match` to narrow a
   specific regression; a filtered pass is not a full-suite pass.
 - Before publishing a small patch (a bug fix or tweak confined to one
-  system), run `npm run test:fast` plus the test files that cover the
-  touched code and any new regression test; the full suite is not required.
-  Before publishing a substantive feature, a change spanning systems, or a
+  system), run only the targeted tests: the test files that cover the touched
+  code and any new regression test. Neither `npm run test:fast` nor the full
+  suite is required. Before publishing a substantive feature, a change spanning systems, or a
   change to a shared helper, run `npm test` (the complete suite).
   After merging concurrent changes, rerun affected files and cache checks;
   repeat the full suite when merge conflicts change behavior or the scope

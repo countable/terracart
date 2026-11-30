@@ -17,8 +17,8 @@
 (function (global) {
   const PATH_COLOR = 0x948b75;
   const ROAD_COLOR = 0x89867c;
-  const ALPHA = 0.42;    // worn roads recede into the surrounding terrain
-  const VARIANT_SHADE_ALPHA = 0.08;
+  const ALPHA = 0.62;    // worn roads stay legible; missing stones carry the decay
+  const VARIANT_SHADE_ALPHA = 0.08; // effective opacity beneath Small-road/path cobbles
   const MVT_EXTENT = 4096;
 
   const PATH_CLASSES = WorldGen.PATH_CLASSES;
@@ -259,7 +259,7 @@
     const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
     if (id === 'burned' || id === 'pottery') return rgb;
     const light = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
-    return rgb.map(channel => light + (channel - light) * (restored ? 1.15 : .55));
+    return rgb.map(channel => light + (channel - light) * (restored ? 1.15 : .70));
   }
 
   // Street-name label ink derived from the surface ('surface:md', 'surface:lg',

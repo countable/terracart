@@ -523,20 +523,30 @@
     }
     tex.refresh(); tex.setFilter(Phaser.Textures.FilterMode.NEAREST); return tex;
   }
-
   function active(scene) { return scene.game?.renderer?.type === 2; }
-  function roguePipeline(scene, renderer) {
-    const key = 'RogueBuildingMaterial';
+  // A dedicated pipeline leaves shared texture caches intact. It recolours
+  // sampled materials, including open Home walls, without canvas readbacks:
+  // the Rogue palette, the shiny gilding and band (Render.SHINY_BUILDING), or
+  // both. Plain meshes keep the shared MultiPipeline.
+  function materialPipeline(scene, renderer, rogue, shiny) {
+    if (!rogue && !shiny) return renderer.pipelines.get('MultiPipeline');
+    const key = (rogue ? 'RogueBuildingMaterial' : 'BuildingMaterial') + (shiny ? 'Shiny' : '');
     if (!renderer.pipelines.has(key)) {
-      const fragment = renderer.pipelines.get('MultiPipeline').shaders[0].program.fragmentSource.replace('vec4 color = texture * texel;', `
-        if(texture.a>0.0){
-          vec3 paint=texture.rgb/texture.a;
+      const source = renderer.pipelines.get('MultiPipeline').shaders[0].program.fragmentSource;
+      const recolour = (rogue ? `
           float value=dot(paint,vec3(0.299,0.587,0.114));
           paint=mix(vec3(value),paint,0.62);
           paint=(paint-0.5)*0.88+0.5;
-          texture.rgb=mix(paint,vec3(0.49,0.50,0.38),0.14)*texture.a;
+          paint=mix(paint,vec3(0.49,0.50,0.38),0.14);` : '')
+        + (shiny ? `
+          paint=shinyBuildingPaint(paint,gl_FragCoord.xy,uShineTime);` : '');
+      let fragment = source.replace('vec4 color = texture * texel;', `
+        if(texture.a>0.0){
+          vec3 paint=texture.rgb/texture.a;${recolour}
+          texture.rgb=paint*texture.a;
         }
         vec4 color = texture * texel;`);
+      if (shiny) fragment = fragment.replace('void main', `uniform float uShineTime;\n${Render.shinyBuildingGlsl}\nvoid main`);
       renderer.pipelines.add(key, new Phaser.Renderer.WebGL.Pipelines.MultiPipeline({ game: scene.game, fragShader: fragment }));
     }
     return renderer.pipelines.get(key);
@@ -567,7 +577,8 @@
       if (src._lowpolyFaces[0]?.sourceArt && typeof AuthoredBuildingRenderer !== 'undefined') {
         AuthoredBuildingRenderer.draw(scene, renderer, src, camera, matrix); return;
       }
-      const pipeline = renderer.pipelines.set(src._roguePalette ? roguePipeline(scene, renderer) : renderer.pipelines.get('MultiPipeline'), src);
+      const pipeline = renderer.pipelines.set(materialPipeline(scene, renderer, src._roguePalette, src._shiny), src);
+      if (src._shiny) pipeline.set1f('uShineTime', Render.shinyBuildingTime());
       renderer.pipelines.preBatch(src);
       const tu = 510 / 512, tv = 126 / 512, px = camera.zoom * LOOK.inkPx;
       const toTint = Phaser.Renderer.WebGL.Utils.getTintAppendFloatAlpha, faces = src._lowpolyFaces;
@@ -842,7 +853,6 @@
     const mesh = { ring: g.ring, faces, chimneyMouths: skin.chimneys ? g.chimneyMouths : [], height: Math.max(...faces.flatMap(f => f.points.map(p => p.z))), eaveHeight: H, noInk: true, authored: true, authoredKey: skin.key, entranceEdge: g.entranceEdge };
     return entries.set(key, mesh);
   }
-
   // Simple centroid placement for landmark shells (wizard towers).
   function placeShell(model, ring) {
     const C = Math.cos(Math.PI / 6), points = model.faces.flatMap(f => f.points);
@@ -876,7 +886,6 @@
     for (const line of streets) { for (const p of line) sig += r(p.x - left) + ',' + r(p.y - top) + ';'; sig += '/'; }
     return sig;
   }
-
   function add(scene, pts, recipe, variant, key, streets = [], entrance = null) {
     const state = scene._lowpoly, left = Math.min(...pts.map(p => p.x)), top = Math.min(...pts.map(p => p.y));
     const local = pts.map(p => ({ x: p.x - left, y: p.y - top }));
@@ -923,7 +932,7 @@
         mesh.support.x += dx; mesh.support.y += dy; mesh.support.order = state.buildings.length;
         const index = state.buildings.length - 1, obj = state.pool[index] || (state.pool[index] = renderObject(scene)), flags = mesh.objFlags;
         mesh.obj = obj; obj._lowpolyFaces = mesh.faces; obj._cull = null;
-        obj._noInk = flags.noInk; obj._wreck = flags.wreck; obj._roguePalette = flags.roguePalette;
+        obj._noInk = flags.noInk; obj._wreck = flags.wreck; obj._roguePalette = flags.roguePalette; obj._shiny = flags.shiny;
         for (const face of mesh.faces) { face.x = left; face.y = top; state.faces.push(face); }
       }
       entry.left = left; entry.top = top; state.keeping.set(key, entry);
@@ -945,7 +954,9 @@
       mesh.obj = obj; mesh.support = support; obj._lowpolyFaces = mesh.faces; obj._cull = null;
       obj._noInk = !!cached.noInk; obj._wreck = recipe.shape === 'wreck';
       obj._roguePalette = recipe.shape !== 'wreck' && typeof RogueObjects !== 'undefined' && RogueObjects.enabled;
-      mesh.objFlags = { noInk: obj._noInk, wreck: obj._wreck, roguePalette: obj._roguePalette };
+      // Render.buildingShines, stamped on the recipe by the overlay.
+      obj._shiny = !!recipe.shiny;
+      mesh.objFlags = { noInk: obj._noInk, wreck: obj._wreck, roguePalette: obj._roguePalette, shiny: obj._shiny };
       for (const face of mesh.faces) {
         if (cached.authored) {
           face.flat = face.color ?? 0xffffff; face.support = support; face.texture = face.texture || texture;

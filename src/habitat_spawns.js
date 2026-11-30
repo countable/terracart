@@ -8,7 +8,6 @@
   const FAUNA_SPACING_CELLS = 3;
   // Terrain enemies roll at 1.5x their base table rate in both modes (owner, Nov 2026).
   const LAND_ENEMY_MUL = 1.5;
-  const reserveVisible = () => true;
   // One shared field for all species and habitat owners. Capped clearance
   // makes each candidate lookup constant-time, even on a crowded shore.
   function faunaSpacing(N, indices = []) {
@@ -25,6 +24,22 @@
     }
     for (const index of indices) add(index);
     return { add, clearance: index => clearance[index] ?? 0 };
+  }
+  // FAUNA RESERVE (Difficulty faunaCountMul — Casual doubles the peaceful
+  // animals): rolled for every mode, seated LAST without claiming any seat
+  // another population could use, so the shared world is unchanged; only a
+  // mode whose share covers a reserve animal's roll keeps it
+  // (scene_creatures.js _habitatPopulationVisible).
+  const maxFaunaMul = () => Math.max(1, ...Object.values(root.Difficulty?.PROFILES || {})
+    .map(p => p.faunaCountMul || 1));
+  function faunaReserveVisible(creature, modeProfile) {
+    if (!creature?._faunaReserve) return true;
+    const spare = maxFaunaMul() - 1;
+    const share = spare > 0 ? ((modeProfile?.faunaCountMul || 1) - 1) / spare : 0;
+    return root.EnemySpawns.roll(creature.id + ':fauna') < share;
+  }
+  function reserveVisible(creature, modeProfile) {
+    return faunaReserveVisible(creature, modeProfile);
   }
   const HAUNTED_LAND = new Set(['GRASS', 'FOREST', 'ROCK', 'SAND', 'RESIDENTIAL',
     'COMMERCIAL', 'INDUSTRIAL', 'WETLAND', 'ORCHARD']);
@@ -378,7 +393,7 @@
       if (!owner || !densityRows(owner, entry, index).length || opts.ownerType && owner.type !== opts.ownerType) continue;
       const key = habitat.key || owner.key;
       if (!regions.has(key)) regions.set(key, { key, profile: owner.id, owner: owner.key, rawCells: 0,
-        fauna: counts(), enemies: counts() });
+        fauna: counts(), enemies: counts(), faunaReserve: counts() });
       regions.get(key).rawCells++;
     }
     const sectionAt = entry.streetIndex ? root.StreetVariants.variantOwner(entry.streetIndex, N, Infinity, true) : null;
@@ -388,7 +403,7 @@
       if (waterOnly && movement?.shoreOnly && !WG.isShoreWaterCell(grid, N, N, cx, cy, spawnOpts)) return null;
       return { ...creatureOpts, waterOnly };
     };
-    const out = [], requests = [];
+    const out = [], requests = [], faunaReserves = [], faunaReserveSeats = new Set();
     for (let index = 0; index < N * N; index++) {
       if ((index & 1023) === 0) yield 'spawn zone rate rows';
       const owner = owners[index], habitat = habitats[index];
@@ -418,22 +433,33 @@
           region[field].requested += size;
           requests.push({ row, owner, habitat, region, field, index, cx, cy, id, key, size });
         }
+        if (fauna && !root.Combat?.isEnemyKind?.(row.kind)
+            && root.SpawnPipeline.roll(key + '|faunaReserve', row.per1000 / 1000 * (maxFaunaMul() - 1))) {
+          region.faunaReserve.requested += 1;
+          faunaReserves.push({ row, owner, habitat, region, field: 'faunaReserve', index, cx, cy,
+            id: id + '_x', key: key + '|faunaReserve', size: 1 });
+        }
       }
     }
     requests.sort((a, b) => (a.row.category === 'fauna' ? 0 : 1) - (b.row.category === 'fauna' ? 0 : 1)
       || keyOrder(a.id, b.id));
-    for (const request of requests) {
+    function* placeRequests(list) { for (const request of list) {
       const { row, owner, habitat, region, field, index, cx, cy, id, size, key } = request;
+      // A fauna-reserve animal claims only its own ledger (see maxFaunaMul).
+      const reserveOnly = field === 'faunaReserve';
       const fauna = row.category === 'fauna';
       const records = yield* spawnPackSteps({
         kind: row.kind, key, anchorId: id, index, size, N, tx, ty, tileM, cellM,
         nexus: owner.type === 'zone',
         legal: (i, x, y) => {
-          if (reserved.has(i) || owners[i]?.key !== owner.key || habitats[i]?.key !== habitat.key) return false;
+          if (reserved.has(i) || faunaReserveSeats.has(i)) return false;
+          if (owners[i]?.key !== owner.key || habitats[i]?.key !== habitat.key) return false;
           if (owner.type === 'road' && sectionAt && sectionAt(x, y)?.key !== sectionAt(cx, cy)?.key) return false;
           if (!densityRows(owners[i], entry, i).some(c => c.kind === row.kind && c.category === row.category)) return false;
           if (row.beach && !beachCell(entry, grid, N, i)) return false;
-          if (fauna && (!allows(row.kind, grid[i], habitats[i].profile) || spacing.clearance(i) < FAUNA_SPACING_CELLS)) return false;
+          // Twice the animals cannot keep the full spacing: a reserve animal stands one cell closer.
+          const gap = reserveOnly ? FAUNA_SPACING_CELLS - 1 : FAUNA_SPACING_CELLS;
+          if (fauna && (!allows(row.kind, grid[i], habitats[i].profile) || spacing.clearance(i) < gap)) return false;
           const gate = rowCellGate(row.kind, x, y), cls = root.creatureSpawnClass(row.kind);
           return !!gate && WG.isSpawnCell(grid, N, N, x, y, gate, cls);
         },
@@ -454,10 +480,12 @@
               ...(root.EnemyHabitats.emergesFromGround(kind, owner.id) ? { emergeFromGround: true, _burrowed: true } : {}) } : {}),
             ...(hostile ? { _surfaceSpawn: { tx, ty, ...seat },
               ...root.EnemySpawns.concealment(kind, member.id, owner.id) } : {}),
+            ...(reserveOnly ? { _faunaReserve: true } : {}),
           });
         },
         onPlaced: (_, __, seat) => {
-          reserved.add(seat.index); occupied.add(seat.index);
+          if (reserveOnly) faunaReserveSeats.add(seat.index);
+          else { reserved.add(seat.index); occupied.add(seat.index); }
           if (fauna) spacing.add(seat.index);
           region[field].placed++;
         },
@@ -469,7 +497,8 @@
         if (!fauna && owner.type === 'zone') root.EnemyHabitats.registerDensityEncounter(entry, c, reserved);
       }
       if (size > 1) yield 'spawn enemy pack';
-    }
+    } }
+    yield* placeRequests(requests);
     // Finite road populations use explicit section requests, not ambient
     // density or a tile allowance. The current map's section keys are bounded
     // by its canonical geometry (including tile-boundary cuts).
@@ -486,7 +515,7 @@
       const h = habitats[feature.cells[0]], regionKey = h.key || feature.owner.key;
       let region = regions.get(regionKey);
       if (!region) regions.set(regionKey, region = { key: regionKey, profile: feature.owner.id, owner: feature.owner.key,
-        rawCells: feature.cells.length, fauna: counts(), enemies: counts() });
+        rawCells: feature.cells.length, fauna: counts(), enemies: counts(), faunaReserve: counts() });
       region.enemies.requested += feature.row.count;
       const candidates = feature.cells.slice().sort((a, b) => unit(feature.key + ':' + a) - unit(feature.key + ':' + b));
       const records = yield* root.SpawnPipeline.generateSteps({ frequency: { count: feature.row.count } }, {
@@ -522,7 +551,7 @@
         const regionKey = habitats[cy * N + cx]?.key || ownerKey;
         let region = regions.get(regionKey);
         if (!region) regions.set(regionKey, region = { key: regionKey, profile: request._street,
-          owner: ownerKey, rawCells: 0, fauna: counts(), enemies: counts() });
+          owner: ownerKey, rawCells: 0, fauna: counts(), enemies: counts(), faunaReserve: counts() });
         const candidates = [];
         for (let y = Math.max(0, cy - 6); y <= Math.min(N - 1, cy + 6); y++)
           for (let x = Math.max(0, cx - 6); x <= Math.min(N - 1, cx + 6); x++) {
@@ -556,8 +585,10 @@
         yield 'street resident population';
       }
     }
-    const totals = { fauna: counts(), enemies: counts() };
-    for (const region of regions.values()) for (const field of ['fauna', 'enemies']) {
+    // Last of all, so no shared population above lost a seat to it.
+    yield* placeRequests(faunaReserves);
+    const totals = { fauna: counts(), enemies: counts(), faunaReserve: counts() };
+    for (const region of regions.values()) for (const field of ['fauna', 'enemies', 'faunaReserve']) {
       region[field].shortfall = region[field].requested - region[field].placed;
       for (const name of ['requested', 'placed', 'shortfall']) totals[field][name] += region[field][name];
     }
@@ -565,7 +596,7 @@
       faunaRequested: totals.fauna.requested, enemyRequested: totals.enemies.requested };
     return out;
   }
-  const api = { FAUNA_DENSITY, faunaCount, FAUNA_SPACING_CELLS, faunaSpacing, LAND_ENEMY_MUL, reserveVisible, landProfile, shoreProfile, variantProfile, roadProfile, resolve,
+  const api = { FAUNA_DENSITY, faunaCount, FAUNA_SPACING_CELLS, faunaSpacing, LAND_ENEMY_MUL, reserveVisible, faunaReserveVisible, landProfile, shoreProfile, variantProfile, roadProfile, resolve,
     faunaRows, pickFauna, allows, enemyRows, enemyKind, DENSITY_ROWS, densityRows, enemyDeclaration, ENEMY_PACKS, packMean, packSize, packCells, packMemberId, packTag, spawnPackSteps, populationSteps };
   root.HabitatSpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

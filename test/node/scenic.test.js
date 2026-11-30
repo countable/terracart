@@ -300,8 +300,9 @@ test('scenic: bonusMetres pays (mul − 1) on the restored metres that ARE sceni
       assert.inRange(s.save.trail.bonusM, bonus - 0.01, bonus + 0.01, 'the bonus is kept apart');
       assert.inRange(Trail.restoredMetres(s.save.trail), plain - 0.01, plain + 0.01,
         'the km chip reads the metres walked, not the ladder\'s');
-      assert.eq(s.stories.length, 1, 'the first scenic metre tells the story');
-      assert.eq(s.stories[0], 'street_scenic');
+      assert.eq(s.stories.length, 0, 'a variant\'s painting waits for a roadsign\'s Look');
+      assert.truthy(s.save.storySeen.street_scenic, 'the first scenic metre marks the promenade met');
+      assert.eq(s.flashes[0], StreetVariants.VARIANT_BY_ID.promenade.flash, 'and says its map line');
       assert.eq(s.toasts[0].text, Trail.progress(s.save.trail.metres, 0).label, 'the counter shows the ladder (the bonus in the prize)');
     });
   });
@@ -320,17 +321,20 @@ test('scenic: bonusMetres pays (mul − 1) on the restored metres that ARE sceni
         ] }] };
       const s = scene(); sweep(s, clock);
       assert.gt(s.save.trail.bonusM, 0, 'shore geography still pays a bonus');
-      assert.eq(s.stories.length, 1);
-      assert.truthy(s.stories[0] === StreetVariants.VARIANT_BY_ID.golden.story
-        || s.stories[0] === StreetVariants.VARIANT_BY_ID.snare.story, 'the restored assigned theme tells its story');
+      const { golden, snare } = StreetVariants.VARIANT_BY_ID;
+      assert.eq(s.stories.length, 0, 'no variant painting pops on a restore');
+      assert.eq(Object.keys(s.save.storySeen).filter(k => k === golden.story || k === snare.story).length, 1,
+        'the restored assigned theme is marked met');
       const meta = { tileKey: WorldGen.tileKey(0, 0), lineKey: Streets.lineKey(way, 0), mvtToM: TILE_EDGE_M / EXT };
       const direct = scene();
       direct._scenicWalkStory('shore', meta, [[TILE_EDGE_M / 2 + 1, TILE_EDGE_M / 2 + 10]]);
-      assert.eq(direct.stories[0], StreetVariants.VARIANT_BY_ID.snare.story, 'the second interval gets its own story');
+      assert.truthy(direct.save.storySeen?.[snare.story], 'the second interval is its own street');
+      assert.eq(direct.flashes[0], snare.flash);
       entry.streetIndex.lines[0].variantSegments[1].variant = null;
       const plain = scene();
       plain._scenicWalkStory('shore', meta, [[TILE_EDGE_M / 2 + 1, TILE_EDGE_M / 2 + 10]]);
-      assert.eq(plain.stories.length, 0, 'plain assigned paths do not tell an unrelated geography story');
+      assert.falsy(plain.save.storySeen, 'plain assigned paths meet no unrelated geography story');
+      assert.eq(plain.flashes.length, 0);
     });
   });
 

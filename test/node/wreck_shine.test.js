@@ -24,7 +24,7 @@
     assert.truthy(Houses.isShinyHouse(save, house), 'legacy blessed save stays shiny');
     assert.truthy(Render.buildingShines(save, house), 'legacy blessed save keeps its glow');
   }));
-  test('wreck shine: only house wreck offers produce a site light and all-renderer sparkle', () => {
+  test('wreck shine: only house wreck offers produce a site light and the shiny material, never a sparkle', () => {
     const save = {};
     let house;
     for (let i = 0; i < 1000; i++) {
@@ -43,12 +43,26 @@
       { o: fort, dx: 2, dy: 3 },
       { o: house, dx: 4, dy: 5 },
     ];
-    const sparks = Render.buildingSparkItems({ save }, items);
+    const sparks = Render.buildingShineItems({ save }, items);
     assert.eq(sparks.length, 1, 'only the marked house shines');
     assert.eq(sparks[0].id, house.id);
     assert.eq(sparks[0].dx, 4);
     assert.eq(sparks[0].dy, 5);
-    assert.truthy(sparks[0].building, 'procedural buildings retain their star under WebGL');
-    assert.includes(RENDER_SRC, 'it.glint != null || it.building');
+    assert.truthy(sparks[0].building);
+    assert.includes(RENDER_SRC, 'sparkList.filter(it => !it.building && (!canShine || it.glint != null))');
+  });
+  test('wreck shine: shining buildings wear a gilded material and a cheap band shader', () => {
+    const S = Render.SHINY_BUILDING;
+    assert.truthy(S.mix > 0 && S.mix < 1 && S.strength > 0, 'a lean, not a repaint');
+    const tint = Render.shinyBuildingSpriteTint;
+    assert.truthy(tint !== 0xffffff && (tint >> 16) >= (tint & 255), 'the sprite tint leans warm');
+    const pal = Render.shinyBuildingPalette({ wall: 0xddb49b, roof: 0xb45c3a, name: 'x' });
+    assert.eq(pal.wall, mulTint(0xddb49b, tint));
+    assert.eq(pal.name, 'x');
+    assert.includes(Render.shinyBuildingGlsl, 'vec3 shinyBuildingPaint(');
+    assert.includes(BUILDING_LOWPOLY_SRC, 'materialPipeline(scene, renderer, src._roguePalette, src._shiny)');
+    assert.includes(BUILDING_LOWPOLY_SRC, 'obj._shiny = !!recipe.shiny');
+    assert.eq((BUILDING_OVERLAY_SRC.match(/Render\.buildingShines\(scene\.save, object\)/g) || []).length, 2,
+      'wreck and restored WebGL low-poly paths both read the one predicate');
   });
 })();

@@ -866,6 +866,34 @@
     const terrain = entry.grid?.[iy * N + ix];
     return best || (terrain === WG.T.ROAD_LG ? HIGHWAY_STORY : terrain === WG.T.ROAD_MD ? BANDIT_STORY : null);
   }
+  // A STREET VARIANT'S STORY IS LOOKED AT, NOT POPPED. Walking onto or
+  // restoring a variant street never opens its painting; the street is only
+  // marked met in the story ledger (save.storySeen, which also gates the
+  // sight flash, app.js _tickStreetSight), and a roadsign's "Look" buttons
+  // open each named variant's painting (interactables.js roadsign). The old
+  // trade road and the ancient highway are road classes, not variants, and
+  // keep their first-entry story.
+  function isVariantRow(row) { return !!row && VARIANT_BY_ID[row.id] === row; }
+  function markMet(save, row) {
+    if (!save || !row?.story) return false;
+    const seen = save.storySeen = save.storySeen || {};
+    if (seen[row.story]) return false;
+    seen[row.story] = 1;
+    return true;
+  }
+  // The variants a roadsign can show, its own road first, once each.
+  function signLooks(sign) {
+    const out = [], ids = new Set();
+    for (const v of [sign?._street, ...(sign?.directions || []).map(d => d.variant)]) {
+      const row = VARIANT_BY_ID[v];
+      if (!row?.story || !row.body || ids.has(v)) continue;
+      ids.add(v); out.push(row);
+    }
+    return out;
+  }
+  function lookStory(row) {
+    return { kind: 'story', art: row.art || row.story, title: row.title, body: row.body };
+  }
   // The story row of the street at a tile cell: a Major/Medium band's own
   // road story, else the cell's variant mark. The feet's story (app.js
   // _tickStreetStory) and a road tap's name (interact.js flavor) share it.
@@ -3898,7 +3926,7 @@
     BERRY_LANE_BUSHES, BERRY_LANE_THORN_MAX, BERRY_LANE_GAP, BERRY_RUNT_STEP_M, BERRY_RUNT_CHANCE, BERRY_VARIANTS, POTTERY_GAP, POTTERY_BACK_GAP, TRADE_BARREL_GAP, TRADE_GRUNT_STEP_M, TRADE_GRUNT_CHANCE, HOUSE_BARREL_ODDS,
     HEDGE_GATE_EVERY_CELLS, HOUSE_BARRELS_MAX, HOUSE_FRONT_REACH_CELLS, HOUSE_FRONT_SPAN_CELLS, HOUSE_CRATE_SHARE, TERRAIN_VERGE_CELLS, ORCHARD_STEP_M,
     ORCHARD_MAX, TOADSTOOL_STEP_M, TOADSTOOL_MAX, MAX_VARIANT_LENGTH_M, MIN_VARIANT_LENGTH_M, LONG_ROAD_M, LONG_ROAD_SECTION_SHARE, LONG_PATCH_UNITS, sectionLimits, VARIANT_PATCH_UNITS, GOLDEN_STEP_M, BARRICADE_STEP_M, BARRICADE_MAX, BARRICADE_VERGE_MAX_CELLS, BURNED_STEP_M, BURNED_MAX, BURNED_TORCH_STEP_M, BURNED_GUARD_STEP_M, LANTERN_SPACING_DIV, HEDGE_LAMP_DENSITY, SLOW_KINDS,
-    THORNY_SHRINE_RADIUS_CELLS, THORNY_VERGE_MAX_CELLS, THORNY_CLUSTER_DENSITY, THORNY_SCATTER_CELLS, THORNY_SCATTER_DENSITY, SNARE_CHEST_TIER, DEAD_END_CRATE_TIER, DEAD_END_CRATES_PER_TILE, SNARE_TRAP_RADIUS_CELLS, SNARE_MIN_TRAPS, STREET_VARIANTS, VARIANT_BY_ID, EXTRA_ENCOUNTER_TIERS, BANDIT_STORY, HIGHWAY_STORY, roadStoryFor, roadStoryAt, streetStoryAt, streetNameAt, roadAtPoint, TAP_MIN_HALF_M, variantByCode, labelName,
+    THORNY_SHRINE_RADIUS_CELLS, THORNY_VERGE_MAX_CELLS, THORNY_CLUSTER_DENSITY, THORNY_SCATTER_CELLS, THORNY_SCATTER_DENSITY, SNARE_CHEST_TIER, DEAD_END_CRATE_TIER, DEAD_END_CRATES_PER_TILE, SNARE_TRAP_RADIUS_CELLS, SNARE_MIN_TRAPS, STREET_VARIANTS, VARIANT_BY_ID, EXTRA_ENCOUNTER_TIERS, BANDIT_STORY, HIGHWAY_STORY, roadStoryFor, roadStoryAt, streetStoryAt, isVariantRow, markMet, signLooks, lookStory, streetNameAt, roadAtPoint, TAP_MIN_HALF_M, variantByCode, labelName,
     normName, streetKey, anonKey, parishOf, sizeOfTags, isVehicleTags, variantFor, rocksFor,
     boundSectionsSteps, PATH_SECTION_MIN_M, PATH_SECTION_TARGET_M, PATH_SECTION_MAX_M, PATH_FRAGMENT_MIN_M, buildPathSectionsSteps, applyPathScenicSteps, syncPathVariants, selectionWeights, applyAffinitiesSteps, nexusExitAffinitySteps, NEXUS_EXIT_AFFINITY_M, AFFINITY_SAMPLE_M, terrainFor, paintTerrainSteps,
     homeIndexSteps, indexFor, nameVote, lineName, sampleLine, sampleLineSteps, canonicalPaths, variantAt, lineParts, displayLines, buildIndexSteps, buildIndex, areaSteps, area, suppressNexusRoadThemesSteps,

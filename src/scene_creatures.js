@@ -357,7 +357,13 @@ class SceneCreatures {
       }
       EnemySpawns.surfaceActive(this, creature);
       rememberTempleEnemy(creature);
-      if (!this._habitatPopulationVisible(creature, caughtSet, pestFree)) continue;
+      if (!this._habitatPopulationVisible(creature, caughtSet, pestFree)) {
+        // Kept for a later mode answer (app.js _revealFaunaReserveForMode): the
+        // how-to card is answered after the starter tile has spawned.
+        if (creature._faunaReserve && !caughtSet.has(creature.id))
+          (entry._hiddenFaunaReserve ||= []).push(creature);
+        continue;
+      }
       creatures.push(creature);
     }
     yield 'spawn habitat populations';
@@ -644,6 +650,7 @@ class SceneCreatures {
     const kindStr = creature.kind, at = creature._habitatSpawn;
     if ((kindStr === 'crow' || kindStr === 'raven') && pestFree && pestFree.has(at.cx, at.cy)) return false;
     if (!StreetVariants.gangVisible(creature, Difficulty.get())) return false;
+    if (!HabitatSpawns.reserveVisible(creature, Difficulty.get())) return false;
     return kindStr !== 'crow' || EnemySpawns.roll(creature.id + ':mode') < Difficulty.get().crowCountMul;
   }
 
@@ -891,7 +898,10 @@ class SceneCreatures {
       yield 'cave creature pack';
     }
     for (const c of generated) {
-      if (!caughtSet.has(c.id) && !c._legacyDefeatIds.some(id => caughtSet.has(id))) creatures.push(c);
+      // Casual's headcount (EnemySpawns.modeShowsEnemy) hides half the packs'
+      // members for this player; the generated population is unchanged.
+      if (!caughtSet.has(c.id) && !c._legacyDefeatIds.some(id => caughtSet.has(id))
+          && EnemySpawns.modeShowsEnemy(c)) creatures.push(c);
     }
     const cavePopulation = { requested: caveRequested, placed: generated.length,
       shortfall: caveRequested - generated.length, ratePer1000: EnemySpawns.caveDensityRate(depth) };

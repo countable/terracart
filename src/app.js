@@ -1949,9 +1949,11 @@ class MapScene extends Phaser.Scene {
   // One read per feet-cell change (playerToWorldCell — never the camera
   // anchor): the tile's street marks (StreetVariants.dress) and its MAJOR band
   // (entry.roadClass) say which street this is, and the first entry onto each
-  // variant, old trade road or ancient highway tells its story once per save
-  // (_storySplashOnce, keyed and painted by the row's `story` stem); a later
-  // entry after being off it for STREET_FLASH_GAP_MS gets its map line. The
+  // old trade road or ancient highway tells its story once per save
+  // (_storySplashOnce, keyed and painted by the row's `story` stem); a
+  // street variant's first entry only marks it met (its painting is a
+  // roadsign's Look). A later entry after being off it for
+  // STREET_FLASH_GAP_MS gets its map line; a variant's first entry does too. The
   // same cell says whether a Burned Row's tar pit or iron stakes are under
   // the body: `_slowHere`, which _bodyHold reads as the SLOW reason.
   _tickStreetFeet() {
@@ -2019,8 +2021,11 @@ class MapScene extends Phaser.Scene {
     if (!row) { this._streetStoryHere = null; return; }
     if (row.story === this._streetStoryHere) return;
     this._streetStoryHere = row.story;
-    const seen = this.save.storySeen && this.save.storySeen[row.story];
-    if (!seen) {
+    // A street VARIANT's painting waits at a roadsign's Look (StreetVariants
+    // .lookStory); its first entry only marks it met and says its line.
+    if (StreetVariants.isVariantRow(row)) {
+      if (StreetVariants.markMet(this.save, row)) persistSave(this.save);
+    } else if (!(this.save.storySeen && this.save.storySeen[row.story])) {
       this._storySplashOnce(row.story, { art: row.art || row.story, title: row.title, body: row.body });
       return;
     }
@@ -9514,8 +9519,9 @@ class MapScene extends Phaser.Scene {
   }
 
   // Records the chosen game mode (difficulty.js) once per save. Pre-boot
-  // onboarding picks Easy/Hard before Phaser boots and before any tile builds,
-  // so no retroactive mid-game tile/crate/greeter/trap repatching is needed.
+  // onboarding picks Casual/Adventure/Aaarrrggghhh before Phaser boots and
+  // before any tile builds, so no retroactive mid-game tile/crate/greeter/trap
+  // repatching is needed.
   chooseMode(mode) {
     if (typeof Difficulty === 'undefined' || !Difficulty.isMode(mode)) return false;
     if (Difficulty.isMode(this.save.mode)) return false;
@@ -11577,8 +11583,8 @@ installSceneMixin(MapScene, SceneStreets);
 installSceneMixin(MapScene, SceneBoss);
 
 // Pre-boot 2-screen onboarding (Title/Mode pick -> Start playing). Picking
-// Easy/Hard before Phaser starts ensures every tile, crate, greeter and trap
-// spawns directly for the chosen mode without retroactive mid-game repatching.
+// Casual/Adventure/Aaarrrggghhh before Phaser starts ensures every tile, crate,
+// greeter and trap spawns directly for the chosen mode without retroactive mid-game repatching.
 function applyPreBootMode(save, mode) {
   if (!save || typeof Difficulty === 'undefined' || !Difficulty.isMode(mode)) return false;
   if (Difficulty.isMode(save.mode)) return false;
@@ -11629,17 +11635,21 @@ function runPreBootOnboarding(launch) {
     lead.textContent = 'Your neighbourhood is the map. Walk to explore and rebuild it.';
     lead.style.cssText = 'margin:0 0 16px;color:#ddd;';
     box.append(h, lead);
-    for (const mode of [Difficulty.EASY, Difficulty.HARD]) {
+    for (const mode of (Difficulty.ORDER || Object.keys(Difficulty.PROFILES))) {
       const prof = Difficulty.PROFILES[mode];
+      if (!prof) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.dataset.mode = mode;
       const isHard = mode === Difficulty.HARD;
+      const isCasual = mode === Difficulty.CASUAL;
       btn.style.cssText = `display:block;width:100%;text-align:left;padding:12px 14px;margin-top:8px;border:0;border-radius:8px;cursor:pointer;font:700 15px var(--font-ui);`
-        + (isHard ? 'background:#c8552f;color:#fff4e6;' : 'background:var(--gold-dark,#c8a64a);color:#1a1612;');
+        + (isHard ? 'background:#c8552f;color:#fff4e6;'
+          : isCasual ? 'background:#7fbf6a;color:#1f2a17;'
+          : 'background:var(--gold-dark,#c8a64a);color:#1a1612;');
       const sub = document.createElement('span');
       sub.textContent = prof.blurb;
-      sub.style.cssText = `display:block;margin-top:3px;font:400 12px/1.35 var(--font-ui);color:${isHard ? '#ffe0cc' : '#3b3227'};`;
+      sub.style.cssText = `display:block;margin-top:3px;font:400 12px/1.35 var(--font-ui);color:${isHard ? '#ffe0cc' : isCasual ? '#2c3a22' : '#3b3227'};`;
       btn.append(prof.label, sub);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();

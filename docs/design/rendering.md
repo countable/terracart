@@ -426,12 +426,16 @@ All building wrecks share the house's broken masonry display, including locked f
 and quest castles. Castles retain their larger source footprint. `Houses.isBuildingWreck`
 owns the display verdict; active Hives and Citadels remain enemy-controlled buildings.
 House, fort and castle restoration retain separate gameplay routes.
-`Render.buildingShines` adds the existing warm shiny light and twinkle to sites
-with a `Houses.wreckOffer`; completed Blessed sites keep this glow. These visual
-marks apply only to house wrecks, never forts or castles, and never write Magic
-Hammer state or grant its price/damage effects. Procedural buildings keep their
-twinkle under WebGL because they have no billboard for the
-pre-FX shine sweep.
+`Render.buildingShines` marks Magic Hammer houses, sites with a
+`Houses.wreckOffer` and completed Blessed sites. These visual marks apply only
+to houses, never forts or castles, and never write Magic Hammer state or grant
+its price/damage effects. A shining building offers the warm shiny light but
+never the sparkle star; its cue is its material, one `Render.SHINY_BUILDING`
+row: a gilded colour lean plus a screen-space diagonal band. Low-poly meshes
+(a `BuildingMaterial…Shiny` pipeline) and authored shells apply it in their
+fragment shaders from `Render.shinyBuildingGlsl`; legacy sprites take the lean
+as a multiply tint plus Phaser's shine FX, and canvas prisms tint their palette.
+The overlay's `claimEpoch` includes the shine ledgers so a change rebuilds.
 Wrecks follow option B of the October 23 “Broken walls. Open ground” study.
 Individual 3D blocks extend inward from the old wall line, with eight-unit
 thickness, half-unit joints and one-unit clipped corners. Bays are clipped to
@@ -1464,7 +1468,8 @@ the reach rim within the existing player-light radius.
   keeps its sub-cell seat in the junction corner (`StreetSigns.cornerSeats`). The
   sign record alone owns the tap, the cell and the shadow; a tap on its drawn
   triangles from a neighbouring cell names it (`Render.tallPropHit`) and still
-  lists the headings and route names. `RENDER_SPEC.roadsign` keeps the
+  lists the headings and route names, with a Look button per named street
+  variant ([presentation](presentation.md)). `RENDER_SPEC.roadsign` keeps the
   contact-shadow flag and the sprite fallback: the post alone, baked from the
   same rows (`makeRoadSignTextures`) where the mesh path is unavailable.
 - Small-road and path vector bands carry a variant-coloured 8% tint beneath
@@ -1476,11 +1481,13 @@ the reach rim within the existing player-light radius.
   only; the surrounding influence ground is untinted.
 - Small-road and path surfaces use sparse, individually shaded cobbles with ground-revealing
   joints, the approved study's layout at two-thirds scale (`SPARSE_SCALE`: 8px
-  grid, 128px repeat). Each theme has its approved colour (a `ROAD_THEME_MIXES` theme, Way of Variety, gives each cobble one of several theme colours off its layout slot); unrestored stones retain 55% colour
+  grid, 128px repeat). Each theme has its approved colour (a `ROAD_THEME_MIXES` theme, Way of Variety, gives each cobble one of several theme colours off its layout slot); unrestored stones retain 70% colour
   saturation, while restored stones use 115% of the theme saturation, fill
   every missing cobble at the same positions, and grow 15% about their centres
-  (`REPAIRED_STONE_GROWTH`; Hedged Lane setts deepen 6→7px) for tighter joints. Unrepaired paving uses 42% overall
-  opacity and a faint 8% theme tint in its joints, with fewer surviving cobbles,
+  (`REPAIRED_STONE_GROWTH`; Hedged Lane setts deepen 6→7px) for tighter joints. Unrepaired paving uses 62% overall
+  opacity and a faint 8% theme tint in its joints; its decay reads through
+  missing pieces rather than fading — about a third of the cobbles survive (40% of formal setts),
+  with fewer surviving
   medium-road setts/dividers and large-road slate plates. Both states keep the approved Promenade light–dark contrast, except Hedged Lane,
   whose formal setts use a narrower tonal range. Its equal stones follow staggered
   courses with tight transparent joints; repairs fill the missing setts.

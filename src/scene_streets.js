@@ -517,10 +517,9 @@ class SceneStreets {
       }
     }
     if (!row) return;
-    if (!(this.save.storySeen && this.save.storySeen[row.story])) {
-      this._storySplashOnce(row.story, { art: row.art || row.story, title: row.title, body: row.body });
-      return;
-    }
+    // Every row here is a street variant: its painting waits at a roadsign's
+    // Look, so the first restore only marks it met and says its line.
+    if (StreetVariants.markMet(this.save, row)) persistSave(this.save);
     const last = (this._streetFlashAt = this._streetFlashAt || {});
     const t = performance.now();
     if (t - (last[row.story] || -Infinity) < STREET_FLASH_GAP_MS) return;

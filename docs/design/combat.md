@@ -215,7 +215,9 @@ mechanics.
   projectile targets; released slime pets are never targets.
 - Route incoming damage through `Combat.playerDamage` and armour mitigation,
   including per-hit arrow bundles. A shield potion halves the raw blow before
-  armour; difficulty multiplies the mitigated blow after armour. Armour reduces
+  armour; difficulty multiplies the mitigated blow after armour (Casual 0.5×,
+  Aaarrrggghhh 2.5×), and Casual also doubles every foe's attack interval
+  (`enemyAttackIntervalMul`, read in `creature_ai.js` `enemyAttackReady`). Armour reduces
   blows rather than increasing maximum energy. Stoneskin adds its consumable
   row's armour bonus to that same pool, including traps, potion blasts and
   ongoing damage packets. Its potion is drunk through the shared timed-buff

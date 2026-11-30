@@ -643,7 +643,8 @@ class SceneVenues {
     return null;
   }
 
-  // Mapped houses keep their footprint; open-ground cabins sit on 1 cell.
+  // Mapped houses keep their footprint; provisioned houses sit on 1 cell when
+  // the player moves in.
   _moveIntoHouse(house) {
     if (!Houses.moveIn(this.save, house)) return false;
     const { id, x, y, tier, address } = house;
