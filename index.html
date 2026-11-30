@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-3e0550dd';
+    window.__shellVersion = 'shell-45050e8c';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -728,20 +728,16 @@
       letter-spacing: 0.02em; pointer-events: none;
     }
     #depth-tag:empty, body.modal-open #depth-tag, body.booting #depth-tag { display: none; }
-    /* Tiny corner tag on the ☰ button naming the save's game mode (difficulty.js)
-       — the same gold/ember pair the how-to card's mode CTAs wear, so a glance
-       at the menu answers "which game is this" without opening it. Hidden until
-       a fresh save has actually answered the how-to card's mode question. */
+    /* The active save's difficulty sits just above the menu's metal rim. */
     .mode-badge {
-      position: absolute; right: -5px; bottom: -5px;
-      font: 700 8px var(--font-ui); letter-spacing: 0.02em;
-      padding: 1px 3px; border-radius: 4px; line-height: 1.2;
-      background: #1a1612; border: 0;
-      pointer-events: none;
+      position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+      font: 700 9px/1 var(--font-ui); letter-spacing: 0.04em;
+      padding: 2px 4px; border-radius: 4px;
+      background: #211d18; text-shadow: none; pointer-events: none;
     }
-    .mode-badge.casual { color: #7fbf6a; }
+    .mode-badge.casual { color: #a8dc94; }
     .mode-badge.easy { color: var(--gold); }
-    .mode-badge.hard { color: #c8552f; }
+    .mode-badge.hard { color: #ffac89; }
     /* Open = pressed in: the button sinks into the HUD and the panel it
        opened takes over the raised look. */
     #menu[open] summary {
@@ -1397,7 +1393,7 @@
     #howto-mode-current span { font-weight: 400; color: #bbb; }
     #howto button#howto-close[hidden] { display: none; }
   </style>
-  <link rel="stylesheet" href="css/compass_hud.css?v=80167885">
+  <link rel="stylesheet" href="css/compass_hud.css?v=229fe82c">
   <link rel="stylesheet" href="css/compass_inventory.css?v=58600cb5">
   <link rel="stylesheet" href="css/compass_panels.css?v=2d89a58a">
   <link rel="stylesheet" href="css/speech_bubbles.css?v=172e5786">
@@ -2079,6 +2075,7 @@
     (function wireModeBadge() {
       const el = document.getElementById('mode-badge');
       if (!el) return;
+      const menuButton = el.closest('summary');
       const read = () => {
         if (typeof window.__gameMode === 'function') return window.__gameMode();
         const d = readActiveSlotData();
@@ -2087,11 +2084,14 @@
       window.__paintModeBadge = function paint() {
         const m = read();
         el.hidden = !m;
-        if (!m) return;
+        if (!m) {
+          menuButton.removeAttribute('aria-description');
+          return;
+        }
         el.className = 'mode-badge ' + m;
         el.textContent = { casual: 'CASUAL', easy: 'ADV', hard: 'AARGH' }[m] || 'ADV';
         const prof = (typeof Difficulty !== 'undefined') ? Difficulty.PROFILES[m] : null;
-        el.title = prof ? prof.label : '';
+        menuButton.setAttribute('aria-description', 'Difficulty: ' + (prof?.label || el.textContent));
       };
       window.__paintModeBadge();
     })();
@@ -3440,7 +3440,7 @@
   <script src="src/scene_shops.js?v=5f6b9e8c"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_hud.js?v=218e4dcb"></script>
-  <script src="src/scene_create.js?v=7a4453a2"></script>
+  <script src="src/scene_create.js?v=5314382f"></script>
   <script src="src/scene_elevators.js?v=8b49762d"></script>
   <script src="src/scene_arena.js?v=5b2f0676"></script>
   <script src="src/scene_sky.js?v=4d74ca34"></script>

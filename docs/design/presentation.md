@@ -180,7 +180,7 @@ pixels and decorative details do not define additional tap cells.
 
 - The compass header aligns menu, a memories/books window and compact distance meter
   capped at 84 pixels wide beside a 72-pixel energy dial at the top right. The menu is
-  46 pixels tall; the shared memories/books window gives these controls more room. A 26-pixel coin with a cast shadow and its
+  46 pixels tall. A small label above it shows the active save’s chosen difficulty. A 26-pixel coin with a cast shadow and its
   white inline count sit at the far right, with a seven-pixel gap below the energy dial. The tutorial
   sits at the top of the screen as a compact Dragon Spirit portrait and speech
   bubble, with the normal gold primary “Got it” action beside its copy. Header

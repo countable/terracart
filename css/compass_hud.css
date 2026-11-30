@@ -23,7 +23,7 @@ body.compass-hud #energy-label {position:relative;font:bold 12px var(--font-ui);
 .compass-energy-needle {position:absolute;left:calc(50% - 1.5px);bottom:17px;width:3px;height:25px;background:#f6e4a3;transform-origin:bottom;transform:rotate(var(--energy-angle,0deg));border-radius:2px;box-shadow:0 0 2px #192e36;}
 body.compass-hud #menu {left:calc(var(--phone-left,0px) + 10px);top:16px;z-index:8;}
 body.compass-hud #menu summary {width:44px;height:44px;background:linear-gradient(#f5e6ae,#baa05a);border:3px ridge #d7c48a;border-radius:50%;font:26px var(--font-ui);color:#54451f;box-shadow:0 2px 5px #31444a;}
-body.compass-hud #mode-badge,body.compass-hud #mp-btn {display:none!important;}
+body.compass-hud #mp-btn {display:none!important;}
 /* A stationary, unpadded overlay between the direction lock and purse. */
 body.compass-hud #status-row {top:max(92px,calc(var(--compass-map-top) + 20px));}
 body.compass-hud #objective {z-index:9;}
@@ -258,7 +258,7 @@ body.compass-hud #compass-knowledge-display .mem-unspent::before,
 body.compass-hud #compass-knowledge-display .mem-unspent::after {content:none;}
 
 /* Equal responsive gaps include the menu; the memory window takes spare width. */
-body.compass-hud {--compass-hud-top:8px;--compass-top-gap:clamp(8px,calc((var(--compass-map-size) - 320px) * .1 + 8px),18px);--compass-menu-top:21px;--compass-menu-height:46px;}
+body.compass-hud {--compass-hud-top:8px;--compass-top-gap:clamp(8px,calc((var(--compass-map-size) - 320px) * .1 + 8px),18px);--compass-menu-top:calc(21px + env(safe-area-inset-top, 0px));--compass-menu-height:46px;}
 body.compass-hud #hud-row {
   top:var(--compass-hud-top);left:calc(var(--phone-left,0px) + 8px + var(--compass-map-size) * .12 + var(--compass-top-gap));
   right:calc(var(--phone-right,0px) + 8px);

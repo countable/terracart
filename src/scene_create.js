@@ -1342,6 +1342,7 @@ class SceneCreate {
     // null until a choice is made, which is what makes the card ask.
     window.__gameMode = () => (Difficulty.isMode(this.save.mode) ? this.save.mode : null);
     window.__chooseMode = (mode) => this.chooseMode(mode);
+    window.__paintModeBadge?.();
 
     // First arrival in the world — show the how-to card over the live map, so
     // the reach bubble it points at is visible behind it (the Spirit's
