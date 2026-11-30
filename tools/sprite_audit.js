@@ -298,6 +298,8 @@ const SHEETS = {
   apple_tree:    { file: 'assets/Objects/Approved/apple_tree.png',         fw: 32, fh: 48, frames: [0, 2, 4, 8], crownFrame: 4 },
   worldpeach_tree:    { file: 'assets/Objects/Approved/peach_tree.png',         fw: 32, fh: 48, frames: [0, 2, 3, 4], crownFrame: 3 },
   beehive:       { file: ASSETS.beehive.path, fw: 16, fh: 16, frames: [0] },
+  hive_mushroom: { file: ASSETS.hive_mushroom.path, fw: 96, fh: 96, frames: [0] },
+  hive_road:     { file: ASSETS.hive_road.path, fw: 96, fh: 96, frames: [0, 1, 2, 3, 4] },
   waystone:      { file: ASSETS.waystone.path, fw: 16, fh: 16, frames: [0, 1] },
   // Authored tier frames each carry their own measured alpha bounds.
   chest:         { file: ASSETS.chest.path, fw: 16, fh: 16, frames: [0, 1, 2, 3, 4, 5, 6] },

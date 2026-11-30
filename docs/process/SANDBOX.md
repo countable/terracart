@@ -73,10 +73,10 @@ the live whirlwind movement and contact handlers and is removed underground.
 and mobile, including expiry and reset.
 
 `bee-hive` supplies the daily syrup harvest and its hostile bee defenders.
-`mushroom-hive` supplies an active Mushroom House: stay nearby for its normal
-one-minute births, destroy it with combat, then restore the wreck. Reloading
-fixtures resets these two hives, their daily harvest and defeated offspring;
-other-world hive progress and service cooldowns remain intact.
+`mushroom-hive` starts beside the Mushroom House in the hive display. The
+two rows hold all six roadside designs. Stay nearby for a one-minute spawn,
+destroy a hive with your weapon, then restore the wreck. Reloading fixtures
+resets these hives, their offspring and the bee hive’s daily harvest.
 Run `python3 tools/probe_sandbox_hazards.py --case bee-hive --case mushroom-hive`
 to exercise harvest, defenders, spawning, melee, restoration and reset in Chromium.
 
@@ -193,7 +193,7 @@ Band 5  RECREATION       PARK/PARK PATH · PLAYGROUND · PITCH · CASTLE/FORT ·
 Band 6  NEW MECHANICS    STREETS · ZONES/MEADOW/CRATER · RESTORATION/ENCOUNTERS · QUARRY/RUINS
 Band 7  COMBAT           SWOOP · TRAPS · LUNGE · THEFT · FLEE · ENGULF
                         SPLIT · BREATH · BLAST · ELITE · POSSESSED · ASCENDANT
-                        HIVES: DAILY HONEY · MUSHROOM HOUSE
+                        HIVES: DAILY HONEY · SIX ROADSIDE HIVES
 ```
 
 The footprint is 91 x 126 cells, about 637 m x 882 m at 7 m per cell.

@@ -1245,6 +1245,19 @@ Render.hiveLabel = (o, scene) => {
   const spec = Render.hiveSpec(o, scene);
   return spec ? `${spec.name} · ${Math.ceil(Hives.health(scene.save, o))}/${spec.hp} HP` : null;
 };
+function houseSpriteScale(scene, house, width, role, hive) {
+  return houseArtScale(house.area, width, role, scene.cellM, CELL_PX) * (hive?.artScale || 1);
+}
+Render.combatHealthAnchor = (scene, target, feet) => {
+  if (!target.hive) return { ...feet, lift: SpriteLayout.creatureHealthBarTop(target.kind, SpriteLayout.creatureInstScale(target)) };
+  // The killing blow still shows over the occupied building as it turns back into a wreck.
+  const hive = Hives.KINDS[target.hive], frame = scene.textures.get(hive.texture).get(hive.frame);
+  const foot = _houseFootPx(target);
+  const scale = houseSpriteScale(scene, target, frame.width, 'wreck', hive);
+  const artTop = SpriteLayout.ART_BOUNDS[`${hive.texture}:${hive.frame}`]?.minY || 0;
+  return { x: feet.x + foot.x, y: feet.y + foot.y,
+    lift: (artTop - frame.height) * scale - SpriteLayout.HEALTH_BAR_GAP - SpriteLayout.HEALTH_BAR_H };
+};
 // Site offers and restored shiny (Magic Hammer / blessed) houses share one
 // cue: natural building colours, the warm shiny light, and rising golden pixel
 // motes (Render.BUILDING_SHINE_MOTES), never the floating sparkle star or
@@ -1335,7 +1348,7 @@ Render.spriteTint = function spriteTint(o, scene, textureKey) {
     // Appearance already resolved the owner's role and selected this texture.
     // Read that result rather than resolving house ownership a second time.
     const baked = typeof ASSETS !== 'undefined' && ASSETS[textureKey]?.unclaimedArt;
-    if (!baked) tint = mulTint(tint, UNCLAIMED_SPRITE_TINT);
+    if (!baked && !(o.hive && Render.hiveSpec(o, scene))) tint = mulTint(tint, UNCLAIMED_SPRITE_TINT);
   }
   return tint;
 };
@@ -5616,8 +5629,7 @@ const { RENDER_SPEC, resolveAppearance, _houseRole, _houseKey, _houseScale, _hou
   // A live hive draws at its own row's `artScale` over the footprint fit
   // (Hives.KINDS), so its seat, label and tap bounds all follow the art.
   const _houseScale = (o, scene, pass) =>
-    houseArtScale(o.area, _houseFrameW(o, scene, pass), _houseRole(o, scene, pass), scene.cellM, CELL_PX)
-      * (Render.hiveSpec(o, scene)?.artScale || 1);
+    houseSpriteScale(scene, o, _houseFrameW(o, scene, pass), _houseRole(o, scene, pass), Render.hiveSpec(o, scene));
   // Where a house's art stands, game px from its anchor cell's centre: the
   // centre of mass of its footprint (worldgen footprintFootOffset, in cells).
   // A house with no recorded footprint stands on its anchor cell's centre.

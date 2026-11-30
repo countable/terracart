@@ -7,15 +7,59 @@
   // swing from any neighbouring cell, diagonals included, lands. `artScale`
   // multiplies the drawn size over the house's footprint fit (render.js
   // _houseScale).
+  function colony(name, enemy, texture, frame, artScale = 1) {
+    return Object.freeze({ name, enemy, texture, frame, artScale, hp: 120,
+      intervalMs: 60000, maxAlive: 4, bodyCells: 1 });
+  }
   const KINDS = Object.freeze({
-    mushroom: Object.freeze({ name: 'Mushroom House', texture: 'hive_mushroom', frame: 0,
-      hp: 120, enemy: 'mushroom_monster', intervalMs: 60000, maxAlive: 4, bodyCells: 1, artScale: 1.3 }),
-    goblin: Object.freeze({ name: 'Goblin Hive', texture: 'house', frame: 'front',
-      hp: 120, enemy: 'goblin_runt', intervalMs: 60000, maxAlive: 4, bodyCells: 1 }),
+    mushroom: colony('Mushroom House', 'mushroom_monster', 'hive_mushroom', 0, 1.3),
+    goblin:   colony('Goblin Hive', 'goblin_runt', 'house', 'front'),
+    briar:    colony('Briar Nursery', 'plant', 'hive_road', 0),
+    kiln:     colony('Cinder Kiln', 'fire_slime', 'hive_road', 1),
+    barrow:   colony('Wayside Crypt', 'skeleton', 'hive_road', 2),
+    stockade: colony('Goblin Stockade', 'goblin_runt', 'hive_road', 3),
+    hideout:  colony('Tollhouse Hideout', 'thief', 'hive_road', 4),
   });
   const CONFIG = Object.freeze({ activeCells: 24, spawnRadiusCells: 4, spawnClearanceCells: .7, observeMs: 1000, maxFrameMs: 100 });
+  // Older Toadstool Lanes could create a house even when no mapped wreck
+  // existed. Its ID records the original tile and cell. These IDs can no
+  // longer be minted, so index the player's retained sites once per save.
+  const legacySitesBySave = new WeakMap();
+  function restoreLegacyHouses(scene, entry, tx, ty) {
+    const save = scene.save, W = root.WorldGen;
+    let tiles = legacySitesBySave.get(save);
+    if (!tiles) {
+      tiles = new Map();
+      const ids = new Set([save.starterShopId]);
+      for (const id in save.restoredHouses) if (save.restoredHouses[id]) ids.add(id);
+      for (const id in save.hives) if (save.hives[id]?.hp === 0) ids.add(id);
+      for (const id of ids) {
+        const match = /^street_hive_(-?\d+)_(-?\d+)_(\d+)_(\d+)$/.exec(id);
+        if (!match) continue;
+        const [, x, y, ix, iy] = match;
+        const key = W.tileKey(Number(x), Number(y));
+        if (!tiles.has(key)) tiles.set(key, []);
+        tiles.get(key).push({ id, ix: Number(ix), iy: Number(iy) });
+      }
+      legacySitesBySave.set(save, tiles);
+    }
+    const sites = tiles.get(W.tileKey(tx, ty));
+    if (!sites) return;
+    const frame = W.tileFrame(entry, tx, ty, scene.tileEdgeM);
+    const existing = new Set(entry.objects.map(o => o.id));
+    const houses = [];
+    for (const { id, ix, iy } of sites) {
+      if (existing.has(id) || !frame.inTile(ix, iy)) continue;
+      const { x, y } = frame.centre(ix, iy);
+      houses.push(W.makeObject('house', x, y, id, { tier: W.T.BUILDING, area: frame.cellM ** 2, playerOwned: true }));
+    }
+    if (!houses.length) return;
+    entry.objects = entry.objects.concat(houses);
+    root.SpawnOwnership.reconcileEntry(scene, entry, houses);
+  }
   function isActive(save, house) {
     return !!(save && house?.kind === 'house' && KINDS[house.hive]
+      && (house.hiveRoll == null || house.hiveRoll < root.Difficulty.of(save).roadHiveShare)
       && root.Houses.isHouseWreck(save, house) && !root.Houses.isClaimedKey(save, house.id)
       && !root.SpawnOwnership?.isProtected(house, save)
       && save.hives?.[house.id]?.hp !== 0);
@@ -26,22 +70,24 @@
     return Number.isFinite(hp) ? clamp(hp, 0, max) : max;
   }
   function meleeReachPadM(house, cellM) { return (KINDS[house?.hive]?.bodyCells || 0) * cellM; }
-  // The active hives the last observation found near the player: what the
-  // auto-melee lane may swing at when no foe stands in reach.
+  // Weapon targeting reuses the last local observation between simulation ticks.
   function nearby(scene) {
-    return (scene._hives?.near || []).filter(house => isActive(scene.save, house));
+    return (scene._hives?.near || []).filter(house =>
+      (house.depth || 0) === (scene.depth || 0) && isActive(scene.save, house));
   }
   function record(save, house) {
     return (save.hives ||= {})[house.id] ||= { hp: KINDS[house.hive].hp, serial: 0 };
   }
-  // The ordinary player swing supplies its already calculated damage. Return
+  // The weapon supplies its already calculated damage. Return
   // whether this blow destroyed the hive, leaving the original wreck intact.
   function damage(scene, house, amount) {
     if (!isActive(scene.save, house) || !(amount > 0) || !Number.isFinite(amount)) return false;
     const state = record(scene.save, house);
     const before = health(scene.save, house);
     state.hp = Math.max(0, before - amount);
-    scene._popDamageNumber?.(house, before - state.hp);
+    house._hurtUntilT = performance.now() + SpriteLayout.HEALTH_BAR_MS;
+    const visibleDamage = Math.ceil(before) - Math.ceil(state.hp);
+    if (visibleDamage) scene._popDamageNumber?.(house, visibleDamage);
     if (!state.hp) {
       scene._hives?.clocks.delete(house.id);
       scene.flashAtWorld?.('Hive cleared. Restore wreck.', house.x, house.y);
@@ -138,5 +184,6 @@
     // Unloaded and distant hives start a fresh minute when visited again.
     for (const id of state.clocks.keys()) if (!seen.has(id)) state.clocks.delete(id);
   }
-  root.Hives = { KINDS, CONFIG, isActive, active: isActive, health, damage, living, spawn, tick, meleeReachPadM, nearby };
+  root.Hives = { KINDS, CONFIG, isActive, active: isActive, health, damage, living, spawn, tick, meleeReachPadM, nearby,
+    restoreLegacyHouses };
 })(globalThis);

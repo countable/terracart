@@ -6,7 +6,7 @@
   const entries = [
     { id: 'cave-rock', label: 'L2 mining and flint', scene: 'ROCK', depth: 2 },
     { id: 'flint-field', label: 'Flint Field', scene: 'FLINT_FIELD' },
-    { id: 'hives', label: 'Bee hive and mushroom house', scene: 'HIVES' },
+    { id: 'hives', label: 'Bee hive and six roadside hives', scene: 'HIVES' },
     { id: 'bee-hive', label: 'Daily honey and defenders', scene: 'HIVES', sub: 'DAILY HONEY' },
     { id: 'mushroom-hive', label: 'Mushroom house spawning and clearing', scene: 'HIVES', sub: 'MUSHROOM HOUSE' },
     { id: 'services', label: 'Service counters', scene: 'SERVICES' },

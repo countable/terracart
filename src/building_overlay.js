@@ -498,7 +498,7 @@
   function claimEpoch(scene) {
     const s = scene.save || {};
     const n = (o) => (o ? (Array.isArray(o) ? o.length : Object.keys(o).length) : 0);
-    return [!!scene._headingUp, scene.game?.renderer?.type, Render.buildingArtStyle, scene.buildingRoofVariant, scene.buildingRoofDetail, scene.buildingStoreys].join(':') + ',' + n(s.restoredHouses) + ',' + n(s.unlockedForts) + ',' + n(s.claimedCastles)
+    return [s.mode, !!scene._headingUp, scene.game?.renderer?.type, Render.buildingArtStyle, scene.buildingRoofVariant, scene.buildingRoofDetail, scene.buildingStoreys].join(':') + ',' + n(s.restoredHouses) + ',' + n(s.unlockedForts) + ',' + n(s.claimedCastles)
       // The shine ledgers too: a shining house wears its own material (Render.buildingShines).
       + ',' + JSON.stringify([s.restoredHouses, s.restoredCastles, s.shopLines, s.shopTiers, s.bookshopId, s.petshopId, s.starterBlacksmithId, s.shinyHouses, s.wreckOffers])
       + ',' + Object.keys(s.hives || {}).filter(id => s.hives[id].hp === 0).sort().join('|')

@@ -55,6 +55,7 @@
       // same seats, that hard meets first. null = no cap (the world's own
       // figure, up to LAIR_MAX_PER_STRUCTURE).
       lairGuardMax: 2,
+      roadHiveShare: 1 / 40,
       // THE QUIET HOME: a garrison guard of anything but the plain slime
       // whose ruin sits within this many metres of this player's start is
       // hidden for them (EnemySpawns.surfaceActive — the same per-player
@@ -131,6 +132,7 @@
       starterCrates: false,
       pestAmnesty: false,
       cropPests: true,          // deer are dispatched to your field, once an hour
+      roadHiveShare: 1 / 20,
       lairGuardMax: null,       // no group cap: a maxed castle wakes its whole ten
       quietHomeM: 0,            // no quiet home: a fort by the trailer is held for you too
       // FARMING BREAKS EVEN ON HARD (owner, Oct 2026): a seed bought at an
@@ -172,6 +174,7 @@
   PROFILES[CASUAL] = {
     ...PROFILES[EASY],
     id: CASUAL,
+    roadHiveShare: 1 / 100,
     label: 'Casual',
     blurb: 'Guided steps, fewer and gentler foes, more animals.',
     incomingDamageMul: PROFILES[EASY].incomingDamageMul * 0.5,

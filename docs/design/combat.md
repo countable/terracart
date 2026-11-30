@@ -50,17 +50,20 @@ mechanics.
   zone rolls for these encounters.
 
 - Hives are wrecks occupied by a hostile building. `Hives.KINDS`
-  owns their HP, sprite (with its `artScale` over the footprint fit) and spawning rules. The Mushroom House has 120 HP
-  and births one Mushroom Monster per foreground minute, up to four living
-  children per house. L3 Goblin Hives use the same health, interval and cap,
-  emitting the weak Goblin Runt used by street grunt gangs. Births obey the ordinary
+  owns their HP, sprite, footprint scale and enemy species. Each surface hive
+  has 120 HP and spawns one enemy per foreground minute, up to four living
+  offspring per house. L3 Goblin Hives use the same rules and spawn Goblin Runts.
+  Births obey the ordinary
   enemy spawn gate and live collision checks, including clearance from the player. Only nearby, loaded
   hives on the current floor advance; changing floors or leaving the area restarts
   the minute, and background time never produces catch-up waves.
   Player swings use their ordinary weapon damage and cooldown. Reach is
   measured to the house's body (`bodyCells`, `Hives.meleeReachPadM`), so any
   neighbouring cell, diagonals included, can strike it; with no foe at arm's
-  length the auto-melee lane swings at a nearby active hive (`Hives.nearby`). Damage and
+  length the auto-melee lane swings at a nearby active hive (`Hives.nearby`).
+  Bow, staff and musket fire use the same aim, range, ammunition and projectile
+  collision rules against hives as against mobile foes. Friendly damaging shots
+  and their blasts can hit the house. Status-only throws pass through it. Damage and
   destruction persist in `save.hives`; zero HP reveals the original repairable
   wreck permanently. Existing children remain after the house falls. Claimed,
   restored and player-owned houses cannot activate. Birth serials are saved so

@@ -269,11 +269,13 @@ class SceneShops {
     // rapid double-taps can't stack two modals or stale closures.
     if (document.getElementById('offer-modal')) return;
     if (typeof Hives !== 'undefined' && Hives.active(this.save, house)) {
-      if (!Gear.meleeActive(this.save)) this.flash('Equip a melee weapon.', sx, sy);
-      else if (!this.startCombat(house)) {
+      if (!Gear.meleeActive(this.save)) {
+        const hiveLabel = Render.hiveLabel(house, this);
+        this.flash(hiveLabel, sx, sy);
+      } else if (!this.startCombat(house)) {
         const { x, y } = playerWorldM(this);
         if (!Combat.inMeleeReach(house.x, house.y, x, y, this.cellM, Gear.activeWeapon(this.save),
-          Hives.meleeReachPadM(house, this.cellM))) this.flash(`Step up to the ${Hives.KINDS[house.hive].name} to strike it.`, sx, sy);
+          Hives.meleeReachPadM(house, this.cellM))) this.flash('Move closer to strike the hive', sx, sy);
       }
       return;
     }

@@ -284,7 +284,8 @@ test('sandbox coverage: current restoration choices and repeatable wrecks use re
   Sandbox.seedHouseState(save, entry);
   const houses = entry.objects.filter(o => o.kind === 'house');
   const wrecks = houses.filter(o => o._sandboxWreck);
-  assert.eq(wrecks.length, 3, 'two restoration controls and the mushroom hive wreck');
+  assert.eq(wrecks.filter(o => !o.hive).length, 2, 'two restoration controls');
+  assert.eq(wrecks.filter(o => o.hive).length, 6, 'six roadside hive wrecks');
   for (const house of houses.filter(o => o.tier === 9 && !o._sandboxWreck)) {
     assert.eq(typeof save.restoredHouses[house.id], 'string');
     if (house._sandboxBuild?.includes(':')) {

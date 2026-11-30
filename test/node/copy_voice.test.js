@@ -246,6 +246,7 @@ test('map copy: nothing else reaches flash() through a variable unmeasured', () 
     'Macros',                          // Macros.waitLine — every recurring row's prefix, measured below
     'row',                             // a page stone's `read` line, measured below
     'itemName', 'fav', 'Pets', 'foeName', // the creature tap's name / favourite / offer lines, measured below
+    'hiveLabel',                       // the name and HP of each hive, measured below
     'street',                          // a road tap's street title, measured below
     'zone',                            // a ground tap's zone variant name, measured below
     'TAP_RELIGHT_FRESH_LINE',          // a road tap on freshly lit lamps, measured below
@@ -258,6 +259,14 @@ test('map copy: nothing else reaches flash() through a variable unmeasured', () 
   const unknown = [...seen].filter((v) => !known.has(v));
   assert.eq(unknown.length, 0,
     'flash fed from an unmeasured variable: ' + unknown.join(', '));
+});
+
+test('map copy: every hive name and full health fit a map line', () => {
+  for (const hive of Object.keys(Hives.KINDS)) {
+    const text = Render.hiveLabel({ kind: 'house', tier: 9, id: hive, hive }, { save: {} });
+    assert.truthy(text);
+    assert.lte([...text].length, MAP_MSG_MAX, text);
+  }
 });
 
 test('map copy: a road tap on freshly lit lamps fits a map line', () => {

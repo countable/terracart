@@ -71,6 +71,17 @@
     assert.falsy(HomeVariant.allows(s, object('ambient')));
     assert.truthy(HomeVariant.allows(s, kept[4]));
   });
+  test('Home variant: roadside hive becomes an ordinary mapped wreck only for this Home', () => {
+    const s = scene(), e = entry();
+    const house = (id, x, y) => object(id, x, y, { kind: 'house', tier: 9, hive: 'kiln', hiveRoll: 0 });
+    e.genObjects = [house('beside_home', 105, 105), house('out_on_the_road', 185, 185)];
+    e.objects = e.genObjects.slice();
+    HomeVariant.apply(s, e, 0, 0);
+    assert.eq(e.objects[0].id, 'beside_home');
+    assert.eq(e.objects[0].hive, undefined);
+    assert.eq(e.genObjects[0].hive, 'kiln');
+    assert.eq(e.objects[1].hive, 'kiln');
+  });
   test('Home variant: clears all live content streams and overlapping multi-cell footprints', () => {
     const s = scene(), e = entry();
     const wide = object('wide', 155, 105, { _footprintCells: { width: 3, height: 1 } });

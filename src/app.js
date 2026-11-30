@@ -614,11 +614,6 @@ const STARTER_STASH = [
   { id: 'rope', qty: 1 }, { id: 'trap_disarm_kit', qty: 1 },
 ];
 const STARTER_STASH_R_CELLS = [8, 16];
-// How long a wounded enemy keeps its floating health bar after the last hit.
-// A bow shot lands from clear across the screen, so without this the only
-// feedback for a hit would be the foe eventually vanishing — but a bar that
-// never faded would clutter a cave full of monsters you shot once.
-const ENEMY_HEALTH_RING_MS = 4000;
 // Damage numbers are throttled per foe: a fight can land more than one blow in
 // a moment (a melee swing and an arrow arriving together, a piercing bolt
 // crossing a pack), so damage accumulates between beats and pops as one
@@ -4015,9 +4010,15 @@ class MapScene extends Phaser.Scene {
     } else {
       WorldGen.forEachItemNear('creatures', pcTick.tx, pcTick.ty, considerCreature);
     }
+    // Hostile buildings share the weapon target list. Potion targets stay
+    // creatures, and hives retain their own health and defeat ledger.
+    for (const house of Hives.nearby(this)) {
+      if (explosiveTargets) explosiveTargets.push(house);
+      if (Math.abs(house.x - px) <= halfSpanM && Math.abs(house.y - py) <= halfSpanM) enemies.push(house);
+    }
 
     const visibleEnemies = typeof Visibility === 'undefined' ? enemies
-      : enemies.filter(c => !Visibility.hidden(this, c.x, c.y));
+      : enemies.filter(c => !Visibility.hidden(this, c.x, c.y, !!c.hive));
     if (!Conditions.meleeOnly(this.save)) DragonStory.tick(this, now, px, py, visibleEnemies);
     const relics = Gear.effectiveRelics(this.save);
     const activeWeapon = Gear.activeWeapon(this.save);
@@ -4231,21 +4232,12 @@ class MapScene extends Phaser.Scene {
     if (!Combat.playerDowned(this.save.energy) && !Conditions.attacksBlocked(this.save) && Gear.meleeActive(this.save) && !this._workProgress && !this._repairWork) {
       let best = null, bestD2 = Infinity;
       for (const c of visibleEnemies) {
-        // ARM'S LENGTH, not the lit reach (Combat.MELEE_REACH_CELLS): a sword
-        // swings as far as a monster bites and no further.
-        if (!Combat.inMeleeReach(c.x, c.y, px, py, this.cellM, Gear.activeWeapon(this.save))) continue;
+        // Give a foe in striking range priority over a stationary hive.
+        if (c.hive && best && !best.hive) continue;
+        const pad = c.hive ? Hives.meleeReachPadM(c, this.cellM) : 0;
+        if (!Combat.inMeleeReach(c.x, c.y, px, py, this.cellM, Gear.activeWeapon(this.save), pad)) continue;
         const d2 = (c.x - px) * (c.x - px) + (c.y - py) * (c.y - py);
-        if (d2 < bestD2) { bestD2 = d2; best = c; }
-      }
-      // No foe at arm's length: an active hive (a mushroom house) beside the
-      // player takes the swing, measured to its body (Hives.meleeReachPadM).
-      if (!best && typeof Hives !== 'undefined') {
-        for (const house of Hives.nearby(this)) {
-          if (!Combat.inMeleeReach(house.x, house.y, px, py, this.cellM, Gear.activeWeapon(this.save),
-            Hives.meleeReachPadM(house, this.cellM))) continue;
-          const d2 = (house.x - px) * (house.x - px) + (house.y - py) * (house.y - py);
-          if (d2 < bestD2) { bestD2 = d2; best = house; }
-        }
+        if (d2 < bestD2 || (best?.hive && !c.hive)) { bestD2 = d2; best = c; }
       }
       if (best) this.startCombat(best, { auto: true });
     }
@@ -4526,11 +4518,11 @@ class MapScene extends Phaser.Scene {
   _shotCanHit(target, shot) {
     if (Combat.isPacified(target) || Combat.isPacified(shot._sourceGuard)) return false;
     if (Combat.isConcealed(target)) return false;
-    if (shot.potionId) return target.id !== 'player';
+    if (shot.potionId) return !target.hive && target.id !== 'player';
     // Recheck at impact: an earlier flower in this same frame may have changed
     // the source's or target's allegiance since the target lists were built.
     if (shot._sourceGuard && shot.hostile === Combat.isCharmed(shot._sourceGuard)) return false;
-    if (!shot.hostile) return Combat.isEnemy(target);
+    if (!shot.hostile) return target.hive ? !shot.effect && shot.damage > 0 && Hives.isActive(this.save, target) : Combat.isEnemy(target);
     if (target.kind === 'npc') return !NPC.isDormant(target) && NPC.canTarget(this, target);
     return target.id === 'player' || Combat.isCharmed(target);
   }
@@ -4549,6 +4541,7 @@ class MapScene extends Phaser.Scene {
   }
 
   _friendlyShotHitsEnemy(target, shot) {
+    if (target.hive) return Hives.damage(this, target, shot.damage);
     if (!Combat.isEnemy(target)) return false;
     if (shot.projectile === 'fireball' && Conditions.fireImmune(target)) return false;
     if (shot.effect === 'sleep') return Combat.applySleep(target, Date.now());
@@ -5063,11 +5056,12 @@ class MapScene extends Phaser.Scene {
     const now = performance.now();
     for (const c of enemies) {
       if (!c._hurtUntilT || now >= c._hurtUntilT) continue;
+      const hpFraction = c.hive ? Hives.health(this.save, c) / Hives.KINDS[c.hive].hp : Combat.hpFraction(c);
+      if (hpFraction <= 0) continue;
       const feet = this.worldMetersToScreen(c.x, c.y);
-      const screen = HeadingUp.toOverlayPt(this, feet.x, feet.y,
-        SpriteLayout.creatureHealthBarTop(c.kind, SpriteLayout.creatureInstScale(c)));
-      this._drawEnemyHealthBar(g, Math.round(screen.x), Math.round(screen.y),
-        Combat.hpFraction(c), 0.62);
+      const anchor = Render.combatHealthAnchor(this, c, feet);
+      const screen = HeadingUp.toOverlayPt(this, anchor.x, anchor.y, anchor.lift);
+      this._drawEnemyHealthBar(g, Math.round(screen.x), Math.round(screen.y), hpFraction, 0.62);
     }
   }
 
@@ -5114,15 +5108,16 @@ class MapScene extends Phaser.Scene {
   _popCreatureText(c, text, color, tier = 'damage') {
     if (!this.add) return;                       // headless / teardown guard
     const screen = this.worldMetersToScreen(c.x, c.y);
+    const anchor = Render.combatHealthAnchor(this, c, screen);
     // Small horizontal scatter so back-to-back numbers (a bow hit landing
     // mid-swing) read as separate hits instead of overprinting — which is
     // also why it does NOT stack: a lift would undo the scatter.
     const jitter = Math.round((Math.random() - 0.5) * 10);
-    const x = Math.round(screen.x) + jitter;
-    const y = Math.round(screen.y) + Math.round(SpriteLayout.creatureHealthBarTop(c.kind, SpriteLayout.creatureInstScale(c))) - 3;
+    const x = Math.round(anchor.x) + jitter;
+    const y = Math.round(anchor.y) + Math.round(anchor.lift) - 3;
     // Clip to the map viewport like every other world-anchored layer.
     this._toast(text, {
-      tier, color, x, y, anchor: screen, stack: false,
+      tier, color, x, y, anchor, stack: false,
       mask: this.enemyHealthGfx?.mask,
     });
   }
@@ -5176,7 +5171,7 @@ class MapScene extends Phaser.Scene {
     // of that test — homeWorldPos, HOME_R, Combat.isEnemy — for the case where
     // the ward was a bare radius and only a blow could extend it.
     const now = performance.now();
-    c._hurtUntilT = now + ENEMY_HEALTH_RING_MS;
+    c._hurtUntilT = now + SpriteLayout.HEALTH_BAR_MS;
     // Damage numbers. Accumulate-and-beat rather than pop-per-call: a shot
     // arrives as one whole payload, but the melee wheel calls this every
     // frame with a fraction of a point — see DMG_POPUP_BEAT_MS. The kill blow

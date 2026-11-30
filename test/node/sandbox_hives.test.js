@@ -21,6 +21,7 @@
 
   test('sandbox hives: authored mushroom house spawns, clears and restores through live systems', () => fixture((s, e, h, bee) => {
     assert.eq(bee.kind, 'hive');
+    assert.eq(e.objects.filter(o => o.hive).map(o => o.hive).sort().join(), 'barrow,briar,hideout,kiln,mushroom,stockade');
     assert.eq(SandboxDestinations.find('bee-hive').scene, 'HIVES');
     assert.eq(SandboxDestinations.find('mushroom-hive').scene, 'HIVES');
     Sandbox.seedHouseState(s.save, e);

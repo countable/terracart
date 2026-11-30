@@ -31,6 +31,18 @@
   }
   const foe = (id, x) => ({ id, kind: 'slime', x, y: 0 });
 
+  test('melee: a nearby hive takes the swing once mobile foes leave weapon reach', () => {
+    const s = scene(), hive = { kind: 'house', hive: 'mushroom', id: 'occupied-house', tier: 9, x: 10, y: 10 };
+    const enemy = foe('approaching', 4);
+    tick.call(s, [enemy, hive], 0, 0);
+    assert.eq(s.hits[0].c, enemy);
+    assert.eq(Hives.health(s.save, hive), Hives.KINDS.mushroom.hp);
+    now = s._nextBlowT;
+    enemy.x = 60;
+    tick.call(s, [enemy, hive], 0, 0);
+    assert.lt(Hives.health(s.save, hive), Hives.KINDS.mushroom.hp, 'melee reaches the building body diagonally');
+  });
+
   test('melee: each strike is immediate and never creates a work item or movement hold', () => {
     const s = scene(), a = foe('a', 3);
     assert.truthy(s.startCombat(a));

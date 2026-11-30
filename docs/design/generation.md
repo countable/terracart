@@ -1528,16 +1528,23 @@ Higher-priority placements and their access space take precedence in this order:
    piers and other land-access exclusions keep their paint. Nexus variants
    override road variants where they overlap; the physical road and its
    safety restrictions remain intact.
-   Road rows can declare `hives` (kind, count and nearby wreck reach).
-   Toadstool Lane requests one mushroom house per street key and tile;
-   fragments share that budget. Before ordinary verge dressing, legal
-   off-road enemy seats identify nearby ordinary tier-9 wrecks in the same
-   corridor. Selected wrecks retain their identity and footprint; when none
-   is suitable, a legal empty verge cell receives a sprite-based house with
-   a tile/cell identity. Specialty buildings and Nexus-owned buildings are
-   excluded. Generation preserves the original cave substrate records, and
-   runtime hive eligibility preserves restored houses, Home and starter
-   buildings. The hive defeat ledger leaves the building as a regular wreck.
+   A stable roll per ordinary mapped wreck converts 1 in 100 eligible houses
+   on Casual, 1 in 40 on Adventure and 1 in 20 on Aaarrrggghhh. The nearest
+   physical road must be Small or Medium, its edge within five cells, with
+   legal ground for the hive's enemy within four cells of the house. A nearer
+   path or Large road rules out the house, even when it shares a Small-road theme.
+   The same house keeps its roll across tile rebuilds and difficulty changes.
+   Nexus sites, Home and restored or claimed buildings keep their ordinary role.
+   Cave generation reads the original surface house.
+
+   Small-road variants share six surface hive designs. Vegetated roads host
+   Briar Nurseries (hostile plants), Burned and Pottery roads host Cinder Kilns
+   (fire slimes), and Pilgrim, Rocky and Haunted roads host Wayside Crypts
+   (skeletons). Toadstool and Causeway use Mushroom Houses (mushroom monsters).
+   Snare, Goblin Gang and plain Small roads use Goblin Stockades (goblin runts).
+   Trade roads and all Medium roads use Tollhouse Hideouts (thieves).
+   Destroying any of them reveals the original repairable house. Older saves
+   retain cleared or restored Toadstool Lane houses at their original cells.
    Goblin Gang Street is a Small-road
    variant with compact sections up to 250 m. Per street key in a tile, six
    stacks target 30 breakable barrels. Fragments share that decoration budget;

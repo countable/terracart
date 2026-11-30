@@ -244,14 +244,14 @@
   // `story` is the _storySplashOnce key AND the painting stem (sceneArtUrl);
   // `flash` is the ≤30-char map line a later visit gets.
   const STREET_VARIANTS = [
-    { id: 'hedgerow', terrain: 'PARK', influenceVergeCells: 3, materialLooks: { tree: 'mossy_tree' }, affinities: ['cultivated', 'formal'], size: 'minor', share: 0.08, nudge: 2, rung: 'find',
+    { id: 'hedgerow', hiveKind: 'briar', terrain: 'PARK', influenceVergeCells: 3, materialLooks: { tree: 'mossy_tree' }, affinities: ['cultivated', 'formal'], size: 'minor', share: 0.08, nudge: 2, rung: 'find',
       stone: { weathered: '#77746a', restored: '#898a80' }, lampDensity: HEDGE_LAMP_DENSITY,
       words: /\b(lane|ln|close|court|ct|place|pl|mews|circle|cir|crescent|cres|cove|row|gasse|hecke|weg)\b/i,
       lampGlow: '#ffffff', fauna: { rabbit: [2, 5] },
       story: 'street_hedgerow', title: 'The hedged lane',
       body: 'Clipped hedges hug both sides of the road, with white lamps along the edge. You look through as you pass.',
       flash: 'A hedged lane, still kept.' },
-    { id: 'overgrown', cacheTheme: 'overgrown', materialLooks: { tree: 'conifer_tree' }, terrain: 'FOREST', terrainPuddles: true, treeSpecies: 'pine', affinities: ['woodland'], size: 'minor', share: 0.04, rung: 'common',
+    { id: 'overgrown', hiveKind: 'briar', cacheTheme: 'overgrown', materialLooks: { tree: 'conifer_tree' }, terrain: 'FOREST', terrainPuddles: true, treeSpecies: 'pine', affinities: ['woodland'], size: 'minor', share: 0.04, rung: 'common',
       // EXTRA ENCOUNTERS beside the plant guard, each its own finite post
       // (CREATURE_REQUEST_RULES below), rolled off the
       // street key: a sounder of wild boars on every overgrown street, a
@@ -263,14 +263,14 @@
       story: 'street_overgrown', title: 'Gone to seed', label: 'Overgrown Lane',
       body: 'Seedlings grow into tall pines along the verge, then give way to bare trunks and stumps.',
       flash: 'The green is taking it back.' },
-    { id: 'orchard', cacheTheme: 'orchard', materialLooks: { tree: 'mossy_tree' }, terrain: 'GRASS', terrainVergeCells: 1, placementVergeCells: 1, treeSpecies: 'maple', rareFruitSpecies: ['worldpeach', 'orange'], affinities: ['cultivated'], size: 'minor', share: 0.08, rung: 'uncommon',
+    { id: 'orchard', hiveKind: 'briar', cacheTheme: 'orchard', materialLooks: { tree: 'mossy_tree' }, terrain: 'GRASS', terrainVergeCells: 1, placementVergeCells: 1, treeSpecies: 'maple', rareFruitSpecies: ['worldpeach', 'orange'], affinities: ['cultivated'], size: 'minor', share: 0.08, rung: 'uncommon',
       stone: { weathered: '#8a7c69', restored: '#a49376' }, lampDensity: 0.5,
       words: /(orchard|apple|cherry|plum|pear|peach|fruit|obst|kirsch|apfel|birn|pflaum|vine|berry)/i,
       lampGlow: '#ffa6c9', fauna: { rabbit: [2, 5] },
       story: 'street_orchard', title: 'Orchard Lane',
       body: 'Apples hang from the old orchard trees.',
       flash: 'Old trees, still fruiting.' },
-    { id: 'pilgrim', cacheTheme: 'pilgrim', materialLooks: { tree: 'conifer_tree' }, terrain: 'CHURCHYARD', affinities: ['sacred'], size: 'minor', share: 0.06, rung: 'uncommon',
+    { id: 'pilgrim', hiveKind: 'barrow', cacheTheme: 'pilgrim', materialLooks: { tree: 'conifer_tree' }, terrain: 'CHURCHYARD', affinities: ['sacred'], size: 'minor', share: 0.06, rung: 'uncommon',
       stone: { weathered: '#929084', restored: '#aaa798' }, lampDensity: 1,
       words: /(church|chapel|abbey|kirch|kloster|pilgrim|cross|saint|\bst\b|priest|minster|\bdom\b|mission)/i,
       lampGlow: '#f2eee0', fauna: { crow: [2, 5] },
@@ -290,7 +290,7 @@
       story: 'street_lantern', title: 'Lantern Row',
       body: 'Lamp posts line the road, close enough to light the whole street. You walk between the rows of lamps.',
       flash: 'Lamp posts, cold and waiting.' },
-    { id: 'burned', materialLooks: { tree: 'dead_tree' }, terrain: 'INDUSTRIAL', affinities: ['ruined'], size: 'minor', share: 0.05, rung: 'uncommon',
+    { id: 'burned', hiveKind: 'kiln', materialLooks: { tree: 'dead_tree' }, terrain: 'INDUSTRIAL', affinities: ['ruined'], size: 'minor', share: 0.05, rung: 'uncommon',
       stone: { weathered: '#321b18', restored: '#49241b', pattern: 'embers', accent: '#ff6a20' }, lampDensity: 0.5,
       hotRoad: true,
       words: /(mill|forge|smith|ash|burn|brand|kiln|furnace|cinder|coal|ember|kohle|schmied|asche)/i,
@@ -311,11 +311,10 @@
     // Weathered paving keeps the fly-agaric red and cream spots. Restored
     // setts turn muted with a red undertone, so the common bevel lights
     // read as polished stone like the default repaired road. Lamps stay orange.
-    { id: 'toadstool', materialLooks: { tree: 'mossy_tree' }, terrain: 'WETLAND', affinities: ['damp', 'woodland'], size: 'minor', share: 0.05, rung: 'uncommon',
+    { id: 'toadstool', hiveKind: 'mushroom', materialLooks: { tree: 'mossy_tree' }, terrain: 'WETLAND', affinities: ['damp', 'woodland'], size: 'minor', share: 0.05, rung: 'uncommon',
       stone: { weathered: '#8a756a', restored: '#9b857b', pattern: 'spots', accent: '#f0dfb4' }, lampDensity: 1,
       words: /(mushroom|toadstool|fung|pilz|fairy|\bring|moss|damp|mycel|spore|schwamm|elfen|feen)/i,
       lampGlow: '#ff8c2a', fauna: { butterfly: [2, 5] },
-      hives: { kind: 'mushroom', count: 1, wreckReachCells: 3 },
       story: 'street_toadstool', title: 'Toadstool Lane',
       body: 'Red toadstools crowd the verge, and the air smells of damp earth. You step around their spotted caps.',
       flash: 'Toadstools. They glow at dusk.' },
@@ -358,7 +357,7 @@
       story: 'street_golden', art: 'street_golden', title: 'Golden Road',
       body: 'A gilded shrine stands beside the road. Touch it each day, and green coins spill along both sides of the road.',
       flash: 'A gilded shrine waits ahead.' },
-    { id: 'snare', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', terrainVergeCells: 3, affinities: ['ruined'], size: 'minor', share: 0.03, rung: 'rare',
+    { id: 'snare', hiveKind: 'stockade', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', terrainVergeCells: 3, affinities: ['ruined'], size: 'minor', share: 0.03, rung: 'rare',
       stone: { weathered: '#80776c', restored: '#94897b' }, lampDensity: 1,
       lampGlow: '#d58b52', story: 'street_snare', art: 'street_snare', title: 'Snare Lane',
       body: 'A chest sits beside the lane, surrounded by iron traps. Open jaws stretch across the road and both verges.',
@@ -366,13 +365,13 @@
     // Append so saved mark codes retain their existing meanings.
     // Dry khaki scrub ground (WASTELAND's dusty ochre), not the forest floor:
     // a thorn lane reads parched (owner, Oct 2026).
-    { id: 'thorny', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', terrainVergeCells: THORNY_VERGE_MAX_CELLS, affinities: ['woodland'], size: 'minor', share: 0.04, rung: 'uncommon',
+    { id: 'thorny', hiveKind: 'briar', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', terrainVergeCells: THORNY_VERGE_MAX_CELLS, affinities: ['woodland'], size: 'minor', share: 0.04, rung: 'uncommon',
       stone: { weathered: '#827967', restored: '#998c73' }, lampDensity: 1,
       sectionMaxM: 250, words: /(thorn|bramble|briar|brier)/i,
       lampGlow: '#b1bd78', story: 'street_thorny', art: 'street_thorny', title: 'Thorny Way',
       body: 'Tangled brambles crowd both sides of the road. You follow the narrow opening between their thorns.',
       flash: 'Brambles crowd the road.' },
-    { id: 'goblin_gang', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', affinities: ['ruined'], size: 'minor', share: 0.04, rung: 'rare',
+    { id: 'goblin_gang', hiveKind: 'stockade', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', affinities: ['ruined'], size: 'minor', share: 0.04, rung: 'rare',
       stone: { weathered: '#877b68', restored: '#9d8f75' }, lampDensity: 1,
       sectionMaxM: 250, clusters: 6, barrelsPerCluster: 5,
       lampGlow: '#dca452', story: 'street_goblin_gang', art: 'street_goblin_gang', title: 'Goblin Gang Street',
@@ -408,7 +407,7 @@
       story: 'street_fire_path', art: 'street_fire_path', title: 'Fire Path',
       body: 'Fire geysers erupt beside the path. A shrine offers a daily boon along the way.',
       flash: 'Fire geysers line the path.' },
-    { id: 'paralysis_path', cacheTheme: 'paralysis_path', materialLooks: { tree: 'lavender_tree' }, pathWeight: .03, terrain: 'ROCK', affinities: ['hostile'], size: 'minor', share: .02, rung: 'rare',
+    { id: 'paralysis_path', hiveKind: 'briar', cacheTheme: 'paralysis_path', materialLooks: { tree: 'lavender_tree' }, pathWeight: .03, terrain: 'ROCK', affinities: ['hostile'], size: 'minor', share: .02, rung: 'rare',
       stone: { weathered: '#827947', restored: '#b2a362' }, lampGlow: '#e5cc62',
       ventKind: 'paralysis', ventStepM: 42,
       story: 'street_paralysis_path', art: 'street_paralysis_path', title: 'Paralysis Path',
@@ -423,7 +422,7 @@
     // BERRY LANE (Small road) and BERRY TRAIL (path): every kind of bush along
     // both verges (BERRY_LANE_BUSHES), the rare golden berry bush among them,
     // and goblin runts hiding behind (street_berry). Appended last.
-    { id: 'berry', materialLooks: { tree: 'mossy_tree' }, terrain: 'GRASS', affinities: ['cultivated', 'woodland'], size: 'minor', share: 0.05, rung: 'uncommon',
+    { id: 'berry', hiveKind: 'briar', materialLooks: { tree: 'mossy_tree' }, terrain: 'GRASS', affinities: ['cultivated', 'woodland'], size: 'minor', share: 0.05, rung: 'uncommon',
       stone: { weathered: '#7d7a64', restored: '#948f74' }, lampDensity: 1,
       words: /(berr(?:y|ies)|beere|bush|busch|strauch|currant|bramble)/i,
       lampGlow: '#f2c14e', fauna: { rabbit: [2, 5] },
@@ -439,7 +438,7 @@
       flash: 'Berry bushes line the trail.' },
     // POTTERY ROAD (Small road): clay pots along both verges, a cell back
     // from the kerb (POTTERY_GAP, VERGE_ROWS.pottery). Appended last.
-    { id: 'pottery', materialLooks: { tree: 'mossy_tree' }, terrain: 'ROCK', affinities: ['cultivated', 'formal'], size: 'minor', share: 0.05, rung: 'uncommon',
+    { id: 'pottery', hiveKind: 'kiln', materialLooks: { tree: 'mossy_tree' }, terrain: 'ROCK', affinities: ['cultivated', 'formal'], size: 'minor', share: 0.05, rung: 'uncommon',
       stone: { weathered: '#8a7664', restored: '#a48a6f' }, lampDensity: 1,
       sectionMaxM: 250, words: /(pott|clay|kiln|ceram|t[öo]pfer|crock)/i,
       lampGlow: '#e0a060', story: 'street_pottery', art: 'street_pottery', title: 'Pottery Road',
@@ -448,13 +447,13 @@
     // TRADE ROW (Small road): barrels of goods along both verges and goblin
     // grunts picking through them in twos (VERGE_ROWS.trade, the trade
     // grunt posts, lairs.js street_trade). Appended last.
-    { id: 'trade', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', affinities: ['ruined', 'destination'], size: 'minor', share: 0.04, rung: 'rare',
+    { id: 'trade', hiveKind: 'hideout', materialLooks: { tree: 'dead_tree' }, terrain: 'WASTELAND', affinities: ['ruined', 'destination'], size: 'minor', share: 0.04, rung: 'rare',
       stone: { weathered: '#857a66', restored: '#9b8d72' }, lampDensity: 1,
       sectionMaxM: 250, words: /(trade|market|merchant|handel|markt|bazaar)/i,
       lampGlow: '#dca452', story: 'street_trade', art: 'street_trade', title: 'Trade Row',
       body: 'Barrels of goods line both sides of the road, and goblin grunts pick through them in twos.',
       flash: 'Barrels and goblin grunts.' },
-    { id: 'rocky_path', caveIns: { chance: .08, clusterMinCells: 2, clusterMaxCells: 5 }, materialLooks: { tree: 'conifer_tree' }, baseline: true, size: 'minor', share: 0.24, pathWeight: 0.24, rung: 'common',
+    { id: 'rocky_path', hiveKind: 'barrow', caveIns: { chance: .08, clusterMinCells: 2, clusterMaxCells: 5 }, materialLooks: { tree: 'conifer_tree' }, baseline: true, size: 'minor', share: 0.24, pathWeight: 0.24, rung: 'common',
       terrain: 'ROCK', placementVergeCells: 1, affinities: ["ruined"],
       stone: { weathered: '#929088', restored: '#929088' }, lampGlow: '#d8cf9c',
       story: 'street_rocky_path', art: 'street_rocky_path', title: 'Rocky Road / Path', label: 'Rocky Road',
@@ -466,28 +465,28 @@
     // there), seated in the grass before the grass rows walk, and HIDDEN
     // (HiddenObjects: still and invisible) until the feet reach a
     // neighbouring cell. Caught, its seat stays empty (save.caught).
-    { id: 'grassy_lane', materialLooks: { tree: 'mossy_tree' }, baseline: true, size: 'minor', share: 0.28, pathWeight: 0.28, rung: 'common',
+    { id: 'grassy_lane', hiveKind: 'briar', materialLooks: { tree: 'mossy_tree' }, baseline: true, size: 'minor', share: 0.28, pathWeight: 0.28, rung: 'common',
       terrain: 'GRASS', pathTerrainInfluence: true, affinities: ["cultivated"],
       hiddenPets: ['cat', 'dog', 'chicken'],
       stone: { weathered: '#83916c', restored: '#83916c' }, lampGlow: '#d8cf9c',
       story: 'street_grassy_lane', art: 'street_grassy_lane', title: 'Grassy Lane',
       body: 'Grass covers the road and its grassy verges.', flash: 'Grassy Lane.' },
-    { id: 'old_growth_path', cacheTheme: 'old_growth_path', materialLooks: { tree: 'conifer_tree' }, baseline: true, size: 'minor', share: 0.2, pathWeight: 0.2, rung: 'common',
+    { id: 'old_growth_path', hiveKind: 'briar', cacheTheme: 'old_growth_path', materialLooks: { tree: 'conifer_tree' }, baseline: true, size: 'minor', share: 0.2, pathWeight: 0.2, rung: 'common',
       terrain: 'FOREST', pathTerrainInfluence: true, affinities: ["woodland"],
       stone: { weathered: '#69745b', restored: '#69745b' }, lampGlow: '#d8cf9c',
       story: 'street_old_growth_path', art: 'street_old_growth_path', title: 'Old Growth Path',
       body: 'Mature trees shade a path edged with mushrooms.', flash: 'Old Growth Path.' },
-    { id: 'haunted_forest_path', cacheTheme: 'haunted_forest_path', graveAmbush: { chance: 1 / 3, radiusCells: 1 }, materialLooks: { tree: 'dead_tree' }, haunting: true, baseline: true, size: 'minor', share: 0.12, pathWeight: 0.12, rung: 'common',
+    { id: 'haunted_forest_path', hiveKind: 'barrow', cacheTheme: 'haunted_forest_path', graveAmbush: { chance: 1 / 3, radiusCells: 1 }, materialLooks: { tree: 'dead_tree' }, haunting: true, baseline: true, size: 'minor', share: 0.12, pathWeight: 0.12, rung: 'common',
       terrain: 'FOREST', groundFamily: 'brownSoil', affinities: ["woodland", "ruined"],
       stone: { weathered: '#524f5c', restored: '#524f5c' }, lampGlow: '#d8cf9c',
       story: 'street_haunted_forest_path', art: 'street_haunted_forest_path', title: 'Haunt',
       body: 'Dead trees crowd the way. Old headstones stand among the mushrooms.', flash: 'Haunt.' },
-    { id: 'way_of_variety', habitatEnemies: { kinds: ['snake'], count: 3 }, materialLooks: { tree: 'mossy_tree' }, baseline: true, size: 'minor', share: 0.16, pathWeight: 0.16, rung: 'common',
+    { id: 'way_of_variety', hiveKind: 'briar', habitatEnemies: { kinds: ['snake'], count: 3 }, materialLooks: { tree: 'mossy_tree' }, baseline: true, size: 'minor', share: 0.16, pathWeight: 0.16, rung: 'common',
       terrain: 'GRASS', affinities: ["cultivated", "woodland"],
       stone: { weathered: '#9a9278', restored: '#9a9278' }, lampGlow: '#d8cf9c',
       story: 'street_way_of_variety', art: 'street_way_of_variety', title: 'Way of Variety',
       body: 'Herbs, crops, mushrooms, rocks and pots crowd the way, with occasional copper and rose quartz.', flash: 'Way of Variety.' },
-    { id: 'causeway', materialLooks: { tree: 'mossy_tree' }, terrain: 'ROCK', poolTerrain: 'WATER', terrainVergeCells: 3,
+    { id: 'causeway', hiveKind: 'mushroom', materialLooks: { tree: 'mossy_tree' }, terrain: 'ROCK', poolTerrain: 'WATER', terrainVergeCells: 3,
       terrainPools: true, affinities: ['damp', 'coastal'], size: 'minor', share: 0.03, rung: 'rare',
       stone: { weathered: '#858b83', restored: '#a2aaa0' }, lampDensity: 1, lampGlow: '#d9e5bf',
       words: /(causeway|wetland|marsh)/i,
@@ -2211,13 +2210,14 @@
       }
     }
     for (const rec of records) {
+      const roadTier = rec.size === 'major' ? root.WorldGen.classifyLine('transportation', rec.tags || {}) : null;
       const variant = rec.variant || 'plain', identity = `${rec.key || ''}|${variant}`;
       for (let j = 1; j < rec.line.length; j++) {
         const a = rec.line[j - 1], b = rec.line[j];
         const ax = a.x * scale, ay = a.y * scale, bx = b.x * scale, by = b.y * scale;
         segments.push({ ax, ay, bx, by,
           left: Math.min(ax, bx), right: Math.max(ax, bx), top: Math.min(ay, by), bottom: Math.max(ay, by),
-          variant, identity, halfW: (rec.halfW || 0) / root.WorldGen.CELL_M, size: rec.size });
+          variant, identity, roadTier, halfW: (rec.halfW || 0) / root.WorldGen.CELL_M, size: rec.size });
       }
     }
     const tree = parts => {
@@ -2240,8 +2240,7 @@
     return cached;
   }
 
-  // Population budgets can request the winning section identity as well as its theme.
-  function variantOwner(index, N, maxVergeCells = Infinity, withIdentity = false) {
+  function nearestStreetCell(index, N) {
     const { rootNode, nearest } = variantBvh(index, N);
     return (ix, iy) => {
       if (ix < 0 || iy < 0 || ix >= N || iy >= N) return null;
@@ -2249,7 +2248,7 @@
       let hit = nearest.get(i);
       if (hit === undefined) {
         const x = ix + 0.5, y = iy + 0.5;
-        let distance = Infinity, identity = '', variant = null, halfW = 0, size;
+        let distance = Infinity, identity = '', variant = null, halfW = 0, size, roadTier;
         const boxDistance = p => {
           const ex = Math.max(p.left - x, 0, x - p.right), ey = Math.max(p.top - y, 0, y - p.bottom);
           return ex * ex + ey * ey;
@@ -2264,13 +2263,23 @@
             if (boxDistance(p) > distance + 1e-10) continue;
             const d = root.PolygonGeometry.pointSegmentD2(x, y, p.ax, p.ay, p.bx, p.by);
             if (d < distance - 1e-10 || Math.abs(d - distance) <= 1e-10 && p.identity < identity) {
-              distance = d; identity = p.identity; variant = p.variant; halfW = p.halfW; size = p.size;
+              distance = d; identity = p.identity; variant = p.variant; halfW = p.halfW; size = p.size; roadTier = p.roadTier;
             }
           }
         };
         visit(rootNode);
-        nearest.set(i, hit = { distance, identity, variant, halfW, size });
+        nearest.set(i, hit = { distance, identity, variant, halfW, size, roadTier });
       }
+      return hit;
+    };
+  }
+
+  // Population budgets can request the winning section identity as well as its theme.
+  function variantOwner(index, N, maxVergeCells = Infinity, withIdentity = false) {
+    const nearest = nearestStreetCell(index, N);
+    return (ix, iy) => {
+      const hit = nearest(ix, iy);
+      if (!hit) return null;
       let variant = hit.variant;
       const reach = Number.isFinite(maxVergeCells) ? placementVergeCellsFor(variant, maxVergeCells, hit.size) : maxVergeCells;
       if (hit.distance > (hit.halfW + reach) ** 2 + 1e-10) variant = null;
@@ -2677,67 +2686,38 @@
   // and verge (the story trigger reads it), or null when nothing is dressed.
   function dress(ctx) { return root.WorldGen.runSteps(dressSteps(ctx)); }
 
-  // A road's fragments share one hive budget per tile. First reclaim nearby
-  // ordinary buildings; only a road with no suitable wreck raises a new one.
-  // Existing buildings retain their ids and footprints, so saved restoration
-  // and hive defeats can resolve against the same identity after a rebuild.
-  function dressHives(ctx, out) { return root.WorldGen.runSteps(dressHivesSteps(ctx, out)); }
+  // Roll once per house. Shared tiles carry the largest mode's reserve;
+  // Hives.isActive exposes the appropriate subset to each save.
+  function dressHives(ctx) { return root.WorldGen.runSteps(dressHivesSteps(ctx)); }
 
-  function* dressHivesSteps(ctx, out) {
-    const WG = root.WorldGen, S = root.Streets;
-    const { index, N, tx, ty, grid } = ctx;
-    if (!index) return;
-    const frame = WG.dressFrame(ctx), scale = N * WG.CELL_M / (index.extent || 4096);
-    const owner = variantOwner(index, N, VERGE_MAX_CELLS), groups = new Map();
-    for (const rec of index.dressingLines || index.lines || []) {
-      const policy = VARIANT_BY_ID[rec.variant]?.hives;
-      if (!policy) continue;
-      const key = `${rec.key}|${rec.variant}`;
-      if (!groups.has(key)) groups.set(key, { policy, variant: rec.variant, seats: new Map() });
-      const group = groups.get(key), spans = S.tileSpans(rec.line, scale, index.extent || 4096);
-      yield* sampleLineSteps(rec.line, scale, WG.CELL_M, WG.CELL_M / 2, (s, x, y, nx, ny) => {
-        if (!S.covers(spans, s)) return;
-        for (const side of [1, -1]) for (let k = 1; k <= VERGE_MAX_CELLS; k++) {
-          const c = vergeCellAt(rec, x, y, nx, ny, side, k, WG.CELL_M);
-          if (owner(c.ix, c.iy) !== rec.variant
-            || !WG.isSpawnCell(grid, N, N, c.ix, c.iy, ctx.spawnOpts, 'enemy')) continue;
-          if (WG.isRoadTerrain(grid[c.iy * N + c.ix])) continue;
-          group.seats.set(c.iy * N + c.ix, c);
-        }
-      });
+  function* dressHivesSteps(ctx) {
+    const { index, N, tx, ty, tileEdgeM, objects, grid, spawnOpts, zone } = ctx;
+    if (!index || !objects?.length) return;
+    const WG = root.WorldGen, frame = WG.tileFrame({ cellsPerEdge: N }, tx, ty, tileEdgeM);
+    const nearest = nearestStreetCell(index, N);
+    const maxShare = root.Difficulty.PROFILES[root.Difficulty.HARD].roadHiveShare;
+    let converted = false;
+    for (let i = 0; i < objects.length; i++) {
+      if ((i & 255) === 255) yield 'road hive houses';
+      const o = objects[i];
+      if (o.kind !== 'house' || o.tier !== WG.T.BUILDING || !o.id || o.hive || o.templeZone || o.zoneVariant) continue;
+      const hiveRoll = hash01(o.id + '|road-hive');
+      if (hiveRoll >= maxShare) continue;
+      const { ix, iy } = frame.cellOf(o.x, o.y);
+      if (!frame.inTile(ix, iy) || zone?.coverage?.[iy * N + ix]) continue;
+      const front = nearest(ix, iy);
+      if (!front || front.distance > (front.halfW + HOUSE_FRONT_REACH_CELLS) ** 2) continue;
+      const medium = front.roadTier === WG.T.ROAD_MD;
+      if (!medium && front.size !== 'minor') continue;
+      const hive = medium ? 'hideout' : VARIANT_BY_ID[front.variant]?.hiveKind || 'stockade';
+      const spClass = creatureSpawnClass(root.Hives.KINDS[hive].enemy);
+      if (!WG.ringCells(ix, iy, 1, root.Hives.CONFIG.spawnRadiusCells, (x, y) =>
+        WG.isSpawnCell(grid, N, N, x, y, spawnOpts, spClass))) continue;
+      // Cave generation retains the original record in its substrate snapshot.
+      objects[i] = { ...o, hive, hiveRoll, hiveStreet: front.identity };
+      converted = true;
     }
-    for (const [key, group] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-      const { policy, variant } = group;
-      const seats = [...group.seats.values()].sort((a, b) =>
-        hash01(`hive|${key}|${tx}|${ty}|${a.ix}|${a.iy}`) - hash01(`hive|${key}|${tx}|${ty}|${b.ix}|${b.iy}`));
-      if (!seats.length) continue;
-      const candidates = [];
-      for (const o of ctx.objects || []) {
-        if (o.kind !== 'house' || o.tier !== WG.T.BUILDING || o.hive || o.templeZone) continue;
-        const ix = Math.floor((o.x - frame.ox) / frame.cellM), iy = Math.floor((o.y - frame.oy) / frame.cellM);
-        if (owner(ix, iy) !== variant || ctx.zone?.coverage?.[iy * N + ix]) continue;
-        const distance = Math.min(...seats.map(c => Math.max(Math.abs(c.ix - ix), Math.abs(c.iy - iy))));
-        if (distance <= policy.wreckReachCells) candidates.push({ o, distance });
-      }
-      candidates.sort((a, b) => a.distance - b.distance || String(a.o.id).localeCompare(String(b.o.id)));
-      if (candidates.length) {
-        for (const { o } of candidates.slice(0, policy.count)) {
-          const at = ctx.objects.indexOf(o);
-          // Cave substrate snapshots share the original records: replace,
-          // rather than mutating, so surface hives cannot leak underground.
-          ctx.objects[at] = { ...o, hive: policy.kind, hiveStreet: key };
-        }
-        continue;
-      }
-      for (const c of seats.slice(0, policy.count)) {
-        if (!WG.isSpawnCell(grid, N, N, c.ix, c.iy, ctx.spawnOpts, 'enemy')) continue;
-        frame.claim(c.ix, c.iy);
-        out.push(WG.makeObject('house', frame.cx(c.ix), frame.cy(c.iy),
-          WG.cellId('street_hive', tx, ty, c.ix, c.iy),
-          { tier: WG.T.BUILDING, area: frame.cellM * frame.cellM, hive: policy.kind,
-            hiveStreet: key, _street: variant, _hiveSynthetic: true }));
-      }
-    }
+    return converted;
   }
   // RasterizeTileSteps drives the bounded line and sample batches, so
   // dressing is paid inside the sliced tile build and
@@ -2754,7 +2734,7 @@
     // The dressing frame (WorldGen.dressFrame): the tile's cells in frame
     // metres and the occupancy this pass claims into.
     const { cellM: frameCellM, cx, cy, claim } = WG.dressFrame(ctx);
-    yield* dressHivesSteps(ctx, res.objects);
+    res.hasRoadHives = !!(yield* dressHivesSteps(ctx));
     const owner = variantOwner(idx, N, VERGE_MAX_CELLS);
     // Each phase sets its source theme before searching. Relocation predicates
     // apply ownership and the three-cell edge limit while searching, so blocked

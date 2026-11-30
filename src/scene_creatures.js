@@ -634,6 +634,7 @@ class SceneCreatures {
     stage('spawn commit bush ambushers');
 
     // The per-player cull, AFTER every draw of the shared stream above.
+    Hives.restoreLegacyHouses(this, entry, tx, ty);
     this._cullOffLiveGround(entry, tx, ty, N, cellM, genGrid, genObjects, creatures);
     stage('spawn commit live ground');
     } finally {

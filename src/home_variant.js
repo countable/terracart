@@ -156,6 +156,17 @@
     const lists = ['objects', 'wildplants', 'traps', 'extraTreasures', 'parkingTreasures', 'streetLairs', 'reefCorals', 'spiderPathWebs', 'pathVents', 'laidTraps'];
     if (phase !== 'prepare') lists.push('creatures');
     for (const key of lists) if (Array.isArray(entry[key])) entry[key] = entry[key].filter(keep);
+    // Home keeps the mapped house and clears the roadside encounter on the live copy.
+    if (hasCleared && entry.objects) {
+      for (let i = 0; i < entry.objects.length; i++) {
+        const house = entry.objects[i];
+        if (house.hiveRoll == null) continue;
+        const ix = Math.floor(house.x / unit - tx * N), iy = Math.floor(house.y / unit - ty * N);
+        if (!discarded[iy * N + ix] && !overlaps(scene, entry, house, tx, ty, mask)) continue;
+        const { hive, hiveStreet, hiveRoll, ...wreck } = house;
+        entry.objects[i] = wreck;
+      }
+    }
     if (entry.treasure && !keep(entry.treasure)) entry.treasure = null;
     if (phase !== 'prepare') {
       if (entry._homeVariantApplied !== `${home.x},${home.y}`) {

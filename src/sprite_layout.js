@@ -401,6 +401,12 @@
     'shrines:9': { fw: 24, fh: 36, minX: 2, minY: 13, maxX: 23, maxY: 35 },
     'shrines:10': { fw: 24, fh: 36, minX: 2, minY: 1, maxX: 23, maxY: 34 },
     'beehive:0': { fw: 16, fh: 16, minX: 2, minY: 3, maxX: 14, maxY: 14 },
+    'hive_mushroom:0': { fw: 96, fh: 96, minX: 2, minY: 2, maxX: 94, maxY: 93 },
+    'hive_road:0': { fw: 96, fh: 96, minX: 19, minY: 1, maxX: 80, maxY: 96 },
+    'hive_road:1': { fw: 96, fh: 96, minX: 21, minY: 8, maxX: 76, maxY: 95 },
+    'hive_road:2': { fw: 96, fh: 96, minX: 17, minY: 8, maxX: 86, maxY: 95 },
+    'hive_road:3': { fw: 96, fh: 96, minX: 1, minY: 17, maxX: 94, maxY: 95 },
+    'hive_road:4': { fw: 96, fh: 96, minX: 4, minY: 19, maxX: 87, maxY: 96 },
     'waystone:0': { fw: 16, fh: 16, minX: 2, minY: 1, maxX: 14, maxY: 15 },
     'waystone:1': { fw: 16, fh: 16, minX: 2, minY: 1, maxX: 14, maxY: 15 },
     'clay_pot_smashed:0': { fw: 24, fh: 24, minX: 1, minY: 4, maxX: 23, maxY: 23 },
@@ -1134,6 +1140,7 @@
   const HEALTH_BAR_W = 18;      // bar width, px — the wheel's stroked diameter
   const HEALTH_BAR_H = 3;       // bar height, px
   const HEALTH_BAR_GAP = 2;     // clear sky between the crown and the bar
+  const HEALTH_BAR_MS = 4000;   // visibility after a creature or hive takes damage
 
   // Vertical origin the renderer should anchor `kind` at (fraction of frame).
   function creatureFoot(kind) {
@@ -1424,7 +1431,7 @@
     creatureAppearance, creatureVisualKind, faceCreature, CREATURE_FACE_HOLD_MS, CREATURE_MOVE_GRACE_MS, updateCreatureFacing, CREATURE_DIRECTION_LAYOUTS,
     creatureAnim, creatureFrameMs, creatureStrideMs, creatureCycleFrame, creatureHop, creatureHopRow, hopRowFrame, creatureAirborne,
     HOP_MS, HOP_PX, SLIME_HOP_ROW, SLIME_HOP_FRAME_MS, SLIME_HOP_REST_MS,
-    HEALTH_BAR_W, HEALTH_BAR_H, HEALTH_BAR_GAP,
+    HEALTH_BAR_W, HEALTH_BAR_H, HEALTH_BAR_GAP, HEALTH_BAR_MS,
     BUTTERFLY_VARIANTS, butterflyKindForTerrain, GIANT_PREFIX, GIANT_ART_SCALE, isGiantKind, baseKind, creatureArt,
     CAVE_SLIME_TINT, TRAPPER_TINT, FIRE_SLIME_TINT, GHOST_TINT, GHOST_ALPHA, GHOST_GLOW, SPIRIT_RAVEN_ALPHA, creatureSheet, creatureFrames, creatureTint, creatureAlpha, creatureGlow,
     creatureFoot, creatureScale, creatureInstScale, PET_BABY, isBabyPet, creatureMaxMps, creatureFloat, creatureWheelDy, creatureHealthBarTop, creatureTapSpanPx,

@@ -1921,11 +1921,13 @@ Geometry hit testing includes projecting outdoor tower faces.
 Active road hives use their `Hives.KINDS` sprite and frame in every building
 mode. The mushroom house is frame 0 (96×96) of the existing Fae Mushroom Grove
 `tile-B-01.png`, copied unchanged to `assets/Objects/Hives/mushroom-grove.png`.
-It stands upright at the ordinary house size and counterrotates with the
-standing sprite layer, so camera heading needs no additional building views.
-The building overlay omits its procedural wreck geometry while active; its
-sign names the hive and current HP. At zero HP the same house immediately
-returns to ordinary wreck art and geometry, with no hive sign.
+Five more 96×96 frames depict a rooted tree nursery, a glowing brick kiln, a stone
+crypt, a goblin tent behind sharpened stakes and a dilapidated tollhouse with a
+cashbox. `tools/art/export_road_hives.py` records the source tilesets and crops.
+Hives stand on the footprint's centre and counterrotate with the standing sprite
+layer. The sign shows current and maximum HP. Hits show a damage number and the
+monster health bar above the sprite's crown. At zero HP the ordinary wreck
+replaces the occupied building, its sign and its bar.
 
 Restoration choices, Home's icon and map sprite fallbacks use the original
 role textures through `Render.houseTextureKey` and `Render.houseTextureFrame`.

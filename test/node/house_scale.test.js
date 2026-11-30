@@ -91,7 +91,8 @@ test('building scale: Home draws no sprite, so it has no row', () => {
   }
   assert.eq(buildingArt('fort'), FORT);
   // render.js hands the role itself to the rule, never an isFort flag.
-  assert.includes(RENDER_SRC, 'houseArtScale(o.area, _houseFrameW(o, scene, pass), _houseRole(o, scene, pass), scene.cellM, CELL_PX)');
+  assert.includes(RENDER_SRC, 'houseSpriteScale(scene, o, _houseFrameW(o, scene, pass), _houseRole(o, scene, pass),');
+  assert.includes(RENDER_SRC, 'houseArtScale(house.area, width, role, scene.cellM, CELL_PX)');
   assert.includes(RENDER_SRC, 'buildingBaseScale(_houseFrameW(o, scene, pass), _houseRole(o, scene, pass), CELL_PX)');
 });
 

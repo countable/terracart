@@ -12,6 +12,22 @@
     finally { if (old) W.tileCache.set(key,old); else W.tileCache.delete(key); }
   }
   const advance = (scene, ms) => { for (let n=0;n<ms;n+=100) Hives.tick(scene, .1); };
+  test('street hives: each house spawns its own hostile species with persistent birth IDs', () => {
+    const expected = { briar: 'plant', kiln: 'fire_slime', barrow: 'skeleton', stockade: 'goblin_runt', hideout: 'thief' };
+    for (const [kind, enemy] of Object.entries(expected)) fixture(({ scene, house }) => {
+      house.hive = kind;
+      const child = Hives.spawn(scene, house);
+      assert.truthy(child, kind + ' finds a legal seat');
+      assert.eq(child.kind, enemy);
+      assert.truthy(Combat.isEnemy(child));
+      assert.eq(child._hiveId, house.id);
+      scene.save.caught.push(child.id);
+      scene.save = JSON.parse(JSON.stringify(scene.save));
+      const replacement = Hives.spawn(scene, house);
+      assert.eq(replacement.kind, enemy);
+      assert.truthy(replacement.id !== child.id);
+    });
+  });
   test('hives: damage and destruction persist without changing wreck identity',()=>fixture(({scene:s,house:h})=>{
     assert.truthy(Hives.isActive(s.save,h));
     assert.eq(Hives.health(s.save,h),Hives.KINDS.mushroom.hp);

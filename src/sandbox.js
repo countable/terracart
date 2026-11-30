@@ -568,16 +568,24 @@
     },
   };
 
+  const ROAD_HIVE_STATIONS = [
+    ['mushroom', 17, 6], ['briar', 27, 6], ['kiln', 37, 6],
+    ['barrow', 5, 15], ['stockade', 17, 15], ['hideout', 27, 15],
+  ];
   const HIVES = {
-    name: 'HIVES', label: 'BEE HIVE · MUSHROOM HOUSE', w: 24, h: 18, fill: T.FOREST,
+    name: 'HIVES', label: 'HIVES', w: 42, h: 21, fill: T.FOREST,
     ambientFlora: false, spawn: { dx: 5, dy: 10 },
     subLabels: [{ label: 'DAILY HONEY', dx: 5, dy: 10 },
-      { label: 'MUSHROOM HOUSE', dx: 17, dy: 10 }],
-    paint(p) { p.rect(16, 5, 3, 3, T.BUILDING); },
+      ...ROAD_HIVE_STATIONS.map(([kind, dx, dy]) =>
+        ({ label: Hives.KINDS[kind].name.toUpperCase(), dx, dy: dy + 4 }))],
+    paint(p) {
+      for (const [, x, y] of ROAD_HIVE_STATIONS) p.rect(x - 1, y - 1, 3, 3, T.BUILDING);
+    },
     populate(s) {
       s.object('hive', 5, 6, { _sandboxProbe: 'bee-hive' });
-      s.house(17, 6, 0, 9, { hive: 'mushroom', _sandboxWreck: true,
-        _sandboxProbe: 'mushroom-hive' });
+      for (const [hive, x, y] of ROAD_HIVE_STATIONS) {
+        s.house(x, y, 0, 9, { hive, _sandboxWreck: true, _sandboxProbe: hive + '-hive' });
+      }
     },
   };
 
