@@ -140,7 +140,8 @@
       assert.eq(s.save.starterShopId, FAR.key, 'adopts nearby building');
       assert.truthy(s.save.starterTrailer.adopted);
       assert.truthy(s.homeInside(house.x, house.y), 'adopted house cell is inside Home');
-      assert.truthy(s.homeInterior() === null || Array.isArray(s.homeInterior()?.ring));
+      s.playerM = { x: house.x, y: house.y };
+      assert.eq(s.homeInterior().ring.length, 4);
       // NPC resident blocks moving Home into their house.
       s.save.npcHomes = { tilly: { houseId: FAR.key } };
       const check = s._homeFootingAt(house.x, house.y);
@@ -185,6 +186,15 @@
         reload.ensureStarterTrailerObject();
         assert.eq(reload.homeWorldPos().id, selected.id);
         assert.truthy(reload.homeInside(selected.x, selected.y));
+        reload.playerM = { x: selected.x, y: selected.y };
+        const room = reload.homeInterior();
+        assert.truthy(room, 'stepping into the saved Home opens its room');
+        const bounds = [Math.min(...room.ring.map(p => p.x)), Math.min(...room.ring.map(p => p.y)),
+          Math.max(...room.ring.map(p => p.x)), Math.max(...room.ring.map(p => p.y))];
+        assert.eq(bounds.join(), (mapped ? [32, 29, 35, 31] : [32, 30, 33, 31]).map(n => n * CELL_M).join(),
+          'the room follows the mapped outline or the one-cell cabin');
+        reload.playerM = at(31, 30);
+        assert.eq(reload.homeInterior(), null, 'stepping outside closes the room');
         assert.eq(reload.save.homeFirepit.x, s.save.homeFirepit.x);
         assert.truthy(Houses.restoreAs(reload.save, other, 'plain'));
         assert.falsy(reload._moveIntoHouse(other));

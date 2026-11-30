@@ -518,8 +518,9 @@ margins, without new textures or world geometry. Leaving restores the exterior;
 peeking never changes occupancy. Temple zones and standalone house turrets do
 not become castle interiors.
 
-Home uses the original nearby building footprint, or a 2×2 footprint stamped
-by `scene_venues.js` when no building is within two cells. It draws no sprite: `Render.houseTextureKey` hands its role
+Home uses the mapped building footprint when one exists. A repaired house
+without a mapped outline and an open-ground cabin both use the saved one-cell
+footprint for the walls, floor and indoor light mask. It draws no sprite: `Render.houseTextureKey` hands its role
 a null key, and the overlay's Home branch (`building_overlay.js`) paints its
 house floor on the canvas and then the house. On the low-poly path it is the
 `home` role (`BuildingLowPoly.ROLES`); while the player stands inside

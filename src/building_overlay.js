@@ -429,7 +429,8 @@
       return;
     }
 
-    const frame = overlayFrame(scene, (entry) => !!entry.buildingShapes || !!entry.retailInteriors || (Render.proceduralBuildings?.() && !!entry.objects));
+    const frame = overlayFrame(scene, (entry) => !!entry.buildingShapes || !!entry.retailInteriors
+      || (!!entry.objects && (Render.proceduralBuildings?.() || !!scene.save?.starterShopId)));
     const { tiles } = frame;
     const previous = scene._buildingGeomKey ? scene._buildingGeomFrame : null;
     const paint = overlayPaintFrame(scene, frame, previous, claimEpoch(scene));
@@ -554,9 +555,14 @@
       const objects = (entry.objects || []).filter(o => o.kind === 'house');
       const objectsById = new Map(objects.map(o => [o.id, o]));
       const matched = new Set();
-      const shapes = entry.clearedShapes
+      let shapes = entry.clearedShapes
         ? entry.clearedShapes.map(s => ({ ...s, cleared: true })).concat(entry.buildingShapes || [])
         : (entry.buildingShapes || []);
+      const homeId = scene.save?.starterShopId;
+      if (objectsById.has(homeId) && !shapes.some(shape => !shape.cleared && shape.key === homeId)) {
+        const cabin = HomeArea.cabinShape(scene.save, scene.cellM, originMx, originMy);
+        if (cabin) shapes = [...shapes, cabin];
+      }
       for (const shape of shapes) {
         if (!shape.cleared && objectsById.has(shape.key)) matched.add(shape.key);
         const r = shape.ring;

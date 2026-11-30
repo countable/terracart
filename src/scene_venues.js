@@ -766,9 +766,11 @@ class SceneVenues {
     if (!home) return null;
     const { tx, ty } = worldMetersToTile(this, home.x, home.y);
     const e = WorldGen.tileCache.get(WorldGen.tileKey(tx, ty));
-    const shape = e?.buildingShapes?.find(sh => sh.key === this.save.starterShopId);
+    const ox = tx * this.tileEdgeM, oy = ty * this.tileEdgeM;
+    const shape = e?.buildingShapes?.find(sh => sh.key === this.save.starterShopId)
+      || HomeArea.cabinShape(this.save, this.cellM, ox, oy);
     if (!shape?.ring || shape.ring.length < 6) return null;
-    const ox = tx * this.tileEdgeM, oy = ty * this.tileEdgeM, ring = [];
+    const ring = [];
     for (let i = 0; i < shape.ring.length; i += 2) ring.push({ x: ox + shape.ring[i], y: oy + shape.ring[i + 1] });
     return { ring, key: `${this.save.starterShopId}@${Math.round(home.x)},${Math.round(home.y)}` };
   }

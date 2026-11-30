@@ -139,6 +139,16 @@ const HomeArea = {
     return [{ x: cx - half, y: cy - half }, { x: cx + half, y: cy - half },
       { x: cx + half, y: cy + half }, { x: cx - half, y: cy + half }];
   },
+  // A cabin without a mapped outline supplies the same tile-local shape to
+  // the building renderer and the indoor light mask.
+  cabinShape(save, cellM, originX, originY) {
+    const cabin = save?.starterTrailer;
+    if (!cabin || cabin.adopted || cabin.id !== save.starterShopId) return null;
+    const x = cabin.x - originX, y = cabin.y - originY;
+    return { key: cabin.id, tier: cabin.tier || WorldGen.T.BUILDING,
+      ring: this.houseRingM(x, y, cellM).flatMap(p => [p.x, p.y]),
+      door: this.doorPointM(x, y, cellM, cabin.door || 'S') };
+  },
   doorSide(heading = 0) {
     const w = this.placementOffsets(heading).wagon;
     const px = -w.dx, py = -w.dy;
