@@ -55,6 +55,14 @@
     for (let y = 0; y < N; y++) for (let x = 0; x < 6; x++) c.entry.scenic.shore.mask[y * N + x] = 1;
     assert.eq(run(c).filter(t => t.id.startsWith('treasure_sand_')).length, 0);
   });
+  test('buried rows: park and schoolyard finds use their own ground and stable cell IDs', () => {
+    for (const [type, prefix] of [[T.PARK, 'treasure_park_'], [T.SCHOOL, 'treasure_school_']]) {
+      const c = fixture(type), marks = run(c).filter(t => t.id.startsWith(prefix));
+      assert.gt(marks.length, 0, prefix);
+      for (const t of marks) { const { x, y } = cell(t); assert.eq(c.grid[y * N + x], type); assert.eq(t.id, `${prefix}${tx}_${ty}_${x}_${y}`); }
+      assert.eq(run(fixture()).filter(t => t.id.startsWith(prefix)).length, 0, prefix + ' never on grass');
+    }
+  });
   test('buried rows: front-yard finds require street frontage and preserve IDs', () => {
     const c = fixture(T.RESIDENTIAL); assert.eq(run(c).filter(t => t.id.startsWith('treasure_yard_')).length, 0);
     for (let x = 10; x < N; x += 10) for (let y = 0; y < N; y++) c.grid[y * N + x] = T.PATH;

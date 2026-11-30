@@ -936,6 +936,10 @@
     { id: 'path-find', get probability() { return 0.003 * X_MARK_FREQUENCY; }, spawnClass: 'minor', selector: 'path-edge' },
     ...(id === 'SAND' ? [{ id: 'sand-find', get probability() { return X_MARK_FREQUENCY / 20; }, spawnClass: 'minor', selector: 'inland-sand' }] : []),
     ...(id === 'RESIDENTIAL' ? [{ id: 'yard-find', get probability() { return X_MARK_FREQUENCY / 400; }, spawnClass: 'minor', selector: 'front-yard' }] : []),
+    // Park and schoolyard grounds: about one X per screen of open ground
+    // (≈120 cells at the default view), so these lawns carry a regular dig.
+    ...(id === 'PARK' ? [{ id: 'park-find', get probability() { return X_MARK_FREQUENCY / 200; }, spawnClass: 'minor' }] : []),
+    ...(id === 'SCHOOL' ? [{ id: 'school-find', get probability() { return X_MARK_FREQUENCY / 200; }, spawnClass: 'minor' }] : []),
   ]]));
   for (const [owner, rows] of Object.entries(SURFACE_INTERACTABLE_ROWS))
     for (const row of rows) row.owner = owner;
@@ -981,7 +985,8 @@
     const out = [], taken = new Set(spawnOpts.occupied || []), shore = entry.scenic?.shore?.mask;
     const ordered = new Map(Object.values(SURFACE_INTERACTABLE_ROWS).map(rows =>
       [rows, rows.slice().sort((a, b) => a.id.localeCompare(b.id))]));
-    const prefix = { buried: 'treasure_x', 'path-find': 'treasure_path', 'sand-find': 'treasure_sand', 'yard-find': 'treasure_yard' };
+    const prefix = { buried: 'treasure_x', 'path-find': 'treasure_path', 'sand-find': 'treasure_sand', 'yard-find': 'treasure_yard',
+      'park-find': 'treasure_park', 'school-find': 'treasure_school' };
     const streetSide = i => grid[i] === T.PATH || isRoadTerrain(grid[i]) || spawnOpts.roadMask?.[i];
     for (let i = 0; i < N * N; i++) {
       if ((i & 1023) === 0) yield 'surface treasure rows';
