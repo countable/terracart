@@ -1471,11 +1471,16 @@ the reach rim within the existing player-light radius.
   occlusion and water/building keep-outs. The cached tint changes vector art
   only; the surrounding influence ground is untinted.
 - Small-road and path surfaces use sparse, individually shaded cobbles with ground-revealing
-  joints, the approved study's layout at two-thirds scale (`SPARSE_SCALE`: 8px
-  grid, 128px repeat). Each theme has its approved colour (a `ROAD_THEME_MIXES` theme, Way of Variety, gives each cobble one of several theme colours off its layout slot); unrestored stones retain 70% colour
+  joints, the approved study's layout at 9px cobble pitch (`WorldGen.COBBLE_PX = 9`,
+  `SPARSE_SCALE = 3/4`, 144px repeat). Every road and path width in
+  `WorldGen.roadWidthM` / `roadOverlayWidthM` is an integer multiple of
+  `WorldGen.COBBLE_M` (9px = 1.96875 m: footway/cycleway/pier 1, track 2,
+  street/minor/service/pedestrian 3, tertiary 4, secondary 5, primary 8,
+  motorway/trunk 9), so bands align to whole cobbles without partial cobble edges.
+  Each theme has its approved colour (a `ROAD_THEME_MIXES` theme, Way of Variety, gives each cobble one of several theme colours off its layout slot); unrestored stones retain 70% colour
   saturation, while restored stones use 115% of the theme saturation, fill
   every missing cobble at the same positions, and grow 15% about their centres
-  (`REPAIRED_STONE_GROWTH`; Hedged Lane setts deepen 6→7px) for tighter joints. Unrepaired paving uses 62% overall
+  (`REPAIRED_STONE_GROWTH`; Hedged Lane setts deepen 7→8px) for tighter joints. Unrepaired paving uses 62% overall
   opacity and a faint 8% theme tint in its joints; its decay reads through
   missing pieces rather than fading — about a third of the cobbles survive (40% of formal setts),
   with fewer surviving

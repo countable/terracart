@@ -284,16 +284,18 @@
   }
 
   // Approved sparse study: stable stone positions, open ground, denser repairs.
-  // The study's 16×16 layout is drawn at two-thirds scale (8px grid, 128px
-  // repeat): full-size stones read too large against 7m cells. The ROAD-*
+  // The study's 16×16 layout is drawn at 9px pitch (COBBLE_PX, 144px repeat;
+  // +1px wider than the old 8px grid so small roads fit 3 whole cobbles and
+  // every road/path width is an integer multiple of COBBLE_PX). The ROAD-*
   // material is only the stone FACE; the wrecked state shows its decay as
   // missing stones (a third survive, 40% of formal setts), repairs fill every
   // slot at the same positions, growing each stone about its centre.
-  const SPARSE_SCALE = 2 / 3;
-  const REPAIRED_STONE_GROWTH = 1.15, REPAIRED_FORMAL_H = 7;
+  const COBBLE_PX = WorldGen.COBBLE_PX || 9;
+  const SPARSE_SCALE = COBBLE_PX / 12;
+  const REPAIRED_STONE_GROWTH = 1.15, REPAIRED_FORMAL_H = COBBLE_PX - 1;
   const WRECKED_KEEP = 0.32, WRECKED_FORMAL_KEEP = 0.40;
   function sparseRoadTile(source, restored, formal = false) {
-    const S = SPARSE_SCALE, size = 192 * S, spacing = 12 * S;
+    const S = SPARSE_SCALE, size = 16 * COBBLE_PX, spacing = COBBLE_PX;
     const tile = document.createElement('canvas');
     tile.width = tile.height = size;
     const cx = tile.getContext('2d');
@@ -315,8 +317,8 @@
       const x = col * spacing + (row % 2) * spacing / 2 + (formal ? 0 : jitterX);
       const y = row * spacing + (formal ? 0 : jitterY);
       const grow = restored ? REPAIRED_STONE_GROWTH : 1;
-      const w = formal ? 7 : randomW * grow;
-      const h = formal ? (restored ? REPAIRED_FORMAL_H : 6) : randomH * grow;
+      const w = formal ? COBBLE_PX - 1 : randomW * grow;
+      const h = formal ? (restored ? REPAIRED_FORMAL_H : COBBLE_PX - 2) : randomH * grow;
       const cut = formal ? .5 : randomCut;
       if (!restored && keep > (formal ? WRECKED_FORMAL_KEEP : WRECKED_KEEP)) continue;
       const points = [
@@ -433,7 +435,7 @@
     const target = themeColor(variant, restored);
     // A mixed theme picks each stone's colour off its sparse-layout slot.
     const mix = ROAD_THEME_MIXES[variant]?.map(color => themeColor(variant, restored, color));
-    const spacing = 12 * SPARSE_SCALE;
+    const spacing = COBBLE_PX;
     const stoneTarget = i => {
       const px = (i >> 2) % c.width, py = Math.floor((i >> 2) / c.width);
       const row = Math.round(py / spacing), col = Math.round((px - (row % 2) * spacing / 2) / spacing);
@@ -1215,6 +1217,7 @@
   }
 
   global.RoadOverlay = {
+    COBBLE_PX,
     primaryColor, labelInk, ALPHA, RESTORED_ALPHA, VARIANT_SHADE_ALPHA,
     homeRoadRuns, transportLines, lampSitesForTile,
     LAMP_DARK_CELLS, LAMP_SITE_R_CELLS, LAMP_DRAW_CELLS, LAMP_FOOT_R_CELLS,

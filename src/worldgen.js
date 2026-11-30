@@ -1651,26 +1651,32 @@
   // 8 → 9). The drawing itself is at true scale (road_overlay.js widthPxFor
   // is metres × CELL_PX / cellM), so if a band looks wrong, this table is
   // the number to change — not the projection.
-  function roadWidthM(tags) {
-    const c = tags.class || '';
-    if (c === 'motorway' || c === 'trunk') return 12;
-    if (c === 'primary') return 10;
-    if (c === 'secondary') return 9;
-    if (c === 'tertiary') return 7.5;
-    if (c === 'minor' || c === 'street' || c === 'service') return 5.5;
-    // Piers are narrow wooden walkways — keep them single-cell.
-    if (c === 'pier') return 2;
-    // Walkable classes: a pedestrian street or plaza is road-wide, a track is
-    // a farm/forest lane, and footways / cycleways / steps are person-wide.
-    if (c === 'pedestrian') return 6;
-    if (c === 'track') return 3;
-    if (c === 'cycleway') return 2.5;
-    if (c === 'footway' || c === 'path' || c === 'steps') return 2;
-    return 3;
-  }
+  // Cobble pitch in screen pixels (was 8 px at SPARSE_SCALE 2/3; +1 px wider
+  // so small roads hold 3 whole cobbles without a partial edge) and its world
+  // width at CELL_M / SpriteLayout.CELL_PX. Every road and path overlay width
+  // is an exact integer multiple of COBBLE_M so bands align to whole cobbles.
+  const COBBLE_PX = 9;
+  const COBBLE_M = (COBBLE_PX / ((typeof SpriteLayout !== 'undefined' && SpriteLayout.CELL_PX) || 32)) * CELL_M;
   // LARGE_ROAD_CLASSES is declared above classifyLine; it's reused here to
   // scale the same tier's carriageway width up for the overlay.
   const LARGE_ROAD_SCALE = 1.5;
+  function roadWidthM(tags) {
+    const c = tags.class || '';
+    if (c === 'motorway' || c === 'trunk') return (9 / LARGE_ROAD_SCALE) * COBBLE_M; // overlay: 9 cobbles (81 px)
+    if (c === 'primary') return (8 / LARGE_ROAD_SCALE) * COBBLE_M;                   // overlay: 8 cobbles (72 px)
+    if (c === 'secondary') return 5 * COBBLE_M;                                      // 5 cobbles (45 px)
+    if (c === 'tertiary') return 4 * COBBLE_M;                                       // 4 cobbles (36 px)
+    if (c === 'minor' || c === 'street' || c === 'service') return 3 * COBBLE_M;     // 3 cobbles (27 px)
+    // Piers are narrow wooden walkways — keep them single-cell.
+    if (c === 'pier') return COBBLE_M;                                               // 1 cobble (9 px)
+    // Walkable classes: a pedestrian street or plaza is road-wide, a track is
+    // a farm/forest lane, and footways / cycleways / steps are person-wide.
+    if (c === 'pedestrian') return 3 * COBBLE_M;                                     // 3 cobbles (27 px)
+    if (c === 'track') return 2 * COBBLE_M;                                          // 2 cobbles (18 px)
+    if (c === 'cycleway') return COBBLE_M;                                           // 1 cobble (9 px)
+    if (c === 'footway' || c === 'path' || c === 'steps') return COBBLE_M;           // 1 cobble (9 px)
+    return 2 * COBBLE_M;
+  }
   // The width, in metres, that a way actually COVERS on screen: its
   // carriageway width with the large tier's extra weight applied. One number,
   // two consumers, which is the whole point —
@@ -10066,8 +10072,8 @@
     rollSurfaceRockTier, SURFACE_PLAIN_ROCK_P: caveRockP(0), caveRockP, caveOreWeights, caveOreTiers, LEVEL1_COPPER_SHARE,
     // Mixed-tree species and deterministic fruit/cave distribution helpers.
     TREE_SPECIES, PEACH_ONE_IN, PEACH_ONE_IN_LONE, fruitTreeSpecies, rollVeinTable,
-    // Per-class road width — the road-geometry overlay strokes with it.
-    roadWidthM,
+    // Per-class road width and cobble pitch — the road-geometry overlay strokes with it.
+    COBBLE_PX, COBBLE_M, roadWidthM,
     // …and the width it actually COVERS, large-tier weighting included. The
     // overlay strokes with this and rasterizeTile stamps roadMask with it, so
     // "drawn as road" and "no spawns here" are the same number.

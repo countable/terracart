@@ -176,26 +176,43 @@ const widthOfWay = (tags) => {
   return scene.roadGeomGfx.paths[0].style.w;
 };
 
-test('road overlay: a residential street is stroked at its real 5.5 m width', () => {
-  // 5.5 m: the measured street width (see roadWidthM in worldgen.js).
-  assert.eq(widthOfWay({ class: 'street' }), px(5.5), 'street');
-  assert.eq(widthOfWay({ class: 'minor' }), px(5.5), 'minor');
+const COBBLE_M = WorldGen.COBBLE_M;
+
+test('road overlay: a residential street is stroked at 3 whole cobbles wide', () => {
+  // 3 cobbles = 27 px at game scale (5.90625 m; see roadWidthM in worldgen.js).
+  assert.eq(widthOfWay({ class: 'street' }), px(3 * COBBLE_M), 'street');
+  assert.eq(widthOfWay({ class: 'minor' }), px(3 * COBBLE_M), 'minor');
   // Which is a little under the one cell the rasterizer paints for it — the
   // game's cell is 7 m, so a residential street doesn't fill its own band.
-  assert.lt(5.5, WorldGen.CELL_M, 'a street is narrower than a game cell');
+  assert.lt(3 * COBBLE_M, WorldGen.CELL_M, 'a street is narrower than a game cell');
 });
 
-test('road overlay: bigger classes are drawn wider, in real-world proportion', () => {
+test('road overlay: bigger classes are drawn wider, as integer multiples of the 9px cobble pitch', () => {
   // The large tier carries a ×1.5 emphasis on top of its measured width (see
   // the next test); the mid classes are drawn at their true width.
-  assert.eq(widthOfWay({ class: 'motorway' }),  px(12 * 1.5), 'motorway');
-  assert.eq(widthOfWay({ class: 'trunk' }),     px(12 * 1.5), 'trunk');
-  assert.eq(widthOfWay({ class: 'primary' }),   px(10 * 1.5), 'primary');
-  assert.eq(widthOfWay({ class: 'secondary' }),  px(9), 'secondary');
-  assert.eq(widthOfWay({ class: 'tertiary' }),   px(7.5), 'tertiary');
+  assert.eq(widthOfWay({ class: 'motorway' }),  px(9 * COBBLE_M), 'motorway');
+  assert.eq(widthOfWay({ class: 'trunk' }),     px(9 * COBBLE_M), 'trunk');
+  assert.eq(widthOfWay({ class: 'primary' }),   px(8 * COBBLE_M), 'primary');
+  assert.eq(widthOfWay({ class: 'secondary' }),  px(5 * COBBLE_M), 'secondary');
+  assert.eq(widthOfWay({ class: 'tertiary' }),   px(4 * COBBLE_M), 'tertiary');
   // A motorway is wider than a game cell — it spills past the single-cell band
   // the rasterizer gives it, which is the whole point of drawing true widths.
-  assert.gt(12, WorldGen.CELL_M, 'a motorway is wider than a game cell');
+  assert.gt(WorldGen.roadWidthM({ class: 'motorway' }), WorldGen.CELL_M, 'a motorway is wider than a game cell');
+});
+
+test('road overlay: every road and path width at game scale is an exact multiple of the 9px cobble width', () => {
+  assert.eq(WorldGen.COBBLE_PX, 9, 'cobble pitch is 9 px (+1 px wider than 8 px)');
+  assert.eq(RoadOverlay.COBBLE_PX, WorldGen.COBBLE_PX, 'overlay shares WorldGen.COBBLE_PX');
+  for (const cls of ['motorway', 'trunk', 'primary', 'secondary', 'tertiary',
+                     'minor', 'street', 'service', 'pedestrian', 'track',
+                     'cycleway', 'footway', 'path', 'steps', 'pier', '']) {
+    clearTiles();
+    putTile(0, 0, [line([{ x: 0, y: 0 }, { x: 16, y: 0 }], cls ? { class: cls } : {})]);
+    const scene = makeOverlayScene({ cellM: WorldGen.CELL_M });
+    RoadOverlay.draw(scene);
+    const w = scene.roadGeomGfx.paths[0].style.w;
+    assert.eq(w % WorldGen.COBBLE_PX, 0, `${cls || 'default'}: ${w} px is an integer multiple of ${WorldGen.COBBLE_PX} px`);
+  }
 });
 
 test('road overlay: the large tier is stroked 50% wider than its measured width', () => {
@@ -211,10 +228,10 @@ test('road overlay: the large tier is stroked 50% wider than its measured width'
   assert.lt(widthOfWay({ class: 'street' }), widthOfWay({ class: 'secondary' }), 'secondary > street');
 });
 
-test('road overlay: footways and cycleways are person-wide, not road-wide', () => {
-  assert.eq(widthOfWay({ class: 'footway' }),  px(2), 'footway');
-  assert.eq(widthOfWay({ class: 'path' }),     px(2), 'path');
-  assert.eq(widthOfWay({ class: 'cycleway' }), px(2.5), 'cycleway');
+test('road overlay: footways and cycleways are 1 cobble wide, not road-wide', () => {
+  assert.eq(widthOfWay({ class: 'footway' }),  px(COBBLE_M), 'footway');
+  assert.eq(widthOfWay({ class: 'path' }),     px(COBBLE_M), 'path');
+  assert.eq(widthOfWay({ class: 'cycleway' }), px(COBBLE_M), 'cycleway');
   assert.lt(widthOfWay({ class: 'footway' }), widthOfWay({ class: 'street' }), 'thinner than a street');
 });
 
@@ -672,7 +689,7 @@ test('road overlay: a restored interval is stroked from the save, in metres', ()
     assert.eq(p.pts[p.pts.length - 1].x, 176 + 48, 'and ends at its last');
     assert.eq(p.pts[0].y, 176, 'on the way itself');
     // Same width as the band under it — a restored street is the same street.
-    assert.eq(p.style.w, px(5.5), 'stroked at the way\'s real width');
+    assert.eq(p.style.w, px(3 * COBBLE_M), 'stroked at the way\'s real width');
     assert.eq(p.style.c, RO_ROAD_RESTORED, 'muted restored road');
     assert.eq(p.style.a, 0.92, 'the restored pass is near-opaque');
     // A plain Graphics target keeps the full dilapidated band; only the canvas
