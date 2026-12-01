@@ -238,6 +238,9 @@
         }
       }
       const bounds=[ox,oy,ox+edge,oy+edge],reasons=new Uint8Array(N*N), exclusions=new Uint8Array(N*N),buildingCells=new Uint8Array(N*N),publicPierCells=new Uint8Array(N*N);
+      // Narrow buildings can claim cells whose centres fall outside the
+      // source polygon. The assigned footprint keeps the building's access tag.
+      for (const i of entry.restrictedBuildingCells || []) exclusions[i] = R.ACCESS;
       // Ground first; road corridors override land destinations, then core
       // path bands take precedence before source/access exclusions.
       const priority={0:0,5:1,6:2,7:3,1:4,2:4,3:5,11:6};
@@ -338,7 +341,9 @@
         // A verified public pier is a mapped walkable deck above source water;
         // its narrow footprint can host spawns, but buildings/access still win.
         if(publicPierCells[i] && !buildingCells[i] && exclusions[i]===R.SURFACE) exclusions[i]=0;
-        if(gate&gateMask) exclusions[i]=exclusions[i]||R.GATE;
+        if ((gate & gateMask) && (!exclusions[i] || (buildingCells[i] && exclusions[i] === R.SURFACE))) {
+          exclusions[i] = R.GATE;
+        }
         if(exclusions[i]) reasons[i]=exclusions[i];
         const reason=reasons[i],tier=REASONS[reason].tier;tiers[i]=tier;
         tileStats.cells[tier]++;tileStats.ha[tier]+=ha;tileStats.byReason[reason]+=ha;
@@ -371,6 +376,6 @@
     }
     return {tiles,stats};
   }
-  root.GameplayTiers={TIERS,REASONS,R,CORE:CORE_TIER,CALM,PASSING,EXCLUDED,CLASS_TIERS,RECORD_CLASSES,allowed,classForRecord,
+  root.GameplayTiers={TIERS,REASONS,R,CORE:CORE_TIER,CALM,PASSING,EXCLUDED,CLASS_TIERS,RECORD_CLASSES,accessDenied:denied,allowed,classForRecord,
     ROAD_BUFFER_CELLS,PATH_BUFFER_CELLS,JUNCTION_BUFFER_CELLS,build,buildSteps,buildTile,prepareTileSteps,buildTileSteps,fromEntries};
 })(typeof window==='undefined'?globalThis:window);

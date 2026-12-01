@@ -2704,7 +2704,12 @@
       const hiveRoll = hash01(o.id + '|road-hive');
       if (hiveRoll >= maxShare) continue;
       const { ix, iy } = frame.cellOf(o.x, o.y);
-      if (!frame.inTile(ix, iy) || zone?.coverage?.[iy * N + ix]) continue;
+      const cell = iy * N + ix;
+      if (!frame.inTile(ix, iy) || zone?.coverage?.[cell]) continue;
+      // An ordinary building footprint can host a hive. A geographic
+      // exclusion on that same cell still applies even with open ground nearby.
+      if (spawnOpts?.gameplayTiers?.[cell] === root.GameplayTiers.EXCLUDED
+          && spawnOpts.gameplayReasons?.[cell] !== root.GameplayTiers.R.SURFACE) continue;
       const front = nearest(ix, iy);
       if (!front || front.distance > (front.halfW + HOUSE_FRONT_REACH_CELLS) ** 2) continue;
       const medium = front.roadTier === WG.T.ROAD_MD;

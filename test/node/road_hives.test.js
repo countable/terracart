@@ -83,6 +83,35 @@
     assert.truthy(child,'another legal seat is available');
     assert.truthy(Math.hypot(child.x-44,child.y-44)>=s.cellM*Hives.CONFIG.spawnClearanceCells,'a birth cannot overlap the player');
   }));
+  test('street hives: a kiln beside Home spawns its fire slime outside the Home boundary', () => fixture(({ scene, house, entry }) => {
+    house.hive = 'kiln';
+    house.hiveRoll = 0;
+    scene.save.starterCratesAt = { x: 4, y: 28 };
+    HomeVariant.apply(scene, entry, 0, 0);
+    assert.falsy(HomeVariant.contains(scene, house.x, house.y));
+    assert.truthy(HomeVariant.contains(scene, 44, 44), 'the first candidate is inside Home');
+    Hives.tick(scene, .1);
+    advance(scene, Hives.KINDS.kiln.intervalMs);
+    assert.eq(entry.creatures.length, 1);
+    const child = entry.creatures[0];
+    assert.eq(child.kind, 'fire_slime');
+    assert.truthy(HomeVariant.allows(scene, child), 'the kiln must choose another seat');
+  }));
+  test('street hives: a house surrounded by discarded cells waits for an allowed birth seat', () => fixture(({ scene, house, entry }) => {
+    const N = entry.cellsPerEdge;
+    entry.variantDiscarded = new Uint8Array(N * N).fill(1);
+    entry.variantDiscarded[6 * N + 6] = 0;  // the house at (52,52)
+    assert.falsy(HomeVariant.discardedAt(scene, house.x, house.y));
+    assert.falsy(Hives.spawn(scene, house), 'no seat is available in the spawn radius');
+    assert.eq(entry.creatures.length, 0);
+    assert.falsy(scene.save.hives?.[house.id], 'a failed birth reserves no serial');
+    entry.variantDiscarded[5 * N + 7] = 0;  // open the cell centred on (60,44)
+    const child = Hives.spawn(scene, house);
+    assert.truthy(child);
+    assert.eq(child.x, 60);
+    assert.eq(child.y, 44);
+    assert.eq(scene.save.hives[house.id].serial, 1);
+  }));
   test('hives: L3 goblin houses emit grunts, cap births and retain defeat state',()=>fixture(({scene:s,house:h,entry:e})=>{
     h.hive='goblin';h.depth=3;s.depth=3;e.depth=3;
     e.grid.fill(WorldGen.T.CAVE_FLOOR);

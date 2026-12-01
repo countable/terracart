@@ -1533,6 +1533,8 @@ Higher-priority placements and their access space take precedence in this order:
    physical road must be Small or Medium, its edge within five cells, with
    legal ground for the hive's enemy within four cells of the house. A nearer
    path or Large road rules out the house, even when it shares a Small-road theme.
+   Houses on restricted ground and buildings with explicit access restrictions
+   remain ordinary wrecks, including buildings smaller than a map cell.
    The same house keeps its roll across tile rebuilds and difficulty changes.
    Nexus sites, Home and restored or claimed buildings keep their ordinary role.
    Cave generation reads the original surface house.

@@ -113,7 +113,7 @@
       when: () => isActive(scene.save, house), count: 1,
       maxAlive: row.maxAlive, liveCount: () => living(scene, house).length,
       member: () => ({ kind: row.enemy }),
-      seat() {
+      seat(member) {
         const caught = setOf(scene.save.caught);
         const player = playerWorldM(scene), clearance = CONFIG.spawnClearanceCells * scene.cellM;
         // The ordinary gate and live collision checks remain the seat policy.
@@ -127,7 +127,8 @@
             const { tx, ty } = absCellToTile(scene, cell.cellIX, cell.cellIY);
             const entry = W.tileCache.get(W.tileKey(tx, ty));
             if (!entry?.creatures || entry.status !== 'ready' || (entry.depth || 0) !== (scene.depth || 0)
-                || !root.CreatureSpawns.canPlaceAt(scene, entry, x, y, row.enemy, { overrides: W.spawnOptsOf(entry) })
+                || !root.HomeVariant.allows(scene, member, x, y)
+                || !root.CreatureSpawns.canPlaceAt(scene, entry, x, y, member.kind, { overrides: W.spawnOptsOf(entry) })
                 || scene._cellBlocked?.(x, y)
                 || Math.hypot(player.x - x, player.y - y) < clearance) continue;
             let blocked = false;

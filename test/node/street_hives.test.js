@@ -154,6 +154,34 @@
       { name: 'building', extent, features: buildings },
     ];
   }
+  test('street hives: mapped buildings and their parcels must allow access', () => {
+    const build = layers => WorldGen.rasterizeTile(layers, 64, 5, 7, 64 * CELL);
+    for (const compact of [false, true]) {
+      const layers = mappedStreet(true);
+      const buildings = layers.find(layer => layer.name === 'building').features;
+      if (compact) {
+        // Each narrow building wins a footprint cell despite missing its centre.
+        for (const building of buildings) {
+          const ring = building.geom[0], left = ring[0].x;
+          for (const p of ring) p.x = left + (p.x - left) * .18;
+        }
+      }
+      const control = build(layers).objects.filter(o => o.hive);
+      assert.truthy(control.length, 'ordinary buildings at these locations can host hives');
+      for (const f of buildings) f.tags.access = 'private';
+      const privateTile = build(layers);
+      for (const site of control) {
+        const wreck = privateTile.objects.find(o => o.id === site.id);
+        assert.truthy(wreck, 'the mapped wreck stays in place');
+        assert.eq(wreck.hive, undefined, 'private building must stay ordinary');
+      }
+    }
+    const layers = mappedStreet(true);
+    const parcel = layers.find(layer => layer.name === 'building').features;
+    layers.push({ name: 'landuse', extent: 4096, features: parcel.map(f =>
+      ({ ...f, tags: { class: 'residential', foot: 'private' } })) });
+    assert.falsy(build(layers).objects.some(o => o.hive), 'private parcel around an untagged building');
+  });
   test('street hives: rebuilding mapped streets repeats the reserve and preserves the cave substrate', () => {
     const build = (tx, buildings) => WorldGen.rasterizeTile(mappedStreet(buildings), 64, tx, 7, 64 * CELL);
     const emptyLayers = mappedStreet(false);

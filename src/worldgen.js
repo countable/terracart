@@ -4436,6 +4436,7 @@
     // seam between distinct buildings whose footprints rasterized into one
     // contiguous block of building tiles (otherwise they read as one blob).
     const owners = new Uint16Array(w * h);
+    const restrictedBuildingCells = [];
     const syntheticBuildingCells = new Uint8Array(w * h);
     // 1 where a landcover / landuse / park polygon gave the cell its ground.
     // Unmapped ground keeps the grid's default GRASS, so this is what tells a
@@ -5012,7 +5013,7 @@
               const areaM2 = Math.abs(ringSignedArea(ring)) * mvtToM * mvtToM;
               if (areaM2 < 8) continue;
               const tier = buildingTier(areaM2, f.tags.render_height);
-              buildingPolys.push({ ring, areaM2, tier });
+              buildingPolys.push({ ring, areaM2, tier, restricted: global.GameplayTiers.accessDenied(f.tags) });
             }
           } else {
             // Special case: swimming-pool polygons (whether they come in via the
@@ -5832,6 +5833,7 @@
             if (fx < 0 || fy < 0 || fx >= w || fy >= h) continue;
             paintCell(grid, w, h, fx, fy, bp.tier);
             owners[fy * w + fx] = ownerId;
+            if (bp.restricted) restrictedBuildingCells.push(fy * w + fx);
             fpCells.push([fx, fy]);
           }
           // A STABLE IDENTITY for this footprint, minted before the sprite
@@ -6044,7 +6046,7 @@
     // first cull below reads it. Pure MVT, re-derived by a rebuild.
     const spawnWhy = yield* stampSpawnWhySteps({ layers, grid, w, h, mvtToCell, mvtToM,
       roadMask, roadClass, quietMask });
-    const tierInput = { tx, ty, cellsPerEdge: w, tileEdgeM, layers, spawnWhy, roadClass, grid };
+    const tierInput = { tx, ty, cellsPerEdge: w, tileEdgeM, layers, spawnWhy, roadClass, grid, restrictedBuildingCells };
     const tierGeography = yield* global.GameplayTiers.prepareTileSteps(tierInput);
     const hasParkingLanes = !!layersByName['transportation']?.parkingLanes?.length;
     let initialTierField = null;
@@ -6790,7 +6792,7 @@
       // own hard gates still read the original ground and spawn reasons.
       streetDress = yield* StreetVariants.dressSteps({ index: streetIndex, tx, ty, N: w, tileEdgeM,
         grid: caveSource.grid, objects: deduped, zone,
-        spawnOpts: dressOpts({ spawnWhy: caveSource.spawnWhy }) });
+        spawnOpts: dressOpts({ spawnWhy: caveSource.spawnWhy, gameplayReasons }) });
     }
     if (zone) {
       zone.legacyRemoved += yield* clearZoneAmbientSteps({ field: zone, objects: deduped,

@@ -53,8 +53,9 @@ mechanics.
   owns their HP, sprite, footprint scale and enemy species. Each surface hive
   has 120 HP and spawns one enemy per foreground minute, up to four living
   offspring per house. L3 Goblin Hives use the same rules and spawn Goblin Runts.
-  Births obey the ordinary
-  enemy spawn gate and live collision checks, including clearance from the player. Only nearby, loaded
+  Each birth requires a legal enemy spawn cell with clearance from the player
+  and other creatures. Surface hives skip cells inside Home and road fragments
+  cleared by Home, even when the hive itself sits outside the boundary. Only nearby, loaded
   hives on the current floor advance; changing floors or leaving the area restarts
   the minute, and background time never produces catch-up waves.
   Player swings use their ordinary weapon damage and cooldown. Reach is

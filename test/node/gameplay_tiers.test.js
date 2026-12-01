@@ -20,9 +20,12 @@
       const e=entry([layer('landuse',[polygon(klass,[rect(0,0,280,280)])]),
         layer('building',[polygon('school',[rect(0,0,70,70)])])]);
       e.spawnWhy[20*N+20]=WorldGen.SPAWN_WHY.KINDERGARTEN;
+      e.spawnWhy[2*N+2]=WorldGen.SPAWN_WHY.KINDERGARTEN;
       const r=run(e);
       assert.eq(at(r,210,210),1,`${klass}: grounds are core`);
       assert.eq(at(r,35,35),4,'school building stays excluded');
+      assert.eq(r.tiles[0].reasons[2*N+2],GameplayTiers.R.GATE,'a restricted site retains its exclusion under a building');
+      assert.eq(r.tiles[0].reasons[5*N+5],GameplayTiers.R.SURFACE,'ordinary building footprint');
       assert.eq(at(r,140,140),4,'kindergarten exclusion stays authoritative');
       e.layers[0].features[0].tags.access='private';
       assert.eq(at(run(e),210,210),4,'explicit private access stays excluded');
