@@ -711,7 +711,8 @@ spawn-rate roll.
   by owner and canonical tile/cell, then the shared executor commits accepted
   placements. Blocked candidates disappear without replacement or parent fallback.
 - Buried-find rows use `loot.js X_MARK_FREQUENCY`: ordinary scatter, footpath
-  neighbours, inland sand and residential frontage have independent cell rates.
+  neighbours, inland sand, residential frontage, park and schoolyard ground
+  have independent cell rates.
   Frontage is a residential cell touching a road, band or footpath; no tile
   minimum, maximum, POI deficit or extra singleton supplies another allowance.
   Shoreline finds retain an explicit length selector over eligible basic-Sand
