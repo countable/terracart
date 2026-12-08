@@ -25,6 +25,8 @@ async def probe(args):
             await page.evaluate("""() => {
               const s=__game.scene.getScene('map');
               s.scene.pause();
+              document.querySelectorAll('.game-modal,[id$="-modal"]').forEach(e=>e.remove());
+              s._syncModalGate();
               s.save.discoveryLedger ||= {};
               s.wantedProduce=()=>['marigold','forgetmenot','wildrose'];
               s.isHouseSatisfied=()=>false;
