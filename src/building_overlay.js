@@ -670,7 +670,17 @@
     if (g.texturePhase) g.texturePhase(projX(0), projY(0));
 
     for (const d of draws) {
-      if (d.object && Render.hiveSpec(d.object, scene)) continue;
+      // An occupied hive stands its own sprite on the house's footprint. The
+      // footprint itself is the underlying building's flat wreck floor, never
+      // a rubble mesh, so the player sees (and taps, building-zone) the whole
+      // building under the colony.
+      if (d.object && Render.hiveSpec(d.object, scene)) {
+        const floor = tuneOf(false)(shadeOf(false)(floorColor(9, false)));
+        g.fillPoly(d.pts, floor);
+        g.texturePoly?.(d.pts, 9);
+        g.blobsPoly?.(d.pts, slimeBlobs(d), d.left, d.north, slimeColor(floor, shadeOf(false)), SLIME_ALPHA);
+        continue;
+      }
       if (perspective) scene._wallPerspective.polygon.building = {
         key: d.key, footprint: d.pts,
         anchor: { x: (d.left + d.right) / 2, y: (d.north + d.south) / 2 },

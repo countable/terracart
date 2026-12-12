@@ -1771,6 +1771,12 @@ test('building overlay: houses, forts and castles share wreck geometry; restorat
       if (id === 'citadel' || hive) {
         assert.eq(added.length, 0, `${id}: enemy building is not a wreck`);
         assert.eq(castles.length, id === 'citadel' ? 1 : 0);
+        if (hive) {
+          const fills = scene.buildingGeomGfx.only('fill');
+          assert.eq(fills.length, 1, 'a hive keeps its building footprint visible under the colony');
+          const xs = fills[0].pts.map(p => p.x);
+          assert.eq(Math.max(...xs) - Math.min(...xs), width * PX_PER_M, 'the floor covers the whole underlying footprint');
+        }
         if (id === 'citadel') assert.truthy(castles[0].active, 'enemy Citadel stands intact');
         continue;
       }
