@@ -87,9 +87,31 @@
   // Existing road progress counts as that opt-in. It never starts the
   // automatic sweep by itself — that is the Engineer's Ring
   // (Gear.roadAutoRepair).
+  const BOOTS_EXPLORE_M = 300;
+  function canRepairRoads(save) {
+    return !!(typeof root.Gear !== 'undefined' ? root.Gear.hasHammer?.(save) : save?.relics?.hammer?.tier > 0);
+  }
   function repairEnabled(save) {
+    if (!canRepairRoads(save)) return false;
     const t = save?.trail;
     return !!t?.greeted || (t?.metres || 0) > 0 || (t?.prizes || 0) > 0 || (save?.streetsEpoch || 0) > 0;
+  }
+  function recordExploredCell(save, cellKey, stepM) {
+    if (!save || !cellKey || !(stepM > 0)) return { unlockedBoots: false, exploredM: save?.trail?.exploredM || 0 };
+    const t = save.trail = save.trail || {};
+    if (!Number.isFinite(t.exploredM)) t.exploredM = 0;
+    const hasBoots = !!(typeof root.Gear !== 'undefined' ? root.Gear.hasBoots?.(save) : save?.armor?.boots?.tier > 0);
+    if (t.exploredM >= BOOTS_EXPLORE_M) {
+      if (t.exploredCells) delete t.exploredCells;
+      return { unlockedBoots: !hasBoots, exploredM: t.exploredM };
+    }
+    const seen = Array.isArray(t.exploredCells) ? t.exploredCells : (t.exploredCells = []);
+    if (seen.includes(cellKey)) return { unlockedBoots: false, exploredM: t.exploredM };
+    seen.push(cellKey);
+    t.exploredM += stepM;
+    const unlockedBoots = t.exploredM >= BOOTS_EXPLORE_M && !hasBoots;
+    if (t.exploredM >= BOOTS_EXPLORE_M) delete t.exploredCells;
+    return { unlockedBoots, exploredM: t.exploredM };
   }
   // A distance at a glance: kilometres to TWO significant figures (0.72km,
   // 1.5km, 26km, 130km) — the road chip's number and the tap hint both print
@@ -409,7 +431,7 @@
 
   root.Trail = {
     STICK_METRES_MUL, PRIZE_CARDS, BOOTS_M_PER_TIER, bootsTierCap, CASH_PER_SQRT_KM, cashPrize, prizeCardClasses, rollCardRow,
-    GOAL_STEP_M, RUNNER_GOAL_DIV, goalDiv, goalFor, totalMetres, restoredMetres, repairEnabled, distanceLabel, progress, bank, readout, label,
+    GOAL_STEP_M, RUNNER_GOAL_DIV, BOOTS_EXPLORE_M, goalDiv, goalFor, totalMetres, restoredMetres, canRepairRoads, repairEnabled, recordExploredCell, distanceLabel, progress, bank, readout, label,
     PRIZE_CONTEXT, FIRST_WEAPON_SLOTS, firstWeaponChoices, secondDistanceChoices, FIXED_PRIZES, fixedPrize,
     ENGINEER_RING_RUNG, ENGINEER_RING_PRIZE,
     PRIZE_CHOICES, PRIZE_ROLL_TRIES, rewardKey, RELIC_MILESTONES, relicChoices, rewardFor, rewardsBetween, rewardProgress,

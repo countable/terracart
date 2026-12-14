@@ -36,8 +36,12 @@ test('road repair: bare surface roads ask only before opt-in, after object taps'
   assert.truthy(HANDLER_NAMES.indexOf('road-repair') > HANDLER_NAMES.indexOf('object'));
   assert.truthy(HANDLER_NAMES.indexOf('road-repair') > HANDLER_NAMES.indexOf('cell-resolve'));
   assert.truthy(HANDLER_NAMES.indexOf('road-repair') < HANDLER_NAMES.indexOf('flavor'));
-  let asked = 0;
-  const scene = { depth: 0, save: {}, _offerRoadRepair() { asked++; return true; } };
+  let asked = 0, flashed = 0;
+  const noHammerScene = { depth: 0, save: {}, flash() { flashed++; }, _offerRoadRepair() { asked++; return true; } };
+  assert.truthy(handler.try({ scene: noHammerScene, cell: { type: TERRAIN.ROAD } }));
+  assert.eq(flashed, 1, 'road tap without hammer flashes refusal');
+  assert.eq(asked, 0, 'road opt-in waits for hammer');
+  const scene = { depth: 0, save: { relics: { hammer: { tier: 1 } } }, _offerRoadRepair() { asked++; return true; } };
   for (const cell of [{ type: TERRAIN.ROAD }, { type: TERRAIN.ROAD_MD }, { type: TERRAIN.ROAD_LG },
     { type: TERRAIN.PATH }, { type: TERRAIN.GRASS, underRoad: true }]) {
     assert.truthy(handler.try({ scene, cell }));
@@ -1360,7 +1364,7 @@ test('flavor: a tapped road cell names its street variant, as the feet story rea
   test('road-repair: a tap beside the band is not a road tap', () => {
     const handler = TAP_HANDLERS.find(h => h.name === 'road-repair');
     let offered = 0;
-    const scene = { depth: 0, save: {}, _offerRoadRepair: () => ++offered };
+    const scene = { depth: 0, save: { relics: { hammer: { tier: 1 } } }, _offerRoadRepair: () => ++offered };
     const cell = { tx: 7, ty: 9, ix: 4, iy: 4, type: TERRAIN.ROAD, loaded: true };
     const was = Trail.repairEnabled;
     Trail.repairEnabled = () => false;

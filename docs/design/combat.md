@@ -51,13 +51,15 @@ mechanics.
 
 - Hives are wrecks occupied by a hostile building. `Hives.KINDS`
   owns their HP, sprite, footprint scale and enemy species. Each surface hive
-  has 120 HP and spawns one enemy per foreground minute, up to four living
-  offspring per house. L3 Goblin Hives use the same rules and spawn Goblin Runts.
-  Each birth requires a legal enemy spawn cell with clearance from the player
-  and other creatures. Surface hives skip cells inside Home and road fragments
-  cleared by Home, even when the hive itself sits outside the boundary. Only nearby, loaded
-  hives on the current floor advance; changing floors or leaving the area restarts
-  the minute, and background time never produces catch-up waves.
+  Hives have 120 HP and spawn one enemy per base 20 s (`Hives.KINDS.intervalMs`,
+  scaled by difficulty `hiveIntervalMul`), starting quickly after first entering
+  range (`CONFIG.initialDelayMs = 1000 ms` when 0 offspring live), up to four living
+  offspring per house. Leaving the area pauses a hive's remaining countdown cleanly
+  (capped at `CONFIG.maxTrackedClocks`) rather than wiping progress.
+  Surface hives skip cells inside Home and road fragments cleared by Home, even when
+  the hive itself sits outside the boundary.
+  On Aaarrrggghhh (`HARD`), `EnemySpawns.ambientSpawnStep` also runs a capped
+  ambient encounter timer (`ambientSpawnMs` / `ambientSpawnCap`) on open walkable cells.
   Player swings use their ordinary weapon damage and cooldown. Reach is
   measured to the house's body (`bodyCells`, `Hives.meleeReachPadM`), so any
   neighbouring cell, diagonals included, can strike it; with no foe at arm's
@@ -205,9 +207,9 @@ mechanics.
   at half the drop's list price, checked again when a unique is awarded.
   Drops never reroll or climb above the authored tier. Depth and luck do not
   change signature odds or tiers. The ordinary kill bounty is separate.
-- Blessed Site turrets deal 50% more damage, multiplying the existing Magic
-  Hammer damage bonus independently. Blessing alone does not grant the
-  hammer’s arrow light or shop discounts.
+- Turret damage scales with building tier (+50% per extra tier in
+  `Combat.turretShot`), while Shiny Sites double damage and Blessed Sites add 50%
+  without granting shop discounts.
 
 - `combat.js` owns foe HP for melee, projectiles and pets. Damage derives from
   `TOOL_DURATION_MS`; tune that or monster HP, not an extra combat multiplier.
@@ -673,6 +675,10 @@ Tests: `combat`, `armor`, `energy_int`, `downed_pursuit`, `rest_work`, `home_war
   (`src/boss_encounters.js`) — today the citadel's garrison and the serpent a
   Serpent Idol raises. A trigger starts a record (`start`, kept in the kind's
   `store` on the save); it is live for the row's `durationMs` of wall time.
+- An active Citadel battle wakes at full strength (bypassing empty occupancy
+  rolls) and seats its challengers along walkable viewport-edge ground around
+  the player (`Lairs.seatViewportEdgeCell`) rather than locking them inside the
+  building footprint, immediately provoked toward the player.
 - A citadel's garrison wakes only once its Fight is accepted, and its guards
   (`castle` set) skip the keep's quiet notice ring: `Lairs.guardState` hunts
   the player anywhere within `LAIR_LEASH_CELLS` of the keep's walls, so the

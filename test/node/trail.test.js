@@ -646,7 +646,7 @@ const sweepScene = (over) => Object.assign({
 }, over || {}, {
   // Existing restoration tests exercise an already-started legacy save that
   // carries the Engineer's Ring — the automatic sweep is the ring's.
-  save: { streetsEpoch: 1, energy: 10, reachUpgrades: 0, inv: [{ id: 'engineer_ring', count: 1 }],
+  save: { streetsEpoch: 1, energy: 10, reachUpgrades: 0, relics: { hammer: { tier: 1 } }, inv: [{ id: 'engineer_ring', count: 1 }],
     starter: { sequence: 'first-neighbour', step: STARTER_CHAIN.length, chickenArrived: true }, ...over?.save },
 });
 
@@ -776,11 +776,12 @@ test('streets: a road tap mends exactly its 100 m section and banks it', () => {
   });
 });
 
-test('streets: legacy progress retains automatic repair without a new save flag', () => {
+test('streets: legacy progress retains automatic repair with a hammer; blocked without one', () => {
   for (const save of [{ trail: { greeted: true } }, { trail: { metres: 1 } }, { trail: { prizes: 1 } }, { streetsEpoch: 1 }]) {
-    assert.truthy(Trail.repairEnabled(save));
+    assert.falsy(Trail.repairEnabled(save), 'hammer is required before road repairs activate');
+    assert.truthy(Trail.repairEnabled({ ...save, relics: { hammer: { tier: 1 } } }));
   }
-  assert.falsy(Trail.repairEnabled({ trail: { greeted: false, metres: 0, prizes: 0 }, streetsEpoch: 0 }));
+  assert.falsy(Trail.repairEnabled({ relics: { hammer: { tier: 1 } }, trail: { greeted: false, metres: 0, prizes: 0 }, streetsEpoch: 0 }));
 });
 
 test('streets: carrying the Engineer\'s Ring restores the stretch in reach immediately', () => {

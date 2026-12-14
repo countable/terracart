@@ -9,7 +9,7 @@
   // _houseScale).
   function colony(name, enemy, texture, frame, artScale = 1) {
     return Object.freeze({ name, enemy, texture, frame, artScale, hp: 120,
-      intervalMs: 60000, maxAlive: 4, bodyCells: 1 });
+      intervalMs: 20000, maxAlive: 4, bodyCells: 1 });
   }
   const KINDS = Object.freeze({
     mushroom: colony('Mushroom House', 'mushroom_monster', 'hive_mushroom', 0, 1.3),
@@ -20,7 +20,7 @@
     stockade: colony('Goblin Stockade', 'goblin_runt', 'hive_road', 3),
     hideout:  colony('Tollhouse Hideout', 'thief', 'hive_road', 4),
   });
-  const CONFIG = Object.freeze({ activeCells: 24, spawnRadiusCells: 4, spawnClearanceCells: .7, observeMs: 1000, maxFrameMs: 100 });
+  const CONFIG = Object.freeze({ activeCells: 24, spawnRadiusCells: 4, spawnClearanceCells: .7, observeMs: 1000, maxFrameMs: 100, initialDelayMs: 1000, maxTrackedClocks: 64 });
   // Older Toadstool Lanes could create a house even when no mapped wreck
   // existed. Its ID records the original tile and cell. These IDs can no
   // longer be minted, so index the player's retained sites once per save.
@@ -177,13 +177,25 @@
           || Math.hypot(house.x - p.x, house.y - p.y) > CONFIG.activeCells * scene.cellM) return;
       seen.add(house.id);
       state.near.push(house);
+      const mul = root.Difficulty?.of?.(scene.save)?.hiveIntervalMul ?? 1;
+      const intervalMs = Math.max(1000, Math.round(KINDS[house.hive].intervalMs * mul));
       let remaining = state.clocks.get(house.id);
-      remaining = remaining == null ? KINDS[house.hive].intervalMs : remaining - elapsed;
-      if (remaining <= 0) { spawn(scene, house); remaining = KINDS[house.hive].intervalMs; }
+      if (remaining == null) {
+        remaining = living(scene, house).length === 0 ? Math.min(CONFIG.initialDelayMs, intervalMs) : intervalMs;
+      } else {
+        remaining -= elapsed;
+      }
+      if (remaining <= 0) { spawn(scene, house); remaining = intervalMs; }
+      state.clocks.delete(house.id);
       state.clocks.set(house.id, remaining);
     });
-    // Unloaded and distant hives start a fresh minute when visited again.
-    for (const id of state.clocks.keys()) if (!seen.has(id)) state.clocks.delete(id);
+    // Keep unseen hives' timers paused instead of wiping progress on brief exits;
+    // cap the map only to prevent unbounded growth across long walks.
+    while (state.clocks.size > CONFIG.maxTrackedClocks) {
+      const oldest = state.clocks.keys().next().value;
+      if (seen.has(oldest)) break;
+      state.clocks.delete(oldest);
+    }
   }
   root.Hives = { KINDS, CONFIG, isActive, active: isActive, health, damage, living, spawn, tick, meleeReachPadM, nearby,
     restoreLegacyHouses };

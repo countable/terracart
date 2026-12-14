@@ -472,13 +472,13 @@ test('particles: _blastAt is ONE entry point — the light, the chips, the spark
 test('particles: a wreck completes its repair before the footprint pop and card', () => {
   const a = app.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
   const body = app.slice(a, app.indexOf('\n  }\n\n', a));
-  const wait = body.indexOf('this._afterWreckGather(() => restore(key, hammer, true), house);');
+  const wait = body.indexOf('this._afterWreckGather(() => restore(true), house);');
   const blast = body.indexOf('this._blastAt(bg.x, bg.y, {\n');
   assert.truthy(wait > 0 && wait < body.indexOf('Houses.restoreAs('), 'repair runs before the transaction');
   const gatherMs = +app.match(/const WRECK_GATHER_MS = (\d+);/)[1];
   assert.eq(gatherMs, 3000, 'four sides take three seconds total');
   assert.truthy(blast > 0, 'the restore fires a blast');
-  const frozen = body.indexOf('const row = Houses.restoreAs(this.save, house, key, { hammer });');
+  const frozen = body.indexOf("const row = Houses.restoreAs(this.save, house, 'plain');");
   const saved = body.indexOf('persistSave(this.save);');
   const card = body.indexOf('this.showChestRewardModal({');
   assert.truthy(frozen > 0 && saved > frozen, 'the role is frozen and banked first');

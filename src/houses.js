@@ -131,29 +131,235 @@ const FORT_UNLOCK_WOOD_STEP = 6;
   function ranks(save) {
     return Array.from({ length: Shops.tierCap(save) }, (_, i) => i + 1);
   }
-  // THE RENOVATION PERMIT (items.js renovation_permit, a T4 supply): spent
-  // on a standing ranked building (a smithy, a shop, a trader — never a
-  // one-off shop, a House, a turret or the tower), it climbs to the next allowed rank, if
-  // that rank is actually open to the player: under the memory ladder
-  // (Shops.tierCap) and, for a shop, still buildable on its line
-  // (Shops.lineBuildable — Seed and Supply end at T3, one Magic Shop a
-  // tier). renovateTo is the question (the rank it would reach, or null and
-  // why); renovate writes it — save.shopTiers, the rank ledger restoreAs
-  // stamps, so every badge and shelf reads the new rank at once.
-  const PERMIT_ID = 'renovation_permit';
-  function renovateTo(save, house) {
+  // ── BUILDING RESTORATION & UPGRADE TREE ──────────────────────────────────
+  // Every tier-9 wreck first restores to a plain House. Once delivered, a
+  // House branches along UPGRADE_TREE; any restored building can upgrade its
+  // tier using tier-appropriate materials (or a Renovation Permit for free)
+  // while carrying the Hammer tool.
+  const UPGRADE_TREE = Object.freeze({
+    plain: {
+      key: 'plain', role: 'plain', name: 'House', art: 'restore_house', maxTier: 7, material: 'stone_or_bar',
+      requiresDelivery: true,
+      blurb: 'Strengthen the homestead’s timber and hearth.',
+      branches: ['workshop', 'shop:supply', 'turret'],
+    },
+    workshop: {
+      key: 'workshop', role: 'workshop', name: 'Workshop', art: 'kind_craft', maxTier: 7, material: 'bar',
+      blurb: 'Craft tools, supplies and remembered scrolls here.',
+      branches: ['blacksmith'],
+    },
+    turret: {
+      key: 'turret', role: 'turret', name: 'Turret', art: 'castle_claim', maxTier: 7, material: 'bar',
+      blurb: 'Masons raise a watchtower whose archer fires at nearby foes.',
+      branches: ['wizard'],
+    },
+    'shop:supply': {
+      key: 'shop:supply', role: 'shop', theme: 'supply', name: 'Market', art: 'restore_market', maxTier: 3, material: 'stone_or_bar',
+      blurb: 'A tool and supply market for the road.',
+      branches: ['trader', 'shop:potion', 'shop:seed'],
+    },
+    blacksmith: {
+      key: 'blacksmith', role: 'blacksmith', name: 'Blacksmith', art: 'restore_blacksmith', maxTier: 7, material: 'bar',
+      blurb: 'A family returns to the forge to craft weapons and tools.',
+      branches: [],
+    },
+    wizard: {
+      key: 'wizard', role: 'wizard', name: 'Wizard Tower', art: 'restore_wizard', maxTier: 7, material: 'gem',
+      blurb: 'An old wizard studies your memories from the upper room.',
+      branches: [],
+    },
+    trader: {
+      key: 'trader', role: 'trader', name: 'Trader', art: 'restore_trader', maxTier: 7, material: 'stone_or_bar',
+      blurb: 'A travelling trader barters rare goods beside the hearth.',
+      branches: ['shop:relic'],
+    },
+    'shop:potion': {
+      key: 'shop:potion', role: 'shop', theme: 'potion', name: 'Magic Shop', art: 'restore_market', maxTier: 7, tiers: [1, 3, 5, 7], material: 'gem',
+      blurb: 'Strange colours swirl in bottles behind the counter.',
+      branches: ['bookshop'],
+    },
+    'shop:seed': {
+      key: 'shop:seed', role: 'shop', theme: 'seed', name: 'Seed Shop', art: 'restore_market', maxTier: 3, material: 'stone_or_bar',
+      blurb: 'Packets of seeds line the shelves.',
+      branches: ['petshop'],
+    },
+    'shop:relic': {
+      key: 'shop:relic', role: 'shop', theme: 'relic', name: 'Relic Shop', art: 'restore_market', maxTier: 6, tiers: [2, 4, 6], startTier: 2, material: 'gem',
+      blurb: 'Tools and armour hang behind the counter.',
+      branches: [],
+    },
+    bookshop: {
+      key: 'bookshop', role: 'shop', solo: 'book', name: 'Book Shop', art: 'restore_market', maxTier: 7, material: 'gem', soloKey: 'bookshopId',
+      blurb: 'Shelves of books line the walls.',
+      branches: [],
+    },
+    petshop: {
+      key: 'petshop', role: 'shop', solo: 'pet', name: 'Pet Shop', art: 'restore_market', maxTier: 7, material: 'stone_or_bar', soloKey: 'petshopId',
+      blurb: 'Soft collars and little charms hang above the counter.',
+      branches: [],
+    },
+  });
+
+  function nodeKey(save, house) {
+    if (!house || house.kind !== 'house') return null;
     const role = houseShopRole(save, house);
-    if (!role || !buildOption(role)?.ranked) return { tier: null, why: 'unranked' };
-    if (role === 'shop' && Shops.isSoloShop(save, house.id)) return { tier: null, why: 'unranked' };
-    const now = Shops.shopTier(save, house, role);
-    const theme = role === 'shop' ? Shops.lineFor(save, house).theme : null;
-    const allowed = Shops.LINE_RULES[theme]?.tiers;
+    if (!role) return save?.restoredHouses?.[house.id] ? 'plain' : null;
+    if (role === 'shop') {
+      const solo = Shops.soloLine(save, house.id);
+      if (solo === 'book') return 'bookshop';
+      if (solo === 'pet') return 'petshop';
+      const theme = Shops.lineFor(save, house).theme;
+      return UPGRADE_TREE[`shop:${theme}`] ? `shop:${theme}` : 'shop:supply';
+    }
+    return UPGRADE_TREE[role] ? role : null;
+  }
+
+  function buildingTier(save, house) {
+    if (!house || house.id == null) return 1;
+    const role = houseShopRole(save, house) || 'plain';
+    const ranked = Shops.shopTier(save, house, role);
+    if (ranked != null) return ranked;
+    return Shops.storedTier(save, house.id) || 1;
+  }
+
+  function upgradeMaterialFor(node, tier) {
+    const t = Math.max(1, Math.min(7, (tier || 1) | 0));
+    const kind = node?.material || 'stone_or_bar';
+    if (kind === 'bar') return barForTier(t);
+    if (kind === 'gem') return gemForTier(t);
+    return t <= 1 ? 'rubble' : barForTier(t);
+  }
+
+  function upgradeCost(targetKey, tier = 1) {
+    const node = UPGRADE_TREE[targetKey];
+    const t = Math.max(1, Math.min(7, (tier || 1) | 0));
+    const id = upgradeMaterialFor(node, t);
+    if (id === 'rubble') return { id: 'rubble', qty: Math.max(3, 3 * t), material: 'stone' };
+    if (node?.material === 'gem') return { id, qty: Math.max(1, node.role === 'shop' ? 2 * t : t) };
+    const per = node?.role === 'blacksmith' ? 4 : (node?.role === 'turret' || node?.role === 'workshop' ? 3 : 2);
+    return { id, qty: Math.max(2, per * t) };
+  }
+
+  // THE RENOVATION PERMIT (items.js renovation_permit): acts as a free upgrade
+  // token on any building's Upgrade tab, waiving the material cost.
+  const PERMIT_ID = 'renovation_permit';
+  function tierUpgradeOption(save, house, opts = {}) {
+    const key = nodeKey(save, house);
+    const node = key ? UPGRADE_TREE[key] : null;
+    if (!node) return { tier: null, why: 'unranked' };
+    const now = buildingTier(save, house);
+    const allowed = node.tiers || (node.theme ? Shops.LINE_RULES[node.theme]?.tiers : null);
     const next = allowed ? allowed.find(tier => tier > now) : now + 1;
-    if (next == null) return { tier: null, why: 'line' };
+    if (next == null || next > (node.maxTier || Shops.SHOP_TIER_MAX)) {
+      return { tier: null, why: now >= Shops.SHOP_TIER_MAX ? 'top' : 'line' };
+    }
     if (next > Shops.SHOP_TIER_MAX) return { tier: null, why: 'top' };
     if (next > Shops.tierCap(save)) return { tier: null, why: 'memories', need: Shops.tierUnlockMemories(next) };
-    if (role === 'shop' && !Shops.lineBuildable(save, Shops.lineFor(save, house).theme, next)) return { tier: null, why: 'line' };
-    return { tier: next, why: null };
+    if (node.theme && !Shops.lineBuildable(save, node.theme, next)) return { tier: null, why: 'line' };
+    const hasHammer = opts.ignoreHammer || !!(typeof Gear !== 'undefined' ? Gear.hasHammer?.(save) : save?.relics?.hammer?.tier > 0);
+    const cost = upgradeCost(key, next);
+    const canAfford = opts.usePermit
+      ? (typeof Inventory !== 'undefined' && Inventory.count(save, PERMIT_ID) > 0)
+      : (typeof Inventory !== 'undefined' ? Inventory.ownedCount(save, cost.id) >= cost.qty : false);
+    return {
+      key, role: node.role, theme: node.theme || null, solo: node.solo || null,
+      name: node.name, art: node.art, blurb: node.blurb,
+      tier: next, now, cost,
+      locked: !hasHammer,
+      why: !hasHammer ? 'hammer' : null,
+      reason: !hasHammer ? 'Requires a Hammer.' : null,
+      canAfford: hasHammer && canAfford,
+    };
+  }
+
+  function branchOptions(save, house, opts = {}) {
+    const key = nodeKey(save, house);
+    const node = key ? UPGRADE_TREE[key] : null;
+    if (!node || !node.branches?.length) return [];
+    const hasHammer = opts.ignoreHammer || !!(typeof Gear !== 'undefined' ? Gear.hasHammer?.(save) : save?.relics?.hammer?.tier > 0);
+    const delivered = !node.requiresDelivery || (typeof Delivery !== 'undefined' && Delivery.isSatisfied(save, house));
+    const cap = Shops.tierCap(save);
+    const out = [];
+    for (const targetKey of node.branches) {
+      const target = UPGRADE_TREE[targetKey];
+      if (!target) continue;
+      if (target.soloKey && save?.[target.soloKey] != null && String(save[target.soloKey]) !== String(house?.id)) continue;
+      let startTier = target.startTier || 1;
+      let locked = false, reason = null;
+      if (target.tiers && target.theme) {
+        const openTier = target.tiers.find(t => t <= cap && Shops.lineBuildable(save, target.theme, t));
+        if (openTier != null) startTier = openTier;
+        else {
+          const nextNeeded = target.tiers.find(t => Shops.lineBuildable(save, target.theme, t));
+          locked = true;
+          reason = nextNeeded ? `Needs ${Shops.tierUnlockMemories(nextNeeded)} memories.` : 'No tier available.';
+        }
+      } else if (startTier > cap) {
+        locked = true;
+        reason = `Needs ${Shops.tierUnlockMemories(startTier)} memories.`;
+      }
+      if (target.role === 'wizard') {
+        const towers = wizardTowerIds(save);
+        if (towers.firstId && towers.secondId) continue;
+        if (towers.firstId && typeof MemoryStory !== 'undefined' && MemoryStory.total(save) < MemoryStory.LEAVE_MEMORIES) {
+          locked = true;
+          reason = `Needs ${MemoryStory.LEAVE_MEMORIES} memories for a second tower.`;
+        }
+      }
+      if (!delivered) {
+        locked = true;
+        reason = 'Complete a delivery here first.';
+      } else if (!hasHammer) {
+        locked = true;
+        reason = 'Requires a Hammer.';
+      }
+      const cost = upgradeCost(targetKey, startTier);
+      const canAfford = !locked && (opts.usePermit
+        ? (typeof Inventory !== 'undefined' && Inventory.count(save, PERMIT_ID) > 0)
+        : (typeof Inventory !== 'undefined' ? Inventory.ownedCount(save, cost.id) >= cost.qty : false));
+      out.push({
+        key: targetKey, role: target.role, theme: target.theme || null, solo: target.solo || null,
+        name: target.name, art: target.art, blurb: target.blurb,
+        tier: startTier, cost, locked, reason, canAfford, isBranch: true,
+      });
+    }
+    return out;
+  }
+
+  function upgradeBuilding(save, house, targetKey, opts = {}) {
+    if (!save || !house || house.id == null) return null;
+    const curKey = nodeKey(save, house);
+    if (!curKey) return null;
+    const isSame = targetKey === curKey;
+    const opt = isSame
+      ? tierUpgradeOption(save, house, opts)
+      : branchOptions(save, house, opts).find(b => b.key === targetKey);
+    if (!opt || !opt.tier || opt.locked) return null;
+    if (opts.usePermit) {
+      if (typeof Inventory === 'undefined' || Inventory.count(save, PERMIT_ID) < 1) return null;
+      Inventory.remove(save, PERMIT_ID, 1);
+    } else if (opts.charge !== false) {
+      if (typeof Inventory === 'undefined' || Inventory.ownedCount(save, opt.cost.id) < opt.cost.qty) return null;
+      Inventory.remove(save, opt.cost.id, opt.cost.qty);
+    }
+    save.restoredHouses = save.restoredHouses || {};
+    save.restoredHouses[house.id] = opt.role;
+    save.shopTiers = save.shopTiers || {};
+    save.shopTiers[house.id] = opt.tier;
+    if (opt.theme) {
+      save.shopLines = save.shopLines || {};
+      save.shopLines[house.id] = opt.theme;
+    } else if (save.shopLines) {
+      delete save.shopLines[house.id];
+    }
+    if (opt.role === 'blacksmith' && save.starterBlacksmithId == null) save.starterBlacksmithId = house.id;
+    if (opt.solo) registerSoloShop(save, house, opt.solo);
+    if (opt.role === 'wizard') registerWizardTower(save, house);
+    return opt;
+  }
+
+  function renovateTo(save, house) {
+    return tierUpgradeOption(save, house, { ignoreHammer: true });
   }
   function renovate(save, house) {
     const to = renovateTo(save, house);
@@ -680,6 +886,7 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     STORY_RESTORES, BUILD_OPTIONS, buildOption, buildOptions, restoredCount, restoreAs, hasResident, canMoveIn, moveIn,
     BUILD_ROCKS_PER_TIER, TURRET_ROCKS, buildCost,
     isNewPick, typeKey, buildTypes, ranks, PERMIT_ID, renovateTo, renovate,
+    UPGRADE_TREE, nodeKey, buildingTier, upgradeCost, tierUpgradeOption, branchOptions, upgradeBuilding,
     HAMMER_ID, HAMMER_PRICE_MUL, hammerTakes, isShinyHouse, priceMul,
     isStarterBlacksmith, houseShopRole, displayRole, hasBlacksmith,
     wizardTowerIds, wizardTowerIdentity, registerWizardTower, registerSoloShop,

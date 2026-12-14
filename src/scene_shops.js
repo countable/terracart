@@ -285,11 +285,19 @@ class SceneShops {
       return;
     }
     if (Houses.isCastleWreck(this.save, house)) {
+      if (!Gear.hasHammer(this.save)) {
+        this.flash('Need a hammer to repair this.', sx, sy);
+        return;
+      }
       this.presentCastleRestoreModal(sx, sy, house);
       return;
     }
-    // Ordinary house wrecks let the player choose what to build.
+    // Ordinary house wrecks always restore to a plain house first.
     if (house && this._isHouseWreck && this._isHouseWreck(house)) {
+      if (!Gear.hasHammer(this.save)) {
+        this.flash('Need a hammer to repair this.', sx, sy);
+        return;
+      }
       this.presentWreckRestoreModal(sx, sy, house);
       return;
     }
@@ -324,19 +332,33 @@ class SceneShops {
     // back to the address-derived type for legacy saves). Returns
     // 'blacksmith' for the starter smithy too, so the forge branch fires.
     const shopType = this.houseShopRole(house);
-    if (shopType === 'workshop') {
-      this.presentWorkshop(sx, sy, house);
-      return;
-    }
     if (shopType === 'wizard' && MemoryStory.towerAccess(this.save, house) !== 'open') {
       MemoryStory.visitWizard(this, () => {}, house);
       return;
     }
+    // RENOVATION PERMIT in hand at any restored non-castle building: opens the
+    // Upgrade tab with free upgrade mode enabled (waiving material cost).
+    if (!this._skipPermitOverride && house && house.id != null && !castle && house.id !== this.save.starterShopId
+        && sel && sel.id === Houses.PERMIT_ID && (sel.count ?? 0) > 0 && Houses.nodeKey(this.save, house)) {
+      this.presentBuildingUpgrade(sx, sy, house, { usePermit: true });
+      return;
+    }
+    if (shopType === 'workshop') {
+      this.presentWorkshop(sx, sy, house);
+      return;
+    }
     // A TURRET trades nothing: its archer is the castle turret lane
-    // (app.js _turretFire) and a tap only says so.
+    // (app.js _turretFire) and a tap shows watch info + Upgrade tab.
     if (shopType === 'turret') {
-      this.showMessageModal({ kind: 'build', kindLabel: 'On watch', art: 'turret_watch', title: 'Turret',
-        body: 'An archer leans over the battlement and nods. Anything hostile that comes within bowshot of these walls is their business.' });
+      const tier = Houses.buildingTier(this.save, house);
+      this.showMessageModal({
+        kind: 'build',
+        kindLabel: `On watch ${tierBadgeHTML(tier, 11, 4)}`,
+        tabs: this._buildingTabs?.(sx, sy, house, 'main'),
+        art: 'turret_watch',
+        title: 'Turret',
+        body: 'An archer leans over the battlement and nods. Anything hostile that comes within bowshot of these walls is their business.',
+      });
       return;
     }
     if (house && !castle && !shopType && !isStarterSmith) {
@@ -363,28 +385,6 @@ class SceneShops {
         },
       });
       return;
-    }
-    // RENOVATION PERMIT in hand at a ranked building: raises it one rank.
-    if (house && house.id != null && sel && sel.id === Houses.PERMIT_ID && (sel.count ?? 0) > 0 && shopType && shopType !== 'turret' && !castle) {
-      const to = Houses.renovateTo(this.save, house);
-      if (to.tier) {
-        const label = Shops.roleLabel(shopType, shopType === 'shop' ? this.shopLine(house).theme : null) || 'shop';
-        presentHeldItemOverride(this, sx, sy, house, {
-          itemId: Houses.PERMIT_ID, fallbackName: 'Renovation Permit', kind: 'build',
-          title: 'Renovate the building?',
-          get: `Masons raise the ${label.toLowerCase()} a rank: ${tierBadgeHTML(to.tier, 11)}`,
-          acceptLabel: 'Renovate', cancelLabel: 'Later',
-          apply: () => {
-            const tier = Houses.renovate(this.save, house);
-            this._finishInventoryChange();
-            if (tier) this.flashLoot(`🏗️ renovated — ${TIER_BADGE_NAMES[tier]}!`, UI_GOLD, 1.2, Houses.PERMIT_ID);
-          },
-        });
-        return;
-      }
-      if (to.why === 'memories') this.flash(`Needs ${to.need} memories`, sx, sy);
-      else if (to.why === 'line') this.flash('This line goes no higher', sx, sy);
-      else if (to.why === 'top') this.flash('Already the top rank', sx, sy);
     }
     // Selling is HOME-ONLY (handled above). Every other house runs straight
     // into its primary interaction below — selected-item taps no longer
@@ -434,7 +434,7 @@ class SceneShops {
     // See presentWizardOffer.
     if (shopType === 'wizard') {
       MemoryStory.visitWizard(this, () => {
-        this.presentWizardOffer(sx, sy, recordDeal);
+        this.presentWizardOffer(sx, sy, recordDeal, house);
       }, house);
       return;
     }
@@ -446,9 +446,139 @@ class SceneShops {
     }
   }
 
+  _buildingTabs(sx, sy, house, active = 'main') {
+    if (!house || house.kind !== 'house' || house.id == null || Houses.isCastle(house)
+        || house.id === this.save?.starterShopId || !Houses.nodeKey(this.save, house)) return undefined;
+    const role = this.houseShopRole(house) || 'plain';
+    const mainLabel = { plain: 'House', workshop: 'Workshop', turret: 'Watch', trader: 'Barter', blacksmith: 'Forge', wizard: 'Study', shop: 'Shop' }[role] || 'Shop';
+    return [
+      { label: mainLabel, active: active === 'main', onSelect: () => this._openBuildingMain(sx, sy, house) },
+      { label: 'Upgrade', active: active === 'upgrade', onSelect: () => this.presentBuildingUpgrade(sx, sy, house) },
+    ];
+  }
+
+  _openBuildingMain(sx, sy, house) {
+    this._skipPermitOverride = true;
+    try { this.shopInteract(sx, sy, house); }
+    finally { this._skipPermitOverride = false; }
+  }
+
+  presentBuildingUpgrade(sx, sy, house, opts = {}) {
+    if (!house || house.id == null) return;
+    const key = Houses.nodeKey(this.save, house);
+    if (!key) return;
+    const node = Houses.UPGRADE_TREE[key];
+    const curTier = Houses.buildingTier(this.save, house);
+    const tabs = this._buildingTabs(sx, sy, house, 'upgrade');
+    const hasPermit = Inventory.count(this.save, Houses.PERMIT_ID) > 0;
+    const usePermit = !!(opts.usePermit && hasPermit);
+    const tierOpt = Houses.tierUpgradeOption(this.save, house, { usePermit });
+    const branches = Houses.branchOptions(this.save, house, { usePermit });
+    const options = [...(tierOpt?.tier ? [tierOpt] : []), ...branches];
+    if (!options.length) {
+      const reason = tierOpt.why === 'memories'
+        ? `Needs ${tierOpt.need} memories to raise this building higher.`
+        : tierOpt.why === 'top' ? 'Already at the highest rank.'
+        : tierOpt.why === 'line' ? 'This line goes no higher.'
+        : 'No further upgrades are available here.';
+      this.showMessageModal({
+        kind: 'build',
+        kindLabel: `${node?.name || 'Building'} ${tierBadgeHTML(curTier, 11, 4)}`,
+        tabs,
+        art: node?.art || 'restore_house',
+        title: 'Upgrade building',
+        body: reason,
+        okLabel: 'Leave',
+      });
+      return;
+    }
+    const costHTML = (opt) => {
+      if (usePermit) return `1× ${this.iconSpanHTML(Houses.PERMIT_ID)} Renovation Permit`;
+      const it = ITEM_BY_ID[opt.cost.id];
+      return `${opt.cost.qty}× ${this.iconSpanHTML(opt.cost.id)} ${it?.name || opt.cost.id}`;
+    };
+    const iconFor = (opt) => {
+      const texKey = Render.houseTextureKey(opt.role, house, this);
+      const frame = Render.houseTextureFrame(opt.role, house, this, opt.solo || opt.theme) ?? 0;
+      return this.worldIconHTML(texKey, 30, frame);
+    };
+    const statusLine = !Gear.hasHammer(this.save)
+      ? `${this.iconSpanHTML('hammer')} Requires a Hammer to upgrade buildings.`
+      : hasPermit
+        ? `${this.iconSpanHTML(Houses.PERMIT_ID)} Renovation Permit ${usePermit ? 'ON (free upgrade)' : 'available — toggle to waive materials'}.`
+        : node?.requiresDelivery && typeof Delivery !== 'undefined' && !Delivery.isSatisfied(this.save, house)
+          ? 'Complete a delivery here to unlock specialization branches.'
+          : undefined;
+    this.showOfferModal({
+      kind: 'build',
+      kindLabel: `${node?.name || 'Building'} ${tierBadgeHTML(curTier, 11, 4)}`,
+      tabs,
+      title: `Upgrade ${node?.name || 'building'}`,
+      forLabel: '',
+      blurb: statusLine,
+      choices: options.map((opt) => {
+        const line = costHTML(opt);
+        const heading = opt.isBranch ? opt.name : `${opt.name} (Rank ${opt.tier})`;
+        return {
+          key: opt.key,
+          acceptLabel: opt.locked ? 'Locked' : (usePermit ? `${this.iconSpanHTML(Houses.PERMIT_ID)} Upgrade` : 'Upgrade'),
+          label: heading
+            + `<div style="line-height:1.15;margin-top:2px">${tierBadgeHTML(opt.tier, 11, 5)}</div>`
+            + `<div style="margin-top:3px;font-size:11px">${opt.locked ? `<span style="color:#f99">${opt.reason}</span>` : line}</div>`,
+          iconHTML: iconFor(opt),
+          cost: opt.locked ? opt.reason : line,
+          canAfford: !opt.locked && opt.canAfford,
+        };
+      }),
+      pickHint: 'Choose an upgrade',
+      canAfford: true,
+      acceptLabel: 'Upgrade',
+      cancelLabel: 'Later',
+      secondary: hasPermit ? {
+        label: `${this.iconSpanHTML(Houses.PERMIT_ID)} Permit: ${usePermit ? 'On' : 'Off'}`,
+        onClick: () => this.presentBuildingUpgrade(sx, sy, house, { usePermit: !usePermit }),
+      } : undefined,
+      onAccept: (pickedKey) => {
+        const opt = Houses.upgradeBuilding(this.save, house, pickedKey, { usePermit });
+        if (!opt) {
+          this.flash('Cannot upgrade right now.', sx, sy);
+          return;
+        }
+        this._clampSelSlot();
+        if (opt.role === 'wizard' && opt.isBranch) NPC.restoreShrine(this, house);
+        persistSave(this.save);
+        this.buildInventoryDOM();
+        const bg = this._houseBlastGeometry(house);
+        this._blastAt(bg.x, bg.y, {
+          radiusCells: bg.radiusCells, ringPx: bg.ringPx,
+          chips: 'timber', sparks: 'greenspark',
+        });
+        if (this.showChestRewardModal) {
+          this.showChestRewardModal({
+            kind: 'build',
+            iconHTML: '',
+            art: opt.art,
+            header: 'Upgraded!',
+            name: opt.isBranch ? `Upgraded into a ${opt.name}` : `${opt.name} raised to Rank ${opt.tier}`,
+            tier: opt.tier,
+            sub: opt.blurb,
+            color: UI_GREEN, accent: UI_GREEN,
+            onDismiss: opt.role === 'wizard' && opt.isBranch
+              ? () => MemoryStory.visitWizard(this, () => {}, house) : undefined,
+          });
+        } else {
+          this.flashLoot(`🛠 ${opt.name} R${opt.tier}`, UI_GREEN, 1.25);
+        }
+      },
+    });
+  }
+
   presentResidentialHouse(sx, sy, house) {
     const canMoveIn = Houses.canMoveIn(this.save, house);
     const satisfied = Delivery.isSatisfied(this.save, house);
+    const tabs = this._buildingTabs?.(sx, sy, house, 'main');
+    const bTier = Houses.buildingTier(this.save, house);
+    const tierSuffix = bTier > 1 ? ` ${tierBadgeHTML(bTier, 11, 4)}` : '';
     if (satisfied && !canMoveIn) {
       const resident = NPC.houseResident(this, house);
       const visit = resident ? NPCBenefits.visit(this, resident) : null;
@@ -458,7 +588,8 @@ class SceneShops {
           || 'Delivery received. This house is ready for an available neighbour.';
       this.showMessageModal({
         kind: 'build',
-        kindLabel: resident?.name ? `${resident.name}'s home` : 'Neighbour home',
+        kindLabel: (resident?.name ? `${resident.name}'s home` : 'Neighbour home') + tierSuffix,
+        tabs,
         art: 'restore_house',
         body,
         okLabel: 'Leave',
@@ -473,7 +604,7 @@ class SceneShops {
     }
     if (canMoveIn) lines.push('There’s a spare room. Make this your Home to rest and sell what you gather.');
     this.showMessageModal({
-      kind: 'build', kindLabel: Delivery.houseLabel(this.save, house), art: 'restore_house',
+      kind: 'build', kindLabel: Delivery.houseLabel(this.save, house) + tierSuffix, tabs, art: 'restore_house',
       body: lines.join('\n'), okLabel: canMoveIn ? 'Later' : 'Leave',
       actions: canMoveIn ? [{ label: 'Move in', onClick: () => {
         if (!this._moveIntoHouse(house)) { this.flash('House no longer available.', sx, sy); return; }
@@ -872,8 +1003,15 @@ class SceneShops {
       artTrimPx: 40,
       ...NPC.offerArt(this, house),
     });
-    wrap.closeModal = () => { wrap.remove(); return true; };
+    const { isClosed, close } = SceneModals._closeController(wrap);
+    wrap.closeModal = close;
     box.classList.add('shop-shelf');
+    if (house?.kind === 'house') {
+      const tabs = theme === 'potion'
+        ? this._brewingTabs('shop', sx, sy, house, recordDeal)
+        : this._buildingTabs?.(sx, sy, house, 'main');
+      this._stationChrome?.(box, mkBtn, { tabs, isClosed, leave: close });
+    }
     const heading = document.createElement('div');
     heading.innerHTML = this.buildingFlavorTitle(house, 'buy') + this.shopTierBadgeHTML(house);
     box.appendChild(heading);
@@ -1024,10 +1162,14 @@ class SceneShops {
   }
 
   _brewingTabs(active, sx, sy, house, recordDeal) {
-    return [
+    const tabs = [
       { label: 'Shop', active: active === 'shop', onSelect: () => this.presentThemedShop(sx, sy, house, recordDeal) },
       { label: 'Brew', active: active === 'brew', onSelect: () => this.presentBrewOffer(sx, sy, house, recordDeal) },
     ];
+    if (house?.kind === 'house' && this._buildingTabs?.(sx, sy, house)) {
+      tabs.push({ label: 'Upgrade', active: active === 'upgrade', onSelect: () => this.presentBuildingUpgrade(sx, sy, house) });
+    }
+    return tabs;
   }
 
   presentBrewOffer(sx, sy, house, recordDeal, targetId = null) {
@@ -1092,6 +1234,9 @@ class SceneShops {
       { label: 'Forge', active: false, onSelect: forgeBack },
       { label: 'Smelt', active: true,  onSelect: () => {} },
     ];
+    if (this._buildingTabs?.(sx, sy, house)) {
+      tabs.push({ label: 'Upgrade', active: false, onSelect: () => this.presentBuildingUpgrade(sx, sy, house) });
+    }
     if (!bars.length) {
       this.showOfferModal({
         kind: 'forge',
@@ -1276,10 +1421,21 @@ class SceneShops {
   // repaints the HUD chip and persists); buy() only decrements save.memories
   // itself when no hook is given (the headless wizard.test.js).
   //
-  presentWizardOffer(sx, sy, recordDeal) {
+  presentWizardOffer(sx, sy, recordDeal, house = null) {
     const offers = Wizard.offers(this.save);
+    const tabs = house ? this._buildingTabs?.(sx, sy, house, 'main') : undefined;
     if (!offers.length) {
-      this.flash('The wizard has nothing left.', sx, sy);
+      if (tabs) {
+        this.showMessageModal({
+          kind: 'wizard',
+          kindLabel: 'Study',
+          tabs,
+          title: 'The Wizard’s Study',
+          body: 'The wizard has nothing left to teach here.',
+        });
+      } else {
+        this.flash('The wizard has nothing left.', sx, sy);
+      }
       return;
     }
     const have = this.memoriesUnspent();
@@ -1287,6 +1443,11 @@ class SceneShops {
     const mem = (px) => this.iconSpanHTML('memory', px);
     const { wrap, box, mount, mkBtn } = this.makeModalShell('offer-modal',
       { onClose: () => {}, kind: 'wizard', portrait: CharacterPortraits.npc({ role: 'wizard' }) });
+    if (tabs) {
+      const { isClosed, close } = SceneModals._closeController(wrap);
+      wrap.closeModal = close;
+      this._stationChrome(box, mkBtn, { tabs, isClosed, leave: close });
+    }
     const intro = document.createElement('div');
     intro.style.cssText = `font-size:13px;margin-bottom:4px;color:${UI_GOLD}`;
     intro.textContent = Wizard.INTRO;
@@ -1481,6 +1642,7 @@ class SceneShops {
       // "Trader offers <giveItem> for your <askItem>".
       title: 'The trader offers:',
       ...NPC.offerArt(this, house),
+      tabs: this._buildingTabs?.(sx, sy, house, 'main'),
       forLabel: 'for your',
       cancelLabel: 'Later',
       get: `${Rewards.itemTapHTML(this, offer.giveId, 20, giveItem?.name || offer.giveId)} ×${giveQty}`,
@@ -1518,6 +1680,7 @@ class SceneShops {
       kind: 'trade',
       title: 'The trader offers:',
       ...NPC.offerArt(this, house),
+      tabs: this._buildingTabs?.(sx, sy, house, 'main'),
       forLabel: 'for your',
       cancelLabel: 'Later',
       get: this._tradePieceHTML(get),
@@ -1804,12 +1967,15 @@ class SceneShops {
     // Forge / Smelt tab row — only on a normal smithy (not the starter
     // wooden-tool queue). Switching to Smelt re-presents this same forge
     // offer as the "back" target so the player can toggle freely.
-    const tabs = (!opts.noReroll && Gear.smeltUnlockedBars().length)
+    const hasSmelt = !opts.noReroll && Gear.smeltUnlockedBars().length > 0;
+    const hasUpgrade = !!this._buildingTabs?.(sx, sy, house);
+    const tabs = (hasSmelt || hasUpgrade)
       ? [
-          { label: 'Forge', active: true,  onSelect: () => {} },
-          { label: 'Smelt', active: false, onSelect: () =>
-              this.presentSmeltOffer(sx, sy, house, recordDeal,
-                () => this.presentBlacksmithOffer(sx, sy, offer, recordDeal, house, opts)) },
+          { label: 'Forge', active: true, onSelect: () => {} },
+          ...(hasSmelt ? [{ label: 'Smelt', active: false, onSelect: () =>
+            this.presentSmeltOffer(sx, sy, house, recordDeal,
+              () => this.presentBlacksmithOffer(sx, sy, offer, recordDeal, house, opts)) }] : []),
+          ...(hasUpgrade ? [{ label: 'Upgrade', active: false, onSelect: () => this.presentBuildingUpgrade(sx, sy, house) }] : []),
         ]
       : undefined;
     this._presentRecipeOffer(sx, sy, {

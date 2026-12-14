@@ -60,7 +60,7 @@ test('reward card: a roll with a ceremony shows the card and no toast; without, 
 
 test('reward card: the ceremony key never reaches the roll', () => {
   const grant = INTERACT_SRC.slice(INTERACT_SRC.indexOf('function grantTreasureRoll('));
-  assert.truthy(/const \{ ceremony, \.\.\.rollOpts \} = opts \|\| \{\};/.test(grant), 'ceremony is peeled off');
+  assert.truthy(/const \{ ceremony, keyItemSource, \.\.\.rollOpts \} = opts \|\| \{\};/.test(grant), 'ceremony and keyItemSource are peeled off');
   assert.truthy(/pickReward\(contextKey, save, undefined, opts \? rollOpts : undefined\)/.test(grant), 'the roll sees the rest');
 });
 

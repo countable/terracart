@@ -22,6 +22,8 @@
   // dwell and lamps relight by walking past. Without it, both happen only on
   // a tap (scene_streets.js _tapRoadSection).
   const roadAutoRepair = save => carriedAny(save, UNIQUE_JEWELRY, 'roadAutoRepair');
+  const hasBoots = save => (save?.armor?.boots?.tier || 0) >= 1;
+  const hasHammer = save => (save?.relics?.hammer?.tier || 0) >= 1;
   const hasCompass = save => carriedAny(save, CARRIED_ITEM_SPEC, 'treasureCompass');
   const coinMagnetCells = save => carriedBest(save, UNIQUE_JEWELRY, 'coinMagnetCells', 0);
 
@@ -345,7 +347,7 @@
     if (save.activeWeapon === piece.slot) unequipWeapon(save);
   }
 
-  root.Gear = { hasPerception, hasXRay, roadAutoRepair, hasCompass, coinMagnetCells, effectiveRelics, spellSlots, activeWeapon, meleeActive, selectWeapon, unequipWeapon, wearJewelry, workDurationMs, equip, allSlots, slotTiers, clampSlotTier, gearTier, canUpgrade, buildRelicOffer, relicOfferWeights, SMITHY_NEXT_RUNG_BIAS, SMITHY_OWN_TIER_BIAS,
+  root.Gear = { hasPerception, hasXRay, roadAutoRepair, hasBoots, hasHammer, hasCompass, coinMagnetCells, effectiveRelics, spellSlots, activeWeapon, meleeActive, selectWeapon, unequipWeapon, wearJewelry, workDurationMs, equip, allSlots, slotTiers, clampSlotTier, gearTier, canUpgrade, buildRelicOffer, relicOfferWeights, SMITHY_NEXT_RUNG_BIAS, SMITHY_OWN_TIER_BIAS,
                 blacksmithRecipe, smeltingRecipe, smeltUnlockedBars, WEAPON_SLOTS,
                 TRADER_GEAR_CHANCE, uniqueRelics, traderGearSwap, traderSwapValid, surrenderPiece };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

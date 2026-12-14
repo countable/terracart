@@ -1,7 +1,7 @@
 (function () {
   test('hives: house taps attack live hives and restore destroyed ones', () => {
     const house = { kind: 'house', id: 'tap-hive', hive: 'mushroom', tier: 9 };
-    const save = {};
+    const save = { relics: { hammer: { tier: 1 } } };
     const calls = [];
     const scene = { save, startCombat(o) { calls.push(['attack', o]); return true; },
       _isHouseWreck: () => true, presentWreckRestoreModal(x, y, o) { calls.push(['restore', o]); } };

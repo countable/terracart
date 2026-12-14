@@ -1,7 +1,6 @@
-// THE RENOVATION PERMIT (items.js renovation_permit, a T4 supply; houses.js
-// renovateTo / renovate): spent on a standing shop, smithy or trader to raise
-// it one rank — only a rank the memory ladder has opened (Shops.tierCap) and,
-// for a shop, one its line still allows (Shops.lineBuildable).
+// THE RENOVATION PERMIT (items.js renovation_permit): acts as a free upgrade
+// token on any building's Upgrade tab, waiving material cost (houses.js
+// upgradeBuilding({ usePermit: true }) / renovateTo / renovate).
 (function () {
 const h = (id) => ({ kind: 'house', tier: 9, id });
 const mem = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['memory:' + i, 1]));
@@ -22,6 +21,27 @@ test('renovation permit: a T4 supply with an icon, a price, a story line and no 
   assert.falsy(CONSUMABLE_SPEC.renovation_permit, 'no bag action: it is spent at a building');
 });
 
+test('renovation permit: free upgrade token waives materials on tier and branch upgrades', () => {
+  const save = {
+    restoredHouses: {}, discovered: { ...mem(30), 'house:h0': 1 },
+    relics: { hammer: { tier: 1 } },
+    inv: [{ id: Houses.PERMIT_ID, count: 2 }],
+  };
+  Houses.restoreAs(save, h('h0'), 'plain');
+  // Branching from plain House -> Workshop using permit (no materials in bag).
+  const branch = Houses.upgradeBuilding(save, h('h0'), 'workshop', { usePermit: true });
+  assert.truthy(branch && branch.role === 'workshop', 'permit upgrades plain House to Workshop without materials');
+  assert.eq(Inventory.count(save, Houses.PERMIT_ID), 1, 'spent one permit');
+  assert.eq(save.restoredHouses.h0, 'workshop');
+  // Raising tier using permit (no bars in bag).
+  const tierUp = Houses.upgradeBuilding(save, h('h0'), 'workshop', { usePermit: true });
+  assert.truthy(tierUp && tierUp.tier === 2, 'permit raises Workshop to Rank 2 without bars');
+  assert.eq(Inventory.count(save, Houses.PERMIT_ID), 0, 'spent second permit');
+  assert.eq(save.shopTiers.h0, 2);
+  // Cannot free-upgrade without a permit left.
+  assert.eq(Houses.upgradeBuilding(save, h('h0'), 'workshop', { usePermit: true }), null, 'no permit left');
+});
+
 test('renovation permit: raises a ranked building one rank, only to a rank that is open', () => {
   const save = { restoredHouses: {}, discovered: {} };
   Houses.restoreAs(save, h('h0'), 'plain');
@@ -31,11 +51,11 @@ test('renovation permit: raises a ranked building one rank, only to a rank that 
   for (let i = 4; i < 12; i++) Houses.restoreAs(save, h('h' + i), 'plain');
   Houses.restoreAs(save, h('t'), 'turret');
   Houses.restoreAs(save, h('pet'), 'petshop');
-  // Unranked things take no permit.
-  assert.eq(Houses.renovateTo(save, h('h0')).why, 'unranked', 'a House');
-  assert.eq(Houses.renovateTo(save, h('t')).why, 'unranked', 'a turret');
-  assert.eq(Houses.renovateTo(save, h('pet')).why, 'unranked', 'a one-off shop');
-  assert.eq(Houses.renovateTo(save, h('nope')).why, 'unranked', 'a wreck');
+  // Every restored node participates in the tier ladder; House / Turret / solo shops climb from T1.
+  assert.eq(Houses.renovateTo(save, h('h0')).why, 'memories', 'a T1 House needs 5 memories for T2');
+  assert.eq(Houses.renovateTo(save, h('t')).why, 'memories', 'a T1 Turret needs 5 memories for T2');
+  assert.eq(Houses.renovateTo(save, h('pet')).why, 'memories', 'a T1 Pet Shop needs 5 memories for T2');
+  assert.eq(Houses.renovateTo(save, h('nope')).why, 'unranked', 'an unrestored wreck has no node');
   // The memory ladder gates the next rank.
   assert.eq(Houses.renovateTo(save, h('s')).why, 'memories'); assert.eq(Houses.renovateTo(save, h('s')).need, 5, 'and says how many');
   assert.eq(Houses.renovate(save, h('s')), null, 'nothing written');
@@ -70,20 +90,10 @@ test('renovation permit: raises a ranked building one rank, only to a rank that 
   assert.eq(Shops.smithTier(old, h('s2')), 3);
 });
 
-test('renovation permit: the shop tap with a permit in hand offers the work, spends the permit after the pick, and refuses aloud', () => {
-  const start = SCENE_SRC.indexOf('  shopInteract(sx, sy, house');
+test('renovation permit: tapping any restored building with a permit opens Upgrade in free-upgrade mode', () => {
+  const start = SCENE_SRC.indexOf('  shopInteract(sx, sy, house) {');
   const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  assert.truthy(/sel\.id === Houses\.PERMIT_ID && \(sel\.count \?\? 0\) > 0 && shopType && shopType !== 'turret' && !castle/.test(src), 'a ranked door, the permit held');
-  assert.truthy(/const to = Houses\.renovateTo\(this\.save, house\);/.test(src), 'one question');
-  assert.truthy(/acceptLabel: 'Renovate',/.test(src));
-  assert.truthy(/presentHeldItemOverride\(this,/.test(src), 'delegates held-item spend to shared override helper');
-  const helperStart = SCENE_SRC.indexOf('function presentHeldItemOverride(');
-  const helper = SCENE_SRC.slice(helperStart, SCENE_SRC.indexOf('\n}\n', helperStart));
-  assert.truthy(/if \(Inventory\.remove\(scene\.save, itemId, 1\) < 1\) \{/.test(helper), 'spent on accept');
-  assert.truthy(/const tier = Houses\.renovate\(this\.save, house\);/.test(src), 'then written');
-  assert.truthy(helper.indexOf('Inventory.remove(scene.save, itemId, 1)') < helper.indexOf('apply()'), 'the permit first');
-  assert.truthy(/this\.flash\(`Needs \$\{to\.need\} memories`, sx, sy\)/.test(src), 'the refusal names the memories');
-  assert.truthy(/this\.flash\('This line goes no higher', sx, sy\)/.test(src));
-  for (const m of ['Needs 30 memories', 'This line goes no higher', 'Already the top rank']) assert.lt(m.length, MAP_MSG_MAX + 1, m);
+  assert.truthy(/sel && sel\.id === Houses\.PERMIT_ID && \(sel\.count \?\? 0\) > 0 && Houses\.nodeKey\(this\.save, house\)/.test(src), 'permit held opens Upgrade tab on any tree node');
+  assert.truthy(/this\.presentBuildingUpgrade\(sx, sy, house, \{ usePermit: true \}\);/.test(src), 'opens Upgrade tab with permit mode enabled');
 });
 })();

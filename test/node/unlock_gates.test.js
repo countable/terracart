@@ -1,0 +1,44 @@
+(function () {
+  test('unlock gates: boots require 300m explored road and gate ghost walking', () => {
+    const save = {};
+    SaveState.normalize(save);
+    assert.falsy(Gear.hasBoots(save), 'new save starts without boots');
+    assert.eq(save.trail.exploredM, 0);
+
+    // Walking 42 unique road cells of 7m each = 294m (not yet unlocked).
+    for (let i = 0; i < 42; i++) {
+      const r = Trail.recordExploredCell(save, `0_0_${i}_1`, 7);
+      assert.falsy(r.unlockedBoots);
+    }
+    assert.eq(save.trail.exploredM, 294);
+    // Re-stepping on the same cell does not advance exploration.
+    assert.falsy(Trail.recordExploredCell(save, '0_0_0_1', 7).unlockedBoots);
+    assert.eq(save.trail.exploredM, 294);
+
+    // Next new road cell crosses 300m -> unlocks Wood Boots.
+    const crossed = Trail.recordExploredCell(save, '0_0_42_1', 7);
+    assert.truthy(crossed.unlockedBoots);
+    assert.eq(crossed.exploredM, 301);
+    Gear.equip(save, 'armor', 'boots', 1);
+    assert.truthy(Gear.hasBoots(save));
+  });
+
+  test('unlock gates: hammer gates both road repair and building wreck repair, with legacy migration', () => {
+    const fresh = {};
+    SaveState.normalize(fresh);
+    assert.falsy(Gear.hasHammer(fresh));
+    assert.falsy(Trail.canRepairRoads(fresh));
+    assert.falsy(Trail.repairEnabled(fresh));
+
+    Gear.equip(fresh, 'relic', 'hammer', 1);
+    assert.truthy(Gear.hasHammer(fresh));
+    assert.truthy(Trail.canRepairRoads(fresh));
+
+    // Legacy save with existing repairs receives T1 Hammer automatically on normalize.
+    const legacy = { restoredHouses: { h1: 'plain' }, trail: { metres: 50, prizes: 0 } };
+    SaveState.normalize(legacy);
+    assert.truthy(Gear.hasHammer(legacy));
+    assert.truthy(KeyItems.isFound(legacy, 'hammer'));
+    assert.gte(legacy.trail.exploredM, 50);
+  });
+})();

@@ -226,7 +226,7 @@
   }
   function lineFor(save, house) {
     const solo = house ? soloLine(save, house.id) : null;
-    if (solo) return { theme: solo, tier: 1 };
+    if (solo) return { theme: solo, tier: storedTier(save, house.id) || 1 };
     const stored = save?.shopLines?.[house?.id];
     if (house && (LINE_RULES[stored] || THEME_POOL[stored])) {
       // Modern restores stamp both values. Only legacy ranks need the

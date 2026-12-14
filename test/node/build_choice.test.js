@@ -3,36 +3,26 @@
 // pinned in houses.test.js; this file pins the scene and the turret lanes.
 
 (function () {
-test('build choice: the restore modal offers the table and freezes the pick, never the address', () => {
+test('build choice: the restore modal always restores tier-9 wrecks to a plain House', () => {
   const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
   assert.truthy(start > 0, 'the modal exists');
   const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  assert.truthy(/const options = Houses\.buildOptions\(this\.save, house\);/.test(src), 'the flattened screen reads buildOptions directly');
-  assert.truthy(/choices: /.test(src) && /onAccept: \(key\) =>/.test(src), 'the pick rides the offer modal\'s choice row');
-  assert.truthy(/const row = Houses\.restoreAs\(this\.save, house, key, \{ hammer \}\);/.test(src), 'the ledger is written by restoreAs');
-  assert.truthy(src.indexOf('Houses.restoreAs(') < src.indexOf('Inventory.remove('), 'a refused pick is never charged');
+  assert.truthy(/const houseCard = Houses\.buildOption\('plain'\);/.test(src), 'restores as a plain House');
+  assert.truthy(/const cost = Houses\.wreckRestoreCost\(this\.save\);/.test(src), 'reads plain wreck restore cost');
+  assert.truthy(/const row = Houses\.restoreAs\(this\.save, house, 'plain'\);/.test(src), 'the ledger is written by restoreAs');
+  assert.truthy(src.indexOf('Houses.restoreAs(') < src.indexOf('Inventory.remove('), 'a refused restore is never charged');
   assert.falsy(/shopType|preseed|PRESEED/.test(src), 'no address digit, no fixed run');
   assert.falsy(/preseedRestoreRole|PRESEED_RESTORE_ROLES/.test(SCENE_SRC), 'the fixed run is gone from the scene');
   assert.eq(Houses.PRESEED_RESTORE_ROLES, undefined);
-  assert.truthy(/row\.role === 'shop' \? \(row\.theme \|\| theme\) : null/.test(src), 'a Shop card is named for its own line');
   assert.truthy(/art: row\.art/.test(src), 'the Restored! card opens on the row\'s painting');
-  // A REGULAR dialog on the Build painting, each card with its picture and
-  // its own price (Houses.buildCost), charged for the card picked.
   assert.falsy(/fullscreen: true/.test(src), 'no longer fullscreen');
-  assert.truthy(/const costFor = \(row\) => Houses\.buildCost\(this\.save, house, row, order\);/.test(src), 'each card is priced by Houses.buildCost');
-  assert.truthy(/cost: line,\n\s+canAfford: affords\(c\),/.test(src), 'a card carries its own cost line');
-  assert.truthy(/iconHTML: iconFor\(row\),/.test(src) && /this\.worldIconHTML\(texKey, 30, frame\)/.test(src), 'a card shows the building it raises');
-  assert.truthy(/const picked = options\.find\(\(r\) => r\.key === key\);\n\s+const cost = picked \? costFor\(picked\) : null;/.test(src), 'the charge is the picked card\'s');
-  // The picture is baked from the texture's own frame on demand.
   assert.truthy(/_worldIconUrl\(texKey, frame = 0\) \{[\s\S]{0,900}?drawImage\(src, fr\.cutX, fr\.cutY, fr\.width, fr\.height/.test(SCENE_SRC), 'a world icon is cut from the frame\'s rect');
 });
 
-test('build choice: single flattened screen shows every unlocked option & rank with a Magic Hammer toggle', () => {
+test('build choice: wreck restore repairs into a plain House and delays specialization to the Upgrade tab', () => {
   const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
   const body = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start) + 4).trim();
-  assert.truthy(/title: 'Restore wreck'/.test(body), 'one flattened restore screen');
-  assert.falsy(/showTypes|showTiers/.test(body), 'two-step modal swap is gone');
-  const stock = { rubble: 100, wood: 100, magic_hammer: 1 };
+  const stock = { rubble: 100 };
   const inventory = {
     count: (save, id) => stock[id] || 0,
     ownedCount: (save, id) => stock[id] || 0,
@@ -53,95 +43,20 @@ test('build choice: single flattened screen shows every unlocked option & rank w
   };
   const house = { kind: 'house', tier: 9, id: 'new' };
   present.call(scene, 0, 0, house);
-  assert.eq(modal.title, 'Restore wreck');
-  assert.eq(modal.acceptLabel, 'Restore');
+  assert.eq(modal.title, 'Repair this house?');
+  assert.eq(modal.acceptLabel, 'Repair house');
   assert.eq(modal.cancelLabel, 'Later');
-  assert.eq(modal.choices.map(c => c.key).join(), 'plain,blacksmith:1,workshop', 'all unlocked options on one screen');
-  const smithCard = modal.choices.find(c => c.key === 'blacksmith:1');
-  const smith = Houses.buildOptions(scene.save, house).find(r => r.key === 'blacksmith:1');
-  const cost = Houses.buildCost(scene.save, house, smith);
-  assert.truthy(smithCard.label.includes(`${cost.qty}\u00d7`), 'price rides the card');
-  assert.truthy(smithCard.label.includes('quality-1'), 'ranked card wears its tier badge');
-  assert.truthy(smithCard.suggested, 'the smithy card is suggested while the lane has none');
-  assert.truthy(modal.secondary.label.includes('Hammer: Off'), 'Magic Hammer toggle starts Off');
-  stock.rubble = 0; stock[cost.id] = 0;
-  present.call(scene, 0, 0, house);
-  assert.truthy(modal.choices.every(c => c.canAfford === false), 'empty inventory disaffords every card');
-  stock.rubble = 100; stock[cost.id] = 100;
-  present.call(scene, 0, 0, house);
+  assert.falsy(modal.choices, 'no multi-building picker at initial wreck restore');
+  assert.falsy(modal.secondary, 'no consumable magic hammer toggle');
+  assert.includes(modal.blurb, 'Complete a delivery here later to upgrade', 'explains Upgrade tab branch path');
   let completeWork;
   scene._afterWreckGather = fn => { completeWork = fn; };
-  modal.onAccept('blacksmith:1');
+  modal.onAccept();
   assert.eq(scene.save.restoredHouses.new, undefined, 'wreck stays intact during work');
-  assert.eq(stock.wood, 100, 'materials are not charged during work');
+  assert.eq(stock.rubble, 100, 'materials are not charged during work');
   completeWork();
-  scene._afterWreckGather = fn => fn();
-  assert.eq(scene.save.restoredHouses.new, 'blacksmith');
-  assert.eq(cost.id, 'wood', 'a T1 smithy is paid in the T1 ore (barForTier)');
-  assert.eq(stock.wood, 100 - cost.qty, 'the picked rank is the one charged');
-  assert.eq(stock.magic_hammer, 1, 'plain Restore keeps the hammer');
-  // Toggle Magic Hammer ON on the same screen: shops/smithies shine, plain House ignores it.
-  scene.save = { starterShopId: 'home', restoredHouses: { first: 'plain' } };
-  present.call(scene, 0, 0, house);
-  modal.secondary.onClick();
-  assert.truthy(modal.secondary.label.includes('Hammer: On'), 'toggle switches to On');
-  assert.eq(modal.choices.find(c => c.key === 'plain').acceptLabel, 'Restore', 'plain House never advertises Hammer');
-  assert.truthy(modal.choices.find(c => c.key === 'blacksmith:1').acceptLabel.includes('[ico]'), 'smithy advertises Hammer');
-  modal.onAccept('blacksmith:1');
-  assert.eq(scene.save.restoredHouses.new, 'blacksmith');
-  assert.truthy(Houses.isShinyHouse(scene.save, house), 'hammer restore stamps shine');
-  assert.eq(stock.magic_hammer, 0, 'hammer restore spends one hammer');
-  // A second T1 smithy is just another pick: stays listed without NEW.
-  scene.save = { starterShopId: 'home', restoredHouses: { first: 'plain', s: 'blacksmith' }, shopTiers: { s: 1 } };
-  present.call(scene, 0, 0, house);
-  const again = modal.choices.find(c => c.key === 'blacksmith:1');
-  assert.truthy(again, 'the smithy is still on the screen');
-  assert.falsy(again.label.includes('NEW'), 'as a duplicate, without the pill');
-  assert.falsy(again.suggested, 'and no longer suggested');
-  modal.onAccept('blacksmith:1');
-  assert.eq(scene.save.restoredHouses.new, 'blacksmith', 'a second wooden smithy stands');
-  // Multiple open ranks appear directly on the one screen with no rank modal swap.
-  scene.save = {
-    starterShopId: 'home', restoredHouses: { s1: 'blacksmith', s2: 'blacksmith', s3: 'blacksmith',
-      a: 'plain', b: 'plain', c: 'plain', d: 'plain', e: 'plain', f: 'plain', g: 'plain' },
-    shopTiers: { s1: 1, s2: 2, s3: 3 },
-    discovered: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['m' + i, true])),
-  };
-  const smithRanks = Houses.buildOptions(scene.save, house).filter(r => r.role === 'blacksmith');
-  assert.gt(smithRanks.length, 1, 'fixture opens multiple smith ranks');
-  const smithCosts = smithRanks.map(r => Houses.buildCost(scene.save, house, r));
-  const prices = smithCosts.map(c => c.qty);
-  for (const c of smithCosts) stock[c.id] = Math.min(...prices);
-  stock.magic_hammer = 1;
-  present.call(scene, 0, 0, house);
-  const rankCards = modal.choices.filter(c => c.key.startsWith('blacksmith:'));
-  assert.eq(rankCards.map(c => c.key).join(), smithRanks.map(r => r.key).join(), 'every open rank is directly on the single screen');
-  assert.truthy(rankCards.some(c => c.canAfford === false), 'a pricier rank is visibly unaffordable');
-  for (const row of smithRanks) {
-    const choice = modal.choices.find(c => c.key === row.key);
-    assert.truthy(choice.label.includes('quality-' + row.tier), 'each rank wears its own badge');
-    assert.truthy(choice.cost.startsWith(Houses.buildCost(scene.save, house, row).qty + '\u00d7'), 'each rank quotes its own price');
-  }
-  const selected = smithRanks[smithRanks.length - 1];
-  const selectedCost = Houses.buildCost(scene.save, house, selected);
-  stock[selectedCost.id] = 100;
-  present.call(scene, 0, 0, house);
-  modal.onAccept(selected.key);
-  assert.eq(scene.save.restoredHouses.new, 'blacksmith');
-  assert.eq(scene.save.shopTiers.new, selected.tier);
-  assert.eq(stock[selectedCost.id], 100 - selectedCost.qty, 'the picked rank is the one charged');
-  assert.eq(stock.magic_hammer, 1, 'hammer off does not spend the hammer');
-  // Guidance outline highlights only the T1 smithy card when multiple ranks are open.
-  scene.save = {
-    starterShopId: 'home', restoredHouses: { first: 'plain' },
-    discovered: Object.fromEntries(Array.from({ length: 5 }, (_, i) => ['m' + i, true])),
-  };
-  present.call(scene, 0, 0, house);
-  assert.eq(modal.choices.filter(c => c.suggested).map(c => c.key).join(), 'blacksmith:1', 'only the T1 rank card is outlined');
-  assert.falsy(modal.choices.find(c => c.key === 'blacksmith:2').suggested, 'the T2 card is not');
-  scene.save.restoredHouses.s = 'blacksmith'; scene.save.shopTiers = { s: 1 };
-  present.call(scene, 0, 0, house);
-  assert.falsy(modal.choices.some(c => c.suggested), 'no outline once a smithy stands');
+  assert.eq(scene.save.restoredHouses.new, 'plain', 'always restores as a plain House');
+  assert.eq(stock.rubble, 100 - Houses.wreckRestoreCost({ restoredHouses: { first: 'plain' } }).qty);
 });
 
 test('build choice: the offer modal has a choice row that pays only the selected card', () => {
@@ -211,7 +126,7 @@ test('turret: a restored turret wears the castle tower and fires on the castle l
   const fire = SCENE_SRC.slice(SCENE_SRC.indexOf('  _turretFire(now, px, py, halfSpanM, enemies, pc) {'));
   const body = fire.slice(0, fire.indexOf('\n  }\n'));
   assert.truthy(/this\._forEachHouseNear\(pc, \(o\) => \{\s*if \(Houses\.displayRole\(this\.save, o\) !== 'turret'\) return;/.test(body), 'turret houses join the scan');
-  assert.truthy(/list\.push\(\{ id: o\.id, x: o\.x, y: o\.y, castle: o\.id, shiny: Houses\.isShinyHouse\(this\.save, o\) \}\);/.test(body), 'with their own id as the style key the arrow reads and the shiny house flag');
+  assert.truthy(/list\.push\(\{ id: o\.id, x: o\.x, y: o\.y, castle: o\.id, shiny: Houses\.isShinyHouse\(this\.save, o\), tier: Houses\.buildingTier\(this\.save, o\) \}\);/.test(body), 'with their own id as the style key, shiny flag and building tier');
   assert.truthy(/if \(shopType === 'turret'\) \{/.test(SCENE_SRC), 'a tap trades nothing');
   assert.eq(Houses.displayRole({ restoredHouses: { h: 'turret' } }, { kind: 'house', tier: 9, id: 'h' }), 'turret');
 });
@@ -258,7 +173,7 @@ test('build choice: a shining wreck says so on both screens and on the Restored!
     if (!Houses.wreckOffer({}, o)) plain = o;
   }
   present.call(scene, 0, 0, plain);
-  assert.eq(modal.blurb, undefined, 'an ordinary wreck has no shine line');
+  assert.falsy(modal.blurb.includes('This wreck shines'), 'an ordinary wreck has no shine line');
   modal.onAccept('plain');
   assert.falsy(reward.name.includes('shiny'), 'nor a shiny Restored! card');
 });

@@ -39,7 +39,13 @@
   }
   function treasureDue(save, { depth, tier }) {
     const id = TREASURE[depth];
-    if (tier !== 2 || !id || treasureCount(save, depth) < TREASURE_REQUIRED - 1) return null;
+    if (tier !== 2 || !id) return null;
+    if (root.KeyItems) {
+      const row = root.KeyItems.ITEMS[id];
+      if (!row || !root.KeyItems.isEligible(row, save, { source: 'chest', depth, tier })) return null;
+      return row.countOf(save, { depth, tier }) >= row.pityAfter - 1 ? id : null;
+    }
+    if (treasureCount(save, depth) < TREASURE_REQUIRED - 1) return null;
     if (save?.dungeonProgression?.treasures?.[depth] || Inventory.count(save, id) > 0
         || (id === 'portal_stone' && save?.dungeonProgression?.portalStoneFound)) return null;
     return id;
@@ -54,6 +60,7 @@
       progress.treasures ||= {};
       progress.treasures[depth] = id;
       if (id === 'portal_stone') progress.portalStoneFound = true;
+      root.KeyItems?.markFound?.(save, id);
     }
   }
   function completeChallenge(save, id) {

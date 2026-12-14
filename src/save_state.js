@@ -18,7 +18,7 @@
     grassRegrowth: {}, trainingDrills: {}, training: {}, quarryMined: {}, npcRestUntil: {}, boonUntil: {},
     castleServiceClaimed: {}, claimedCastles: {}, restoredCastles: {}, restoredHouses: {}, unlockedForts: {}, temples: {},
     wreckOffers: {}, shinyHouses: {}, shopLines: {}, shopTiers: {}, shopState: {}, dragonStory: {}, tilledQuality: {},
-    relics: {}, houseWishlists: {}, discovered: {}, foundWild: {}, trail: {}, streets: {},
+    relics: {}, keyItems: {}, houseWishlists: {}, discovered: {}, foundWild: {}, trail: {}, streets: {},
     activeWeapon: null, selGear: null, reachUpgrades: 0, luckUpgrades: 0, qtyUpgrades: 0, deliveryCount: 0,
   });
   function defaults(save) {
@@ -52,6 +52,28 @@
       : ['pickaxe', 'axe', 'sword', 'bow', 'staff', 'watering_can', 'hoe', 'net', 'fishing_rod', 'bag'];
     for (const slot of relicSlots) {
       if (save.relics[slot] === undefined) save.relics[slot] = null;
+    }
+    // Migrate retired consumable magic_hammer stacks into the permanent hammer tool.
+    if (Array.isArray(save.inv)) {
+      const mhCount = save.inv.reduce((sum, row) => sum + (row?.id === 'magic_hammer' ? Math.max(0, row.count || 0) : 0), 0);
+      if (mhCount > 0) {
+        save.inv = save.inv.filter(row => row?.id !== 'magic_hammer');
+        save.selSlot = -1;
+        const curTier = save.relics?.hammer?.tier || 0;
+        const nextTier = Math.min(7, Math.max(1, curTier + mhCount));
+        save.relics.hammer = { tier: nextTier };
+        if (typeof KeyItems !== 'undefined') KeyItems.markFound(save, 'hammer');
+        needsPersist = true;
+      }
+    }
+    if (typeof KeyItems !== 'undefined') KeyItems.state(save);
+    if (Object.keys(save.restoredHouses || {}).length > 0 || (save.streetsEpoch || 0) > 0
+        || (save.trail?.metres || 0) > 0 || (save.trail?.prizes || 0) > 0) {
+      if (!(save.relics?.hammer?.tier > 0)) {
+        save.relics.hammer = { tier: 1 };
+        needsPersist = true;
+      }
+      if (typeof KeyItems !== 'undefined') KeyItems.markFound(save, 'hammer');
     }
     save.invCat = normalizeInventoryCategory(save.invCat);
     // Self-heal: pre-fix, id-less trees pushed `undefined` into save.chopped,
@@ -93,6 +115,9 @@
     if (!Number.isFinite(save.trail.metres)) save.trail.metres = 0;
     if (!Number.isFinite(save.trail.prizes)) save.trail.prizes = 0;
     if (save.trail.greeted === undefined) save.trail.greeted = false;
+    if (!Number.isFinite(save.trail.exploredM)) {
+      save.trail.exploredM = typeof Trail !== 'undefined' ? Trail.restoredMetres(save.trail, save.playerClass) : 0;
+    }
     if (!Number.isFinite(save.memories) || save.memories < 0) save.memories = 0;
     save.memories = Math.floor(save.memories);
     if (!Number.isFinite(save.startedAt)) {

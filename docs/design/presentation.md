@@ -29,12 +29,12 @@ pixels and decorative details do not define additional tap cells.
   collapse cancels) and clears the frame the player stands up. Test:
   `work_action_label`.
 
-- The first wreck offers a single action to repair a house. Tapping the
-  repaired house opens its painting and an invitation to move in. Later
-  wreck restorations list building types first. Tapping a type with multiple
-  available ranks opens the rank picker immediately; its type card omits cost.
-  Each rank shows its own price, and Back returns to the type picker. A type
-  with one available rank keeps its price and the existing Restore action.
+- Repairing any tier-9 wreck requires a Hammer (`Gear.hasHammer`), always
+  repairs into a plain House first (`Repair this house?`), and invites a move
+  in when Home can move. Further specialization (`Houses.UPGRADE_TREE`) and rank
+  ups live on every restored building's **Upgrade** tab (`_buildingTabs` /
+  `presentBuildingUpgrade`), with `renovation_permit` acting as a free-upgrade
+  toggle on that tab.
 
 - Restoring a wreck runs a three-second work sequence before charging materials:
   the player's sprite scurries around all four footprint sides and swings a
@@ -70,7 +70,7 @@ pixels and decorative details do not define additional tap cells.
   wreck shines and show the offer; the Restored! card calls the building shiny
   and states what the site delivered (the row's `done` copy). Completed Blessed
   Sites keep their glow. `save.wreckOffers` records
-  completion separately from Magic Hammer shine; bonuses survive reloads and
+  completion cleanly; bonuses survive reloads and
   contracts cannot be collected twice. Reroll prices round up to whole coins,
   with the existing one-coin minimum.
 
@@ -734,7 +734,10 @@ pixels and decorative details do not define additional tap cells.
   revealing the player’s identity or the wizard’s secret. Preserve approved
   excerpts and keep `ITEM_GUIDE_TIPS` as the owner of shared item parables. Authors
   describe their world, not interface elements such as work circles or health bars.
-- Every temple awakening and every temple trial win names the condition it
+- Stepping into an unawakened Temple Nexus core prints or appends the active
+  temple's challenge condition (`Temples.challengeText`, e.g. remaining park enemies
+  or hidden spirit hint) and updates live on the map while standing inside the
+  Nexus. Every temple awakening and every temple trial win names the condition it
   met as a `Condition met:` line: the awakening story's body (the enemy count,
   or the shrine spirit for an enemy-free park), the gift card's `sub`, and a
   repeat win's note. Trial conditions are `TemplePuzzles.WIN_CONDITIONS` rows,

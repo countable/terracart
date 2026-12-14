@@ -387,7 +387,85 @@
       && Math.hypot(o.x - x, o.y - y) <= clearM);
   }
   const caveContextAt = (entry, tx, ty, cx, cy, depth) => root.EnemyHabitats.caveAt(entry, tx, ty, cx, cy, depth);
-  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, modeShowsEnemy, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, ELITE_STAIR_CLEAR_CELLS, rollsElite };
+  // Constant ambient pressure on Aaarrrggghhh mode (Difficulty ambientSpawnMs /
+  // ambientSpawnCap): periodically spawns a biome/tier-appropriate enemy at the
+  // viewport edge when nearby living enemies are below cap.
+  function ambientSpawnStep(scene, dt, rng = Math.random) {
+    const prof = root.Difficulty?.of?.(scene?.save);
+    if (!prof?.ambientSpawnMs || !(prof.ambientSpawnCap > 0)) return null;
+    if (!scene.save || !scene.playerM || !(dt > 0) || !Number.isFinite(dt)) return null;
+    if (typeof document !== 'undefined' && document.hidden) return null;
+    if (scene._dialogOpen?.() || scene.inBuilding || root.Combat?.playerDowned?.(scene.save.energy)) return null;
+    const depth = scene.depth || 0;
+    const state = scene._ambientSpawn ||= { elapsedMs: 0, serial: 0, depth };
+    if (state.depth !== depth) { state.elapsedMs = 0; state.depth = depth; }
+    state.elapsedMs += Math.min(100, dt * 1000);
+    if (state.elapsedMs < prof.ambientSpawnMs) return null;
+    state.elapsedMs = 0;
+
+    const WG = root.WorldGen;
+    const cellM = scene.cellM, tileEdgeM = scene.tileEdgeM || scene.cellsPerTile * cellM;
+    if (!WG || !(cellM > 0) || !(tileEdgeM > 0)) return null;
+    const p = typeof root.playerWorldM === 'function' ? root.playerWorldM(scene) : scene.playerM;
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+    if (depth === 0 && root.HomeVariant?.contains?.(scene, p.x, p.y)) return null;
+
+    const caught = new Set(scene.save.caught || []);
+    const capR2 = Math.pow(16 * cellM, 2);
+    const ptx = Math.floor(p.x / tileEdgeM), pty = Math.floor(p.y / tileEdgeM);
+    let nearby = 0;
+    for (let dty = -1; dty <= 1; dty++) {
+      for (let dtx = -1; dtx <= 1; dtx++) {
+        const te = WG.tileCache.get(WG.tileKey(ptx + dtx, pty + dty));
+        for (const c of te?.creatures || []) {
+          if (!c || c._spent || caught.has(c.id) || (c._hp ?? 1) <= 0) continue;
+          if ((c.depth || 0) !== depth || !root.Combat?.isEnemy?.(c)) continue;
+          const dx = c.x - p.x, dy = c.y - p.y;
+          if (dx * dx + dy * dy <= capR2) nearby++;
+        }
+      }
+    }
+    if (nearby >= prof.ambientSpawnCap) return null;
+
+    const anchor = homeAnchor(scene);
+    const halfCells = Math.max(3.5, (typeof VIEW_CELLS !== 'undefined' ? VIEW_CELLS : 11) / (2 * (scene.mapZoom || 1)) + 0.5);
+    const baseAngle = rng() * Math.PI * 2;
+    const tries = 16;
+    for (let i = 0; i < tries; i++) {
+      const ang = baseAngle + (i * Math.PI * 2) / tries;
+      const wx = p.x + Math.cos(ang) * halfCells * cellM;
+      const wy = p.y + Math.sin(ang) * halfCells * cellM;
+      if (depth === 0 && root.HomeVariant?.contains?.(scene, wx, wy)) continue;
+      if (scene._cellBlocked?.(wx, wy)) continue;
+      const tx = Math.floor(wx / tileEdgeM), ty = Math.floor(wy / tileEdgeM);
+      const entry = WG.tileCache.get(WG.tileKey(tx, ty));
+      if (!entry?.grid || entry.status !== 'ready' || (entry.depth || 0) !== depth) continue;
+      const N = entry.cellsPerEdge;
+      if (!(N > 0)) continue;
+      const lix = Math.floor((wx - tx * tileEdgeM) / cellM), liy = Math.floor((wy - ty * tileEdgeM) / cellM);
+      if (lix < 0 || liy < 0 || lix >= N || liy >= N) continue;
+      const genGrid = entry.baseGrid || entry.grid;
+      const spawnOpts = entry._spawnOpts || WG.spawnOptsOf?.(entry);
+      const distHome = anchor ? Math.hypot(wx - anchor.x, wy - anchor.y) : Infinity;
+      let kind = null;
+      if (depth === 0) {
+        const candidates = surfaceRows(genGrid[liy * N + lix], { beach: entry.scenic?.beach }).filter(r => homeAllows(r.id, distHome));
+        kind = candidates.length ? candidates[Math.floor(rng() * candidates.length)].id : 'slime';
+        if (!homeAllows(kind, distHome)) continue;
+      } else {
+        kind = caveKind(depth, caveContextAt(entry, tx, ty, lix, liy, depth), rng()) || 'slime';
+      }
+      const cx = (tx * N + lix + 0.5) * cellM, cy = (ty * N + liy + 0.5) * cellM;
+      if (!root.CreatureSpawns.canPlaceAt(scene, entry, cx, cy, kind, { overrides: spawnOpts })) continue;
+      const id = `ambient_${depth}_${++state.serial}`;
+      const foe = WG.makeCreature(kind, cx, cy, id, { depth, _ambient: true, _provoked: true, shiny: false });
+      (entry.creatures ||= []).push(foe);
+      return foe;
+    }
+    return null;
+  }
+
+  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, modeShowsEnemy, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, ELITE_STAIR_CLEAR_CELLS, rollsElite, ambientSpawnStep };
   root.EnemySpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

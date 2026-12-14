@@ -664,7 +664,8 @@ test('street gangs: every themed street holds one gang, all of it on hard, a few
     }
   }
   const none = shownOnEasy.filter(n => n === 0).length / shownOnEasy.length;
-  assert.inRange(none, 0.4, 0.6, `easy shows no gang on about half the streets (${none})`);
+  const zeroShare = easy.streetGangShown.filter(n => n === 0).length / easy.streetGangShown.length;
+  assert.inRange(none, zeroShare - 0.08, zeroShare + 0.08, `easy empty gang share matches profile (${none})`);
   assert.truthy(shownOnEasy.every(n => n <= Math.max(...easy.streetGangShown)), 'easy gangs stay small');
   assert.gt(Math.max(...shownOnEasy), 0, 'easy sometimes meets one');
   const drawn = new Set();

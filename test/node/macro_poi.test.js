@@ -670,7 +670,8 @@
     markets.forEach((id, n) => assert.eq(Shops.shopOrder(save, { id }), n, `${id} keeps place ${n}`));
     const lines = Shops.shopLineLedger(save), mine = lines.find((r) => r.id === 'm');
     assert.eq(mine.tier, 1, 'a picked T1 line is T1 however many stand on it (the stamped rank)');
-    assert.truthy(/const row = Houses\.restoreAs\(this\.save, house, key, \{ hammer \}\);/.test(SCENE_SRC), 'the restore path freezes the pick');
+    assert.truthy(/const row = Houses\.restoreAs\(this\.save, house, 'plain'\);/.test(SCENE_SRC), 'initial restore freezes plain house');
+    assert.truthy(/const opt = Houses\.upgradeBuilding\(this\.save, house, pickedKey, \{ usePermit \}\);/.test(SCENE_SRC), 'upgrade flow upgrades building');
     assert.truthy(/return Shops\.lineFor\(this\.save, house\);/.test(SCENE_SRC), 'shopLine reads lineFor');
     assert.falsy(/Shops\.themeAt\(Shops\.shopOrder/.test(SCENE_SRC), 'and nothing reads the cycle directly');
     // A save past the slot before the bookshop existed: no old shop is re-labelled.

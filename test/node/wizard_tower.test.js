@@ -25,7 +25,7 @@ const lift = (sig, what) => {
   return app.slice(start + 1, end + 4);
 };
 
-const PRESENT_SRC = lift('presentWizardOffer(sx, sy, recordDeal) {', 'presentWizardOffer');
+const PRESENT_SRC = lift('presentWizardOffer(sx, sy, recordDeal, house = null) {', 'presentWizardOffer');
 const BUY_SRC = lift('_buyWizardOffer(key, sx, sy, recordDeal) {', '_buyWizardOffer');
 const UNSPENT_SRC = lift('memoriesUnspent() {', 'memoriesUnspent');
 const SPEND_SRC = lift('spendMemories(n) {', 'spendMemories');
@@ -215,7 +215,7 @@ test('wizard tower: the old ladder and the bag badges are gone; the tap still ro
     assert.falsy(app.includes(gone), `${gone} is gone`);
   for (const [name, src] of [['gear.js', GEAR_JS_SRC], ['items.js', ITEMS_JS_SRC]])
     assert.falsy(/wizardLadder/.test(src), `${name} comments no longer point at wizardLadder`);
-  assert.truthy(/this\.presentWizardOffer\(sx, sy, recordDeal\);/.test(app), 'the wizard tap goes to the offers');
+  assert.truthy(/this\.presentWizardOffer\(sx, sy, recordDeal, house\);/.test(app), 'the wizard tap goes to the offers');
   assert.truthy(/get REACH_UPGRADE_MAX\(\) \{ return Wizard\.REACH_UPGRADE_MAX; \}/.test(app),
     'the reach cap is wizard.js\'s number');
 });

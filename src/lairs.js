@@ -962,6 +962,68 @@
     return best ? { seat: best, inKeep: false } : null;
   }
 
+  // Seat an active citadel challenger along the edge of the player's viewport
+  // so fighting a citadel brings its garrison in from the screen perimeter on
+  // walkable ground rather than trapping seats inside the building footprint.
+  function seatViewportEdgeCell(ctx, opts, idx, total, kind) {
+    const { cand, N, cellM, ox, oy, facing, genGrid, foeOpts, reservedSeats } = ctx;
+    const entry = opts.entry;
+    const anchor = (opts.playerM && Number.isFinite(opts.playerM.x) && Number.isFinite(opts.playerM.y))
+      ? opts.playerM : { x: cand.wx, y: cand.wy };
+    const halfX = opts.viewHalfCellsX > 0 ? opts.viewHalfCellsX : 4.5;
+    const halfY = opts.viewHalfCellsY > 0 ? opts.viewHalfCellsY : 4.5;
+    const ring = Array.isArray(opts.ring) ? opts.ring : null;
+    const tileEdgeM = N * cellM;
+
+    const tryAtWorld = (wx, wy) => {
+      // Fast path: cell lies on the structure's own tile entry.
+      const lx = wx - ox, ly = wy - oy;
+      const ix = Math.floor(lx / cellM), iy = Math.floor(ly / cellM);
+      if (ix >= 0 && iy >= 0 && ix < N && iy < N) {
+        const at = iy * N + ix;
+        if (reservedSeats.has(at)) return null;
+        if (!root.CreatureSpawns.isSpawnCell(genGrid, N, N, ix, iy, foeOpts, kind)) return null;
+        return { x: ox + (ix + 0.5) * cellM, y: oy + (iy + 0.5) * cellM, ix, iy, entry };
+      }
+      if (!ring) return null;
+      const tx = Math.floor(wx / tileEdgeM), ty = Math.floor(wy / tileEdgeM);
+      const tile = ring.find(t => t && t.tx === tx && t.ty === ty && t.entry?.grid);
+      if (!tile) return null;
+      const tEntry = tile.entry;
+      const tN = tEntry.cellsPerEdge || N;
+      const tGen = tEntry.baseGrid || tEntry.grid;
+      const tOx = tx * tileEdgeM, tOy = ty * tileEdgeM;
+      const tIx = Math.floor((wx - tOx) / cellM), tIy = Math.floor((wy - tOy) / cellM);
+      if (tIx < 0 || tIy < 0 || tIx >= tN || tIy >= tN) return null;
+      const rKey = `${tx},${ty}:${tIx},${tIy}`;
+      if (reservedSeats.has(rKey)) return null;
+      const tOpts = root.CreatureSpawns.passableOpts(opts.scene,
+        { ...tEntry, tileEdgeM, objects: tEntry.genObjects || tEntry.objects || [] },
+        { ...(tEntry._spawnOpts || opts.spawnOpts), roadClass: (tEntry._spawnOpts || opts.spawnOpts)?.roadClass || tEntry.roadClass },
+        null, tx, ty);
+      if (!root.CreatureSpawns.isSpawnCell(tGen, tN, tN, tIx, tIy, tOpts, kind)) return null;
+      return { x: tOx + (tIx + 0.5) * cellM, y: tOy + (tIy + 0.5) * cellM, ix: tIx, iy: tIy, entry: tEntry, rKey };
+    };
+
+    const baseAngle = facing + (idx / Math.max(1, total)) * TAU;
+    const radialScales = [1, 1.15, 0.85, 1.35, 0.7];
+    const angleSteps = 24;
+    for (const rScale of radialScales) {
+      for (let step = 0; step < angleSteps; step++) {
+        const sign = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1);
+        const offset = sign * Math.ceil(step / 2) * (TAU / angleSteps);
+        const ang = baseAngle + offset;
+        const cos = Math.cos(ang), sin = Math.sin(ang);
+        const edgeScale = 1 / Math.max(Math.abs(cos) / halfX, Math.abs(sin) / halfY, 1e-6);
+        const wx = anchor.x + cos * edgeScale * rScale * cellM;
+        const wy = anchor.y + sin * edgeScale * rScale * cellM;
+        const seat = tryAtWorld(wx, wy);
+        if (seat) return { seat, inKeep: false };
+      }
+    }
+    return null;
+  }
+
   function garrisonFor(entry, cand, opts) {
     const WG = root.WorldGen;
     const o = opts || {};
@@ -996,7 +1058,9 @@
     // even when it wakes empty, so this is not even re-asked within a session.)
     // The tile's thinning factor is the only thing here that is not the
     // building's own — see tileThin.
-    if (rng() >= occupancyFor(cand.tier, tileThin(entry))) return [];
+    const activeCitadel = isCitadel(cand) && !!o.isCitadelActive?.(cand.key);
+    if (!activeCitadel && rng() >= occupancyFor(cand.tier, tileThin(entry))) return [];
+    if (activeCitadel) rng(); // preserve RNG position after occupancy roll
     // ITS STRENGTH — the world's, not the player's. Uniform, so the garrison
     // sizes and ladders spread across the whole range on any one street.
     const t = rng();
@@ -1091,11 +1155,21 @@
       const kind = plan ? spec.kind
         : family ? family[i % Math.min(family.length, 1 + Math.floor(t * family.length))] : legacyKind;
       if (!kind) continue;                    // no ladder for this tier
-      const seated = seatGuardCell(seatCtx, spec, id, kind, rng);
+      const seated = activeCitadel
+        ? seatViewportEdgeCell({ ...seatCtx }, { ...o, entry }, i, n, kind)
+        : seatGuardCell(seatCtx, spec, id, kind, rng);
       if (!seated) continue;                  // no ground in the authored feature
       const { seat, inKeep } = seated;
-      reservedSeats.add(seat.iy * N + seat.ix);
-      if (liveBlocks(seat.ix, seat.iy)) continue; // player overlay: drop, never reroll
+      const seatEntry = seat.entry || entry;
+      if (seat.rKey) reservedSeats.add(seat.rKey);
+      else reservedSeats.add(seat.iy * N + seat.ix);
+      if (seatEntry === entry) {
+        if (liveBlocks(seat.ix, seat.iy)) continue; // player overlay: drop, never reroll
+      } else {
+        const sGen = seatEntry.baseGrid || seatEntry.grid;
+        const sAt = seat.iy * (seatEntry.cellsPerEdge || N) + seat.ix;
+        if (seatEntry.grid !== sGen && seatEntry.grid[sAt] !== sGen[sAt] && !WG.isWalkable(seatEntry.grid[sAt])) continue;
+      }
       if (citadelIds) citadelIds.push(id);
       // Already killed. The draws above ran anyway — see the note below.
       if (caught && caught.has(id)) continue;
@@ -1131,6 +1205,8 @@
         // to come home to, and the centre and radius both rings are measured
         // from (see LAIR_AGGRO_CELLS).
         ...(citadelIds ? { castle: cand.key } : {}),
+        ...(seatEntry !== entry ? { _hostEntry: seatEntry } : {}),
+        ...(activeCitadel ? { _provoked: true } : {}),
         immobile: true, lair: cand.sid, lairX: cand.wx, lairY: cand.wy,
         lairR: seatR, seatX: seat.x, seatY: seat.y,
         // Inside the footprint (the keep's knot, or a group member placed
@@ -1414,14 +1490,18 @@
     near.sort((a, b) => a.d2 - b.d2);
     for (const n of near) {
       if (live >= liveMax) break;
-      const guards = garrisonFor(n.entry, n.cand, o);
+      const guards = garrisonFor(n.entry, n.cand, { ...o, ring });
       // Mark it resident even when it woke EMPTY — a ruin the player has
       // cleared, or one with nowhere to stand, must not be re-rolled on every
       // pass for the rest of the session.
       n.resident.add(n.cand.sid);
       if (!guards.length) continue;
-      if (!n.entry.creatures) n.entry.creatures = [];
-      for (const g of guards) n.entry.creatures.push(g);
+      for (const g of guards) {
+        const targetEntry = g._hostEntry || n.entry;
+        delete g._hostEntry;
+        if (!targetEntry.creatures) targetEntry.creatures = [];
+        targetEntry.creatures.push(g);
+      }
       live += guards.length;
       report.woken += guards.length;
     }

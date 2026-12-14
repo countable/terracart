@@ -1,62 +1,45 @@
-// THE MAGIC HAMMER (houses.js HAMMER_ID): a T4 magic item spent on a restore —
-// the building comes up shiny and sells at HAMMER_PRICE_MUL for good, the one
-// standing discount now that no relic bends a price.
+// SHINY SITES & THE HAMMER TOOL: consumable magic_hammer was retired in favour
+// of the permanent `hammer` tool type (relics.hammer, Gear.hasHammer) and
+// upgrade tree progression. Legacy magic_hammer stacks migrate into the
+// permanent hammer tool, while shiny buildings keep their gleam bonuses.
 (function () {
 const h = (id) => ({ kind: 'house', tier: 9, id });
 
-test('magic hammer: a T4 magic item with an icon, a price and a story line', () => {
-  const it = ITEM_BY_ID[Houses.HAMMER_ID];
-  assert.truthy(it && it.kind === 'magic', 'a magic item');
-  assert.eq(it.baseTier, 4);
-  assert.truthy(PRICES.magic_hammer > 0);
-  assert.truthy(ITEM_EFFECTS.magic_hammer && !/[0-9%]/.test(ITEM_EFFECTS.magic_hammer), 'a hint, no numbers');
-  assert.eq(MINERAL_ICON_SHEET.magic_hammer.sheet, 'icon_magic_hammer');
-  assert.truthy(/icon_magic_hammer: \{ url: 'assets\/Icons\/Items\/MagicHammer\.png'/.test(SCENE_SRC), 'the sheet is registered');
-  assert.truthy(Shops.THEME_POOL.potion().includes('magic_hammer'), 'the Magic Shop line carries it');
-  assert.falsy(CONSUMABLE_SPEC.magic_hammer, 'no bag action: it is spent at a wreck');
+test('hammer tool: consumable magic_hammer retired and migrated to permanent hammer tool', () => {
+  assert.eq(ITEM_BY_ID.magic_hammer, undefined, 'consumable magic_hammer removed from ITEMS');
+  assert.eq(MINERAL_ICON_SHEET.magic_hammer, undefined, 'removed from MINERAL_ICON_SHEET');
+  assert.falsy(Shops.THEME_POOL.potion().includes('magic_hammer'), 'removed from Magic Shop stock');
+  assert.truthy(/icon_hammer:\s*\{\s*url:\s*'assets\/Icons\/Items\/Hammer\.png'/.test(SCENE_SRC), 'Hammer icon sheet registered');
+  assert.truthy(RELIC_DEFS.hammer, 'hammer registered as a tool slot');
+
+  const save = { inv: [{ id: 'magic_hammer', count: 2 }], relics: {} };
+  SaveState.normalize(save);
+  assert.eq(Inventory.count(save, 'magic_hammer'), 0, 'legacy stack cleared from bag');
+  assert.eq(save.relics.hammer.tier, 2, 'two retired hammers migrate into T2 Hammer tool');
+  assert.truthy(Gear.hasHammer(save), 'Gear.hasHammer reports owned');
+  assert.truthy(KeyItems.isFound(save, 'hammer'), 'KeyItems tracks Hammer discovery');
 });
 
-test('magic hammer: restoreAs marks the house shiny and every price reads priceMul', () => {
+test('shiny sites: shiny houses read priceMul while plain houses take no shiny discount', () => {
   const save = SaveState.defaults({ restoredHouses: {} });
-  // The first restore can only be the House (STORY_RESTORES), which takes no
-  // hammer; the second may be the smithy, and that one shines.
   Houses.restoreAs(save, h('b'), 'plain');
   assert.falsy(Houses.isShinyHouse(save, h('b')));
   assert.eq(Houses.priceMul(save, h('b')), 1);
-  assert.eq(Houses.restoreAs(save, h('a'), 'blacksmith:1', { hammer: true }).key, 'blacksmith:1');
+  (save.shinyHouses ||= {}).a = 1;
+  Houses.restoreAs(save, h('a'), 'blacksmith:1');
   assert.truthy(Houses.isShinyHouse(save, h('a')));
   assert.eq(Houses.priceMul(save, h('a')), Houses.HAMMER_PRICE_MUL);
   assert.eq(Houses.HAMMER_PRICE_MUL, 0.8);
   save.shopCharm = { a: Date.now() + 60000 };
   assert.inRange(Houses.priceMul(save, h('a')), 0.4 - 1e-9, 0.4 + 1e-9, 'the charm stacks for its hour');
-  assert.truthy(/finalPrice\(house, n\)[\s\S]*Math\.ceil\(n \* this\.priceMul\(house\)\)/.test(SCENE_SRC), 'one price helper reads the hammer');
+  assert.truthy(/finalPrice\(house, n\)[\s\S]*Math\.ceil\(n \* this\.priceMul\(house\)\)/.test(SCENE_SRC), 'one price helper reads priceMul');
   assert.truthy(/this\.finalPrice\(house, offer\.price\)/.test(SCENE_SRC), 'relic offers use it');
   assert.truthy(/this\.finalPrice\(opts\.house,[\s\S]*ShopsMath\.buyPrice\(this\.save, baseValue, priceRng\)/.test(SCENE_SRC), 'cash buys use it');
   assert.truthy(/const target = baseValue \* \(1\.0 \+ rng\(\)\) \* this\.priceMul\(house\);/.test(SCENE_SRC), 'the trader\'s ask');
   assert.truthy(/&& this\.shopCharmMul\(house\) === 1\)/.test(SCENE_SRC), 'the flower gift still asks the charm alone');
 });
 
-test('magic hammer: a plain House takes no hammer — the predicate, the ledger and the dialog agree', () => {
-  assert.falsy(Houses.hammerTakes({ key: 'plain', role: 'plain' }), 'never the plain House');
-  assert.falsy(Houses.hammerTakes(null));
-  for (const role of ['blacksmith', 'trader', 'shop', 'turret', 'wizard']) {
-    assert.truthy(Houses.hammerTakes({ key: role, role }), `${role} takes it`);
-  }
-  const save = { restoredHouses: {} };
-  assert.eq(Houses.restoreAs(save, h('p'), 'plain', { hammer: true }).key, 'plain', 'the restore itself goes through');
-  assert.falsy(Houses.isShinyHouse(save, h('p')), 'but nothing is stamped');
-  assert.eq(Houses.priceMul(save, h('p')), 1);
-  const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
-  const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  // Flattened 1-screen build modal: a Magic Hammer toggle on the screen,
-  // per-card acceptLabel gated by Houses.hammerTakes, and restore() refuses
-  // to spend the hammer on a plain House.
-  assert.truthy(/useHammer && Houses\.hammerTakes\(row\)/.test(src), 'hammer restore label only arms on cards that take it');
-  assert.truthy(/if \(hammer && \(Inventory\.count\(this\.save, Houses\.HAMMER_ID\) < 1 \|\| !Houses\.hammerTakes\(picked\)\)\) hammer = false;/.test(src), 'and is never spent on one');
-  assert.falsy(/withChoice|secondary\.takes|\bconst priced\b/.test(MODAL_SHELL_SRC), 'single-caller withChoice/takes/priced branches pruned from modal_shell.js');
-});
-
-test('magic hammer: a shiny turret shoots double, in arrows of light', () => {
+test('shiny sites: a shiny turret shoots double, in arrows of light', () => {
   const CELL = 5;
   const foe = { id: 'g', kind: 'goblin', x: 0, y: -2 * CELL, hp: 999 };
   const plain = Combat.turretShot(0, 0, [foe], CELL);
@@ -71,15 +54,13 @@ test('magic hammer: a shiny turret shoots double, in arrows of light', () => {
   assert.eq(Combat.SHINY_ARROW_COLOR, Lighting.KINDS.shiny.colour, 'the same gold the shiny row lights with');
   assert.eq(shiny.source, 'turret', 'still the turret\'s, not the player\'s');
   assert.eq(shiny.slot, 'bow'); assert.falsy(shiny.dotPx, 'an arrow, not a bolt');
-  // turretTick hands the turret's flag through.
   const clocks = {};
   const t = { id: 't', x: 0, y: 0, castle: 'c', shiny: true };
   const first = Combat.turretTick([t], clocks, 0, [foe], CELL);
   const fired = Combat.turretTick([t], clocks, clocks.t + 1, [foe], CELL);
   assert.eq(first.length + fired.length, 1);
   assert.truthy((first[0] || fired[0]).shiny, 'the scan row\'s shine reaches the arrow');
-  assert.truthy(/list\.push\(\{ id: o\.id, x: o\.x, y: o\.y, castle: o\.id, shiny: Houses\.isShinyHouse\(this\.save, o\) \}\);/.test(SCENE_SRC), 'the scan reads the ledger');
-  // The arrow is a light on the bolt lane, at the shiny row's reach and peak.
+  assert.truthy(/list\.push\(\{ id: o\.id, x: o\.x, y: o\.y, castle: o\.id, shiny: Houses\.isShinyHouse\(this\.save, o\), tier: Houses\.buildingTier\(this\.save, o\) \}\);/.test(SCENE_SRC), 'the scan reads the ledger');
   const sc = { cellM: CELL, _shots: [shiny, plain], _lights: [] };
   assert.eq(Lighting.collectBolts(sc, 0, 0, 100), 1, 'the shiny arrow lights, the plain one does not');
   const L = sc._lights[0];
@@ -90,22 +71,12 @@ test('magic hammer: a shiny turret shoots double, in arrows of light', () => {
   assert.truthy(/if \(s\.shiny\) \{\s*const key = this\._boltGlowKey\(s\.color != null \? s\.color : spec\.color\);/.test(SCENE_SRC), 'the draw halos it');
 });
 
-test('magic hammer: the single-screen restore dialog offers a Hammer toggle, spends it only when toggled on, and the house glints', () => {
-  const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
-  const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  assert.truthy(/const hasHammer = Inventory\.count\(this\.save, Houses\.HAMMER_ID\) > 0;/.test(src), 'offered only when held');
-  assert.truthy(/Hammer: \$\{useHammer \? 'On' : 'Off'\}/.test(src), 'hammer is a toggle on the single restore screen');
-  assert.truthy(/onClick: \(\) => showBuild\(!useHammer\)/.test(src), 'toggling re-renders the single screen');
-  assert.truthy(/onAccept: \(key\) => restore\(key, useHammer\),/.test(src), 'accept passes toggle state to restore');
-  assert.falsy(/Use your \$\{hammer/.test(src) && /Without it/.test(src), 'the second prompt is gone');
-  assert.truthy(/const row = Houses\.restoreAs\(this\.save, house, key, \{ hammer \}\);/.test(src), 'the shine is stamped with the pick');
-  assert.truthy(/if \(hammer\) Inventory\.remove\(this\.save, Houses\.HAMMER_ID, 1\);/.test(src), 'and the hammer is spent after the pick is accepted');
-  assert.truthy(src.indexOf('Houses.restoreAs(') < src.indexOf('Inventory.remove(this.save, Houses.HAMMER_ID'), 'never before');
+test('shiny sites: gleaming houses render glint and sprite shine', () => {
   const house = h('hammer-glow');
   const save = { restoredHouses: { [house.id]: 'shop' }, shinyHouses: { [house.id]: true } };
-  assert.truthy(Render.buildingShines(save, house), 'the hammer building retains its sprite glint');
+  assert.truthy(Render.buildingShines(save, house), 'the shiny building retains its sprite glint');
   const sparks = Render.buildingShineItems({ save }, [{ o: house, dx: 3, dy: 4 }]);
-  assert.eq(sparks.length, 1, 'the hammer building retains its shiny light');
+  assert.eq(sparks.length, 1, 'the shiny building retains its shiny light');
   assert.eq(sparks[0].id, house.id);
   assert.eq(sparks[0].dx, 3);
   assert.eq(sparks[0].dy, 4);
@@ -113,6 +84,5 @@ test('magic hammer: the single-screen restore dialog offers a Hammer toggle, spe
   delete save.shinyHouses[house.id];
   assert.falsy(Render.buildingShines(save, house), 'an ordinary restored building has no glint');
   assert.eq(Render.buildingShineItems({ save }, [{ o: house, dx: 3, dy: 4 }]).length, 0);
-
 });
 })();
