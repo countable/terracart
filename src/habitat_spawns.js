@@ -6,8 +6,8 @@
   const FAUNA_DENSITY = 0.7;
   const faunaCount = count => Math.round(count * FAUNA_DENSITY);
   const FAUNA_SPACING_CELLS = 3;
-  // Terrain enemies roll at 1.5x their base table rate in both modes (owner, Nov 2026).
-  const LAND_ENEMY_MUL = 1.5;
+  // Terrain enemies roll at 2.4x their base table rate in both modes.
+  const LAND_ENEMY_MUL = 2.4;
   // One shared field for all species and habitat owners. Capped clearance
   // makes each candidate lookup constant-time, even on a crowded shore.
   function faunaSpacing(N, indices = []) {

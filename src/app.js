@@ -3887,6 +3887,7 @@ class MapScene extends Phaser.Scene {
     PressureTraps.tick(this, dt);
     ExplosiveBarrels.tick(this, dt);
     Hives.tick(this, dt);
+    EnemySpawns.ambientSpawnStep(this, dt);
     Waystones.tick(this);
     EnvironmentHazards.tick(this, dt);
     MushroomGas.tick(this, dt);

@@ -187,3 +187,39 @@ test('enemy spawns: evening busy-road suppression hides fixed fauna and enemy se
     if (previous) WorldGen.tileCache.set(key, previous); else WorldGen.tileCache.delete(key);
   }
 });
+
+test('enemy spawns: hard mode ambientSpawnStep spawns viewport-edge foes up to cap; easy does not', () => {
+  const N = 32, cellM = 7, tileEdgeM = N * cellM;
+  const oldCache = WorldGen.tileCache;
+  const entry = {
+    status: 'ready', depth: 0, cellsPerEdge: N, tileEdgeM,
+    grid: new Uint8Array(N * N).fill(WorldGen.T.GRASS),
+    roadMask: new Uint8Array(N * N),
+    creatures: [],
+  };
+  WorldGen.tileCache = new Map([[WorldGen.tileKey(0, 0), entry]]);
+  try {
+    const mkScene = mode => ({
+      depth: 0, cellM, tileEdgeM, cellsPerTile: N,
+      playerM: { x: 16 * cellM, y: 16 * cellM },
+      startWorldM: { x: 0, y: 0 },
+      homeWorldPos: () => ({ x: -5000, y: 0 }),
+      save: { mode, energy: 100, caught: [], starterCratesAt: { x: -5000, y: 0 } },
+      cellAt: () => ({ loaded: true, type: WorldGen.T.GRASS }),
+    });
+    const easyScene = mkScene(Difficulty.EASY);
+    for (let i = 0; i < 200; i++) assert.eq(EnemySpawns.ambientSpawnStep(easyScene, 0.1, () => 0.2), null);
+    assert.eq(entry.creatures.length, 0);
+
+    const hardScene = mkScene(Difficulty.HARD);
+    for (let i = 0; i < 120; i++) EnemySpawns.ambientSpawnStep(hardScene, 0.1, () => 0.2);
+    assert.eq(entry.creatures.length, 1, 'hard mode spawns an ambient enemy after ambientSpawnMs');
+    assert.truthy(entry.creatures[0]._ambient && entry.creatures[0]._provoked);
+    for (let k = 0; k < 20; k++) {
+      for (let i = 0; i < 100; i++) EnemySpawns.ambientSpawnStep(hardScene, 0.1, () => 0.2);
+    }
+    assert.eq(entry.creatures.length, Difficulty.PROFILES.hard.ambientSpawnCap, 'capped at ambientSpawnCap');
+  } finally {
+    WorldGen.tileCache = oldCache;
+  }
+});

@@ -54,8 +54,11 @@
       // it, so a maxed castle's ten is a pair here and the same pair, in the
       // same seats, that hard meets first. null = no cap (the world's own
       // figure, up to LAIR_MAX_PER_STRUCTURE).
-      lairGuardMax: 2,
+      lairGuardMax: 4,
       roadHiveShare: 1 / 40,
+      hiveIntervalMul: 1,
+      ambientSpawnMs: null,
+      ambientSpawnCap: 0,
       // THE QUIET HOME: a garrison guard of anything but the plain slime
       // whose ruin sits within this many metres of this player's start is
       // hidden for them (EnemySpawns.surfaceActive — the same per-player
@@ -86,7 +89,7 @@
       // one, the same for everyone): the equally likely numbers of its
       // members easy shows, from the gang's tail — half the streets none, a
       // third a lone follower, a sixth a pair. null shows the whole gang.
-      streetGangShown: [0, 0, 0, 1, 1, 2],
+      streetGangShown: [0, 1, 1, 2, 2, 3],
       streetHordes: false,      // no street hordes (StreetVariants.STREET_HORDES)
       // BUSH AMBUSHERS (EnvironmentalPopulations.BUSH_AMBUSHERS): the share of
       // bushes this mode shows a foe hiding in. The world seats the largest
@@ -133,6 +136,9 @@
       pestAmnesty: false,
       cropPests: true,          // deer are dispatched to your field, once an hour
       roadHiveShare: 1 / 20,
+      hiveIntervalMul: 0.5,
+      ambientSpawnMs: 10000,
+      ambientSpawnCap: 6,
       lairGuardMax: null,       // no group cap: a maxed castle wakes its whole ten
       quietHomeM: 0,            // no quiet home: a fort by the trailer is held for you too
       // FARMING BREAKS EVEN ON HARD (owner, Oct 2026): a seed bought at an
@@ -181,7 +187,10 @@
     enemyAttackIntervalMul: PROFILES[EASY].enemyAttackIntervalMul * 2,
     enemyCountMul: PROFILES[EASY].enemyCountMul * 0.5,
     faunaCountMul: PROFILES[EASY].faunaCountMul * 2,   // twice the peaceful animals
-    lairGuardMax: Math.max(1, Math.round(PROFILES[EASY].lairGuardMax * 0.5)),
+    lairGuardMax: 1,
+    hiveIntervalMul: 1.5,
+    ambientSpawnMs: null,
+    ambientSpawnCap: 0,
   };
   // The order the how-to card offers them in.
   const ORDER = [CASUAL, EASY, HARD];

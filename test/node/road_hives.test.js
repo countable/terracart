@@ -47,26 +47,29 @@
     assert.falsy(Hives.isActive(s.save,{...h,placed:true}));
     assert.falsy(Hives.isActive(s.save,{...h,tier:11}));
   }));
-  test('hives: one mushroom each minute, four alive, killed members can be replaced',()=>fixture(({scene:s,house:h,entry:e})=>{
-    Hives.tick(s,.1);advance(s,59900);assert.eq(e.creatures.length,0);
+  test('hives: prompt initial birth, regular interval births, four alive, killed members replaced',()=>fixture(({scene:s,house:h,entry:e})=>{
+    const iv = Hives.KINDS.mushroom.intervalMs;
+    Hives.tick(s,.1);advance(s,Hives.CONFIG.initialDelayMs - 100);assert.eq(e.creatures.length,0);
     advance(s,100);assert.eq(e.creatures.length,1);
-    advance(s,180000);assert.eq(e.creatures.length,4);
-    advance(s,60000);assert.eq(e.creatures.length,4);
+    advance(s,iv * 3);assert.eq(e.creatures.length,4);
+    advance(s,iv);assert.eq(e.creatures.length,4);
     const dead=e.creatures[0];s.save.caught.push(dead.id);dead._spent=true;
-    advance(s,60000);assert.eq(e.creatures.length,5);assert.eq(Hives.living(s,h).length,4);
+    advance(s,iv);assert.eq(e.creatures.length,5);assert.eq(Hives.living(s,h).length,4);
     assert.truthy(e.creatures.every(c=>c.kind==='mushroom_monster'&&c._hiveId===h.id&&!c._sharedId));
     assert.truthy(e.creatures.every(c=>c._spawnSource==='mushroom-hive'&&c._spawnOwner===h.id));
     assert.truthy(e.creatures[4].id!==dead.id,'new births never reuse saved defeat IDs');
-    Hives.damage(s,h,1000);advance(s,120000);assert.eq(e.creatures.length,5);
+    Hives.damage(s,h,1000);advance(s,iv * 2);assert.eq(e.creatures.length,5);
   }));
-  test('hives: background, inactive floors and distant houses do not produce catch-up waves',()=>fixture(({scene:s,entry:e})=>{
-    Hives.tick(s,.1);const hidden=document.hidden;document.hidden=true;
-    try {advance(s,120000);} finally {document.hidden=hidden;}
-    s.depth=1;advance(s,120000);s.depth=0;
-    assert.eq(e.creatures.length,0);
-    s.playerM={x:400,y:400};advance(s,120000);s.playerM={x:52,y:52};
-    advance(s,1000);assert.eq(e.creatures.length,0);
-    advance(s,60000);assert.eq(e.creatures.length,1);
+  test('hives: background, inactive floors and distant houses pause without catch-up waves',()=>fixture(({scene:s,entry:e})=>{
+    const iv = Hives.KINDS.mushroom.intervalMs;
+    Hives.tick(s,.1);advance(s,Hives.CONFIG.initialDelayMs);assert.eq(e.creatures.length,1);
+    const hidden=document.hidden;document.hidden=true;
+    try {advance(s,iv * 3);} finally {document.hidden=hidden;}
+    s.depth=1;advance(s,iv * 3);s.depth=0;
+    assert.eq(e.creatures.length,1);
+    s.playerM={x:400,y:400};advance(s,iv * 3);s.playerM={x:52,y:52};
+    advance(s,1000);assert.eq(e.creatures.length,1);
+    advance(s,iv);assert.eq(e.creatures.length,2);
   }));
   test('hives: births obey shared terrain and live blocking gates',()=>fixture(({scene:s,house:h,entry:e})=>{
     e.grid.fill(WorldGen.T.WATER);assert.falsy(Hives.spawn(s,h));
@@ -91,7 +94,7 @@
     assert.falsy(HomeVariant.contains(scene, house.x, house.y));
     assert.truthy(HomeVariant.contains(scene, 44, 44), 'the first candidate is inside Home');
     Hives.tick(scene, .1);
-    advance(scene, Hives.KINDS.kiln.intervalMs);
+    advance(scene, Hives.CONFIG.initialDelayMs);
     assert.eq(entry.creatures.length, 1);
     const child = entry.creatures[0];
     assert.eq(child.kind, 'fire_slime');
@@ -113,31 +116,33 @@
     assert.eq(scene.save.hives[house.id].serial, 1);
   }));
   test('hives: L3 goblin houses emit grunts, cap births and retain defeat state',()=>fixture(({scene:s,house:h,entry:e})=>{
+    const iv = Hives.KINDS.goblin.intervalMs;
     h.hive='goblin';h.depth=3;s.depth=3;e.depth=3;
     e.grid.fill(WorldGen.T.CAVE_FLOOR);
     s.cellAt=()=>({loaded:true,type:WorldGen.T.CAVE_FLOOR});
-    Hives.tick(s,.1);advance(s,60000);
+    Hives.tick(s,.1);advance(s,Hives.CONFIG.initialDelayMs);
     assert.eq(e.creatures.length,1);
     assert.eq(e.creatures[0].kind,'goblin_runt');
     assert.eq(e.creatures[0].depth,3);
-    advance(s,240000);assert.eq(Hives.living(s,h).length,4);
+    advance(s,iv * 4);assert.eq(Hives.living(s,h).length,4);
     const dead=e.creatures[0];dead._spent=true;s.save.caught.push(dead.id);
-    advance(s,60000);assert.eq(e.creatures.length,5);
+    advance(s,iv);assert.eq(e.creatures.length,5);
     assert.truthy(e.creatures[4].id!==dead.id);
     assert.truthy(Hives.damage(s,h,1000));
     s.save=JSON.parse(JSON.stringify(s.save));
-    advance(s,120000);assert.eq(e.creatures.length,5);
+    advance(s,iv * 2);assert.eq(e.creatures.length,5);
     assert.falsy(Hives.isActive(s.save,{...h}));
   }));
   test('hives: underground births never leak across floors or catch up after returning',()=>fixture(({scene:s,house:h,entry:e})=>{
+    const iv = Hives.KINDS.goblin.intervalMs;
     h.hive='goblin';h.depth=3;e.depth=3;
     e.grid.fill(WorldGen.T.CAVE_FLOOR);
     s.cellAt=()=>({loaded:true,type:WorldGen.T.CAVE_FLOOR});
     assert.falsy(Hives.spawn(s,h),'surface cannot birth from a cached underground hive');
-    advance(s,120000);assert.eq(e.creatures.length,0);
-    s.depth=3;Hives.tick(s,.1);advance(s,30000);
-    s.depth=2;advance(s,120000);assert.eq(e.creatures.length,0);
-    s.depth=3;Hives.tick(s,.1);advance(s,30000);assert.eq(e.creatures.length,0);
-    advance(s,30000);assert.eq(e.creatures.length,1);
+    advance(s,iv * 2);assert.eq(e.creatures.length,0);
+    s.depth=3;Hives.tick(s,.1);advance(s,500);assert.eq(e.creatures.length,0);
+    s.depth=2;advance(s,iv * 2);assert.eq(e.creatures.length,0);
+    s.depth=3;Hives.tick(s,.1);advance(s,500);assert.eq(e.creatures.length,0);
+    advance(s,500);assert.eq(e.creatures.length,1);
   }));
 })();

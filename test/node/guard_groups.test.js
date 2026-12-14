@@ -342,8 +342,8 @@
     assert.eq(sig(a.guards), sig(b.guards), 'two wakes, one garrison');
     const easy = wakeGroup('horde', 12, 2 * HALF, { mode: 'easy' });
     assert.eq(easy.guards.length, Difficulty.PROFILES.easy.lairGuardMax, 'easy wakes the cap');
-    assert.eq(easy.guards.map((g) => g.id).join(), wakeGroup('horde', 12, 2 * HALF).guards.slice(0, 2).map((g) => g.id).join(),
-      'the first two of the world\'s fifteen, in their seats');
+    assert.eq(easy.guards.map((g) => g.id).join(), wakeGroup('horde', 12, 2 * HALF).guards.slice(0, Difficulty.PROFILES.easy.lairGuardMax).map((g) => g.id).join(),
+      'the first lairGuardMax of the world\'s fifteen, in their seats');
   });
 
   // ── The paces ────────────────────────────────────────────────────────────
