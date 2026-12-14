@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-e14b8289';
+    window.__shellVersion = 'shell-da1e8a7c';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=c20f6bcd" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=d7df072b" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -3281,7 +3281,7 @@
   <script src="src/mvt.js?v=095a5150"></script>
   <script src="src/enemy_roster.js?v=83b69e44"></script>
 
-  <script src="src/enemy_spawns.js?v=cef3c7f0"></script>
+  <script src="src/enemy_spawns.js?v=953895cd"></script>
   <script src="src/spawn_pipeline.js?v=6585a6cb"></script>
   <script src="src/creature_spawns.js?v=9f174af7"></script>
   <script src="src/enemy_habitats.js?v=aa51cb59"></script>
@@ -3321,12 +3321,12 @@
   <script src="src/spider_webs.js?v=ab427df3"></script>
   <script src="src/waystones.js?v=26bf68e3"></script>
   <script src="src/pressure_traps.js?v=931bcded"></script>
-  <script src="src/hives.js?v=8e31395d"></script>
+  <script src="src/hives.js?v=379c9ea1"></script>
   <script src="src/explosive_barrels.js?v=dd8e04de"></script>
   <script src="src/gas.js?v=c1623ebe"></script>
   <script src="src/creeping_vines.js?v=f7278ecc"></script>
   <script src="src/mushroom_gas.js?v=bfd17faf"></script>
-  <script src="src/lairs.js?v=e0d1fe20"></script>
+  <script src="src/lairs.js?v=44ffa265"></script>
   <script src="src/key_items.js?v=1fe38db5"></script>
   <script src="src/dungeon_progression.js?v=bef7da01"></script>
   <script src="src/elevators.js?v=49c8bb5c"></script>
@@ -3354,7 +3354,7 @@
   <script src="src/crops.js?v=286067fc"></script>
   <script src="src/rest.js?v=6c0c70e0"></script>
   <script src="src/delivery.js?v=365bfa8f"></script>
-  <script src="src/save_state.js?v=d56d72ea"></script>
+  <script src="src/save_state.js?v=c2decf9b"></script>
   <script src="src/gear.js?v=6af4e871"></script>
   <script src="src/rewards.js?v=3ff8a6ee"></script>
   <script src="src/shops_math.js?v=bee5174f"></script>
@@ -3370,14 +3370,14 @@
   <script src="src/temple_puzzles.js?v=3e6ac9ea"></script>
   <script src="src/temple_layout.js?v=fea86f9d"></script>
   <script src="src/temple_scene.js?v=a5d3ca96"></script>
-  <script src="src/temples.js?v=8e02a34b"></script>
-  <script src="src/interactables.js?v=747ab52a"></script>
+  <script src="src/temples.js?v=def7f478"></script>
+  <script src="src/interactables.js?v=58a5ca89"></script>
   <script src="src/boss_encounters.js?v=b50f6336"></script>
-  <script src="src/houses.js?v=c7c1f0e2"></script>
+  <script src="src/houses.js?v=734ba2ca"></script>
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
   <script src="src/visibility.js?v=1575cf86"></script>
   <script src="src/spawn_ownership.js?v=cb498972"></script>
-  <script src="src/starter.js?v=0c7bc3dc"></script>
+  <script src="src/starter.js?v=2d70aaef"></script>
   <script src="src/ground_fire.js?v=ed5509fb"></script>
   <script src="src/combat.js?v=7fc8c7bd"></script>
   <script src="src/pirates.js?v=e77b09dd"></script>
@@ -3436,9 +3436,9 @@
   <script src="src/scene_geo.js?v=6bf15966"></script>
   <script src="src/npc.js?v=51598e46"></script>
   <script src="src/npc_benefits.js?v=54b55ca6"></script>
-  <script src="src/scene_creatures.js?v=9fa31e3a"></script>
+  <script src="src/scene_creatures.js?v=d54fa418"></script>
   <script src="src/scene_fire.js?v=4015a94c"></script>
-  <script src="src/scene_shops.js?v=776712be"></script>
+  <script src="src/scene_shops.js?v=252bae57"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
   <script src="src/compass_hud.js?v=218e4dcb"></script>
   <script src="src/scene_create.js?v=5314382f"></script>
@@ -3520,11 +3520,11 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=c20f6bcd';
+      const APP_SRC = 'src/app.js?v=d7df072b';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
-        'src/sandbox_destinations.js?v=be4639bd',
-        'src/sandbox.js?v=2b4f46b7',
+        'src/sandbox_destinations.js?v=f5747d9b',
+        'src/sandbox.js?v=2ff753d2',
         'src/sandbox_scenarios.js?v=277dff08',
         'src/floor_sandbox.js?v=ffd3ed39',
         'src/sandbox_art.js?v=ec5360fe',

@@ -463,13 +463,18 @@
     paint(p) {
       for (const z of this.zoneStrips) p.rect(0, z.y, this.w, z.h, z.terrain);
       p.rect(3, 8, 4, 3, T.BUILDING_LARGE);
+      // A second, deliberately sleeping temple lives in the meadow strip. The
+      // Old Stones fixture remains pre-awakened for its existing trial tests.
+      p.rect(3, 24, 4, 3, T.BUILDING_LARGE);
     },
     populate(s) {
       s.object('grove_shrine', 5, 3, { name: 'Sandbox Grove Shrine' });
       // Every shrine kind (src/shrines.js), down the east edge.
       Shrines.KIND_IDS.forEach((k, i) => s.object('grove_shrine', 10, 2 * i, { shrineKind: k }));
       s.object('infoboard', 1, 9, { name: 'Sandbox History Board' });
-      s.house(5, 10, 0, T.BUILDING_LARGE, { _sandboxTemple: true });
+      s.house(5, 10, 0, T.BUILDING_LARGE, { _sandboxTemple: true, _sandboxTempleVariant: 'ordered_graves' });
+      s.house(5, 26, 0, T.BUILDING_LARGE, { _sandboxSleepingTemple: true, _sandboxTempleVariant: 'meadow' });
+      s.creature('plant', 8, 25, 1, { _sandboxProbe: 'sleeping-temple-enemy' });
       s.creature('copper_plant', 8, 1, 1);
       s.creature('goblin', 1, 5, 1); s.creature('goblin_archer', 9, 5, 1);
       s.creature('zombie', 5, 9, 1); s.creature('skeleton', 2, 12, 1); s.creature('ghost', 8, 12, 1);
@@ -518,10 +523,11 @@
       { label: 'RESTORE A WRECK', dx: 7, dy: 13 }, { label: 'RECENT ENEMIES', dx: 7, dy: 25 },
       { label: 'MAGIC SHOP', dx: 5, dy: 10 }],
     populate(s) {
-      const picks = ['blacksmith:1', 'blacksmith:2', 'blacksmith:3', 'trader:2',
-        'shop:seed:2', 'shop:supply:2', 'petshop', 'bookshop', 'turret', 'shop:potion:3'];
-      picks.forEach((key, i) => s.house(2 + (i % 4) * 3, 2 + Math.floor(i / 4) * 5,
-        0, 9, { _sandboxBuild: key }));
+      const picks = ['blacksmith:2', 'trader:2', 'workshop', 'turret',
+        'shop:seed:2', 'shop:supply:2', 'shop:potion:3', 'shop:relic:2', 'petshop',
+        'bookshop', 'plain'];
+      picks.forEach((key, i) => s.house(2 + (i % 5) * 3, 1 + Math.floor(i / 5) * 4,
+        0, 9, { _sandboxBuild: key, ...(key === 'plain' ? { _sandboxDelivered: true } : {}) }));
       s.house(3, 14, 0, 9, { _sandboxWreck: true });
       s.house(10, 14, 0, 9, { _sandboxWreck: true });
       s.chest('shelter', 'Sandbox Mimic Chest', 2, 18, { _sandboxProbe: 'mimic' });
@@ -1076,6 +1082,17 @@
       }
     }
 
+    // Give the authored castle a guaranteed Citadel identity. The normal
+    // castle-style hash still owns the decision; this only chooses a stable
+    // coordinate key whose style has guards, so the live fight path is testable.
+    const citadelShape = c.buildingShapes.find(shape => shape.key === `${baseId}_building_CASTLE_0_0`);
+    if (citadelShape) {
+      let n = 0, key;
+      do { key = `b_${tx * 1000 + n}_${ty * 1000}`; n++; } while (!CastleStyles.get(key).guards);
+      citadelShape.key = key;
+      citadelShape._sandboxCitadel = true;
+    }
+
     // Connective roads span the full layout width below their band.
     for (const r of LAYOUT.roads) {
       const period = 12;   // one whole-word label per ~12 cells, like worldgen
@@ -1231,10 +1248,12 @@
     });
     const field = { anchors, idx, coverage: idx, s: strength, reach: anchors, allAnchors: anchors, under };
     entry.zone = field;
-    for (const temple of entry.objects.filter(o => o._sandboxTemple)) {
-      const anchor = anchors.find(a => a.kind === 'stones');
+    for (const temple of entry.objects.filter(o => o._sandboxTemple || o._sandboxSleepingTemple)) {
+      const anchor = anchors.find(a => a.variant === temple._sandboxTempleVariant)
+        || anchors.find(a => a.kind === (temple._sandboxTemple ? 'stones' : 'grove'));
       Object.assign(temple, { kind: 'temple', templeKind: anchor.kind,
-        templeZone: anchor.key, templeAnchor: { ...anchor }, name: 'Awakened Old Stones Temple' });
+        templeZone: anchor.key, templeAnchor: { ...anchor },
+        name: temple._sandboxSleepingTemple ? 'Sleeping Meadow Temple' : 'Awakened Old Stones Temple' });
       Object.assign(entry.buildingShapes.find(s => s.key === temple.id), {
         kind: 'temple', templeZone: anchor.key, templeKind: anchor.kind });
     }
@@ -1668,8 +1687,9 @@
     }
     save.memories = Math.max(save.memories || 0, 20);
     save.discovered ||= {};
+    const discoveryTarget = Math.max(Shops.tierUnlockMemories(4), MemoryStory.LEAVE_MEMORIES);
     for (const item of ITEMS) {
-      if (Shops.memoryTotal(save) >= Shops.tierUnlockMemories(4)) break;
+      if (Shops.memoryTotal(save) >= discoveryTarget) break;
       save.discovered[item.id] = true;
     }
     // Remove only authored fixture progress; other visited tiles retain theirs.
@@ -1699,6 +1719,11 @@
       delete save.restoredHouses[house.id];
       if (!Houses.restoreAs(save, house, pick)) throw new Error(`Sandbox building card unavailable: ${pick}`);
     }
+    // Specialization branches on a plain House unlock only after its first
+    // delivery. Keep one authored household permanently served for Upgrade-tab
+    // tests without changing the normal delivery fixtures.
+    save.discovered ||= {};
+    for (const house of repaired.filter(h => h._sandboxDelivered)) save.discovered[`house:${house.id}`] = true;
   }
 
   function resetFixtureProgress(scene, entry) {
@@ -1904,7 +1929,10 @@
       if (ORDER.includes(kind)) continue;
       for (const id of byKind[kind]) inv.push({ id, count: COUNT });
     }
-    for (const stack of inv) if (['wood', 'rubble'].includes(stack.id)) stack.count = 120;
+    for (const stack of inv) {
+      if (['wood', 'rubble'].includes(stack.id) || ITEM_BY_ID[stack.id]?.kind === 'ores') stack.count = 120;
+      if (stack.id === Houses.PERMIT_ID) stack.count = 20;
+    }
     scene.save.inv = inv;
     scene.save.selSlot = 0;
     // Unspent memories (a save counter, not a bag stack) so the wizard

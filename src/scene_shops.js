@@ -332,15 +332,15 @@ class SceneShops {
     // back to the address-derived type for legacy saves). Returns
     // 'blacksmith' for the starter smithy too, so the forge branch fires.
     const shopType = this.houseShopRole(house);
-    if (shopType === 'wizard' && MemoryStory.towerAccess(this.save, house) !== 'open') {
-      MemoryStory.visitWizard(this, () => {}, house);
-      return;
-    }
     // RENOVATION PERMIT in hand at any restored non-castle building: opens the
     // Upgrade tab with free upgrade mode enabled (waiving material cost).
     if (!this._skipPermitOverride && house && house.id != null && !castle && house.id !== this.save.starterShopId
         && sel && sel.id === Houses.PERMIT_ID && (sel.count ?? 0) > 0 && Houses.nodeKey(this.save, house)) {
       this.presentBuildingUpgrade(sx, sy, house, { usePermit: true });
+      return;
+    }
+    if (shopType === 'wizard' && MemoryStory.towerAccess(this.save, house) !== 'open') {
+      MemoryStory.visitWizard(this, () => {}, house);
       return;
     }
     if (shopType === 'workshop') {
@@ -417,6 +417,27 @@ class SceneShops {
       }
       const offer = this.peekOrBuildRelicOffer(house);
       if (offer) { this.presentBlacksmithOffer(sx, sy, offer, recordDeal, house); return; }
+      // If Smelt or Upgrade tabs are available on an upgraded/exhausted smithy,
+      // open a tabbed notice so Smelt/Upgrade remain reachable.
+      const smithTabs = this._buildingTabs?.(sx, sy, house);
+      const smeltBars = Gear.smeltUnlockedBars();
+      if (smithTabs || smeltBars.length) {
+        const tabs = [
+          { label: 'Forge', active: true, onSelect: () => {} },
+          ...(smeltBars.length ? [{ label: 'Smelt', active: false, onSelect: () =>
+            this.presentSmeltOffer(sx, sy, house, recordDeal, () => this._openBuildingMain(sx, sy, house)) }] : []),
+          ...(smithTabs ? [{ label: 'Upgrade', active: false, onSelect: () => this.presentBuildingUpgrade(sx, sy, house) }] : []),
+        ];
+        this.showMessageModal({
+          kind: 'forge',
+          kindLabel: `Smithy ${tierBadgeHTML(Houses.buildingTier(this.save, house), 11, 4)}`,
+          tabs,
+          title: 'Nothing left to forge.',
+          body: 'You already carry every piece this smithy can forge at its current rank.',
+          okLabel: 'Leave',
+        });
+        return;
+      }
       // No offer means no piece left above what the player wears (Gear
       // buildRelicOffer) — the anvil never "rests" on the clock, so there is
       // no wait to name: waiting would not change the answer.
@@ -447,7 +468,7 @@ class SceneShops {
   }
 
   _buildingTabs(sx, sy, house, active = 'main') {
-    if (!house || house.kind !== 'house' || house.id == null || Houses.isCastle(house)
+    if (!house || house.kind !== 'house' || house.id == null || isCastle(house)
         || house.id === this.save?.starterShopId || !Houses.nodeKey(this.save, house)) return undefined;
     const role = this.houseShopRole(house) || 'plain';
     const mainLabel = { plain: 'House', workshop: 'Workshop', turret: 'Watch', trader: 'Barter', blacksmith: 'Forge', wizard: 'Study', shop: 'Shop' }[role] || 'Shop';
@@ -545,6 +566,7 @@ class SceneShops {
           return;
         }
         this._clampSelSlot();
+        this._traderDealCache?.delete?.(house.id);
         if (opt.role === 'wizard' && opt.isBranch) NPC.restoreShrine(this, house);
         persistSave(this.save);
         this.buildInventoryDOM();
@@ -998,12 +1020,13 @@ class SceneShops {
     const size = Shops.shelfSize(theme, this.save);
     const shelf = ShopsMath.shelf(cur, draw, null, size);
     persistSave(this.save);
+    let isClosed = () => false, close = () => false;
     const { wrap, box, mount, mkBtn } = this.makeModalShell('offer-modal', {
-      kind: theme === 'relic' ? 'relics' : 'shop', onClose: () => {},
+      kind: theme === 'relic' ? 'relics' : 'shop', onClose: () => close(),
       artTrimPx: 40,
       ...NPC.offerArt(this, house),
     });
-    const { isClosed, close } = SceneModals._closeController(wrap);
+    ({ isClosed, close } = SceneModals._closeController(wrap));
     wrap.closeModal = close;
     box.classList.add('shop-shelf');
     if (house?.kind === 'house') {
@@ -1049,14 +1072,15 @@ class SceneShops {
       const buy = mkBtn(`Buy ${offer.cost}`, true, !offer.canAfford || !!reason);
       buy.style.flex = '0 0 auto';
       buy.addEventListener('click', () => {
+        if (isClosed()) return;
         // A stale dialog cannot purchase a replaced shelf or a new hour's offer.
         if (this.shopBucketState(house) !== cur || cur.shelf[slot] !== entry) {
-          wrap.remove(); this.presentThemedShop(sx, sy, house, recordDeal); return;
+          close(); this.presentThemedShop(sx, sy, house, recordDeal); return;
         }
         if (!offer.onAccept()) return;
         ShopsMath.shelf(cur, draw, slot, size);
         persistSave(this.save);
-        wrap.remove();
+        close();
         this.presentThemedShop(sx, sy, house, recordDeal);
       });
       row.appendChild(buy); box.appendChild(row);
@@ -1065,15 +1089,15 @@ class SceneShops {
     actions.style.cssText = 'display:flex;justify-content:center;gap:8px;margin-top:6px';
     if (theme === 'potion') {
       const brew = mkBtn('Brew', false);
-      brew.addEventListener('click', () => { wrap.remove(); this.presentBrewOffer(sx, sy, house, recordDeal); });
+      brew.addEventListener('click', () => { if (isClosed()) return; close(); this.presentBrewOffer(sx, sy, house, recordDeal); });
       actions.appendChild(brew);
     }
     const later = mkBtn('Later', false);
-    later.addEventListener('click', () => wrap.remove());
+    later.addEventListener('click', () => close());
     actions.appendChild(later);
     if (theme === 'relic' || this._themedStockCount(house) > 1) {
       const reroll = this._makeRerollSecondary(house, sx, sy, 'Shelves are bare for now.',
-        () => { wrap.remove(); this.presentThemedShop(sx, sy, house, recordDeal); }, {
+        () => { if (isClosed()) return; close(); this.presentThemedShop(sx, sy, house, recordDeal); }, {
           cost: ShopsMath.themedRerollCost, current: shelf,
           peek: () => { delete cur.shelf; return ShopsMath.shelf(cur, draw, null, size); },
         });
@@ -1441,11 +1465,12 @@ class SceneShops {
     const have = this.memoriesUnspent();
     const calling = offers[0].kind === 'class';
     const mem = (px) => this.iconSpanHTML('memory', px);
+    let isClosed = () => false, close = () => false;
     const { wrap, box, mount, mkBtn } = this.makeModalShell('offer-modal',
-      { onClose: () => {}, kind: 'wizard', portrait: CharacterPortraits.npc({ role: 'wizard' }) });
+      { onClose: () => close(), kind: 'wizard', portrait: CharacterPortraits.npc({ role: 'wizard' }) });
+    ({ isClosed, close } = SceneModals._closeController(wrap));
+    wrap.closeModal = close;
     if (tabs) {
-      const { isClosed, close } = SceneModals._closeController(wrap);
-      wrap.closeModal = close;
       this._stationChrome(box, mkBtn, { tabs, isClosed, leave: close });
     }
     const intro = document.createElement('div');
@@ -1489,14 +1514,15 @@ class SceneShops {
       }
       card.addEventListener('click', (e) => {
         e.stopPropagation();
-        wrap.remove();
+        if (isClosed()) return;
+        close();
         this._buyWizardOffer(o.key, sx, sy, recordDeal);
       });
       grid.appendChild(card);
     }
     box.appendChild(grid);
     const later = mkBtn('Later', false, false);
-    later.addEventListener('click', (e) => { e.stopPropagation(); wrap.remove(); });
+    later.addEventListener('click', (e) => { e.stopPropagation(); close(); });
     box.appendChild(later);
     mount();
   }
@@ -1880,8 +1906,9 @@ class SceneShops {
     // Split and summoned ids extend their original guard's id.
     this.save.caught = (this.save.caught || []).filter(id =>
       !resetIds.has(id) && ![...resetIds].some(root => id.startsWith(root + '_')));
+    const surfaceCache = WorldGen.tileCacheFor ? WorldGen.tileCacheFor(0) : WorldGen.tileCache;
     for (const battle of expired) {
-      Lairs.resetCitadel(WorldGen.tileCache.values(), battle.key, battle.guardIds, this._lairHp);
+      Lairs.resetCitadel(surfaceCache.values(), battle.key, battle.guardIds, this._lairHp);
     }
     persistSave(this.save);
   }

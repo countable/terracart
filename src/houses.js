@@ -346,6 +346,7 @@ const FORT_UNLOCK_WOOD_STEP = 6;
     save.restoredHouses[house.id] = opt.role;
     save.shopTiers = save.shopTiers || {};
     save.shopTiers[house.id] = opt.tier;
+    if (save.shopState) delete save.shopState[house.id];
     if (opt.theme) {
       save.shopLines = save.shopLines || {};
       save.shopLines[house.id] = opt.theme;

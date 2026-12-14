@@ -1046,7 +1046,11 @@ class SceneCreatures {
       // took the job prunes the same way.)
       const sessionId = this._sessionIdRe ||= new RegExp(
         `^(?:pest_deer|pest_crow|ghost|fished_slime|${Object.keys(Companions.KINDS).join('|')}|guildfoe|debtor)_(-?\\d+)_(-?\\d+)_`);
+      const ambientNonce = this._ambientSpawn?.nonce || '';
       this.save.caught = this.save.caught.filter((id) => {
+        if (typeof id === 'string' && id.startsWith('ambient_')) {
+          return !!ambientNonce && id.includes(`_${ambientNonce}_`);
+        }
         const m = typeof id === 'string' && sessionId.exec(id);
         // A gate's guard (lairs.js DAILY_TIERS) carries its UTC day: one
         // from another day can never rise again, so its marker goes.

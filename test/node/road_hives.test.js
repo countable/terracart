@@ -142,7 +142,7 @@
     advance(s,iv * 2);assert.eq(e.creatures.length,0);
     s.depth=3;Hives.tick(s,.1);advance(s,500);assert.eq(e.creatures.length,0);
     s.depth=2;advance(s,iv * 2);assert.eq(e.creatures.length,0);
-    s.depth=3;Hives.tick(s,.1);advance(s,500);assert.eq(e.creatures.length,0);
-    advance(s,500);assert.eq(e.creatures.length,1);
+    s.depth=3;Hives.tick(s,.1);assert.eq(e.creatures.length,0,'no catch-up wave from floor 2');
+    advance(s,500);assert.eq(e.creatures.length,1,'resumes paused floor-3 timer after leaving');
   }));
 })();

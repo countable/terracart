@@ -148,7 +148,9 @@
     const { scene, save, sx, sy } = ctx;
     const { text, state } = challengeText(save, o, { tileEdgeM: scene.tileEdgeM, scene });
     if (!state.active) {
-      const body = text || 'Seek the hidden spirit in this park to awaken the shrine.';
+      const body = text || (state.hadEnemies
+        ? 'Defeat the park’s remaining enemies to awaken the temple.'
+        : 'Seek the hidden spirit in this park to awaken the shrine.');
       if (scene.showMessageModal) scene.showMessageModal({ title: 'The sleeping temple', body, kind: 'story' });
       else scene.flash('The temple is still asleep.', sx, sy);
       return true;

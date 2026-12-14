@@ -653,7 +653,9 @@ const INTERACTABLES = {
           if (again.dirty) Save.persist(save);
         }, o)) return true;
       } else if (save.opened.includes(o.id)) { scene.flash('Picked clean already.', sx, sy); return true; }
-      if (!held0 && chestHidesMimic(o) && scene._revealMimic?.(o)) {
+      // Dedicated progression chests must deliver their key item; their stable
+      // ids are not eligible for the ordinary mimic replacement roll.
+      if (!held0 && !o.keyItemId && chestHidesMimic(o) && scene._revealMimic?.(o)) {
         // The disguise is spent before another tap can open it or roll loot.
         // Defeating the revealed creature pays the ordinary monster reward.
         save.opened.push(o.id);
@@ -684,7 +686,9 @@ const INTERACTABLES = {
       const liftTier = o.tierSeed || 1;
       const dedicated = (typeof KeyItems !== 'undefined') ? KeyItems.resolveDedicatedChest(save, o) : null;
       const liftChest = !row && !stand && o.kind === 'chest' && !isBarrel(o) && liftDepth > 0;
-      const progressionChest = !row && !stand && !o.fixedLoot && !o.crate && !dedicated && iconLook?.texKey === 'chest';
+      const progressionChest = !row && !stand && !o.fixedLoot && !o.crate && !dedicated
+        && !iconLook?.macro && !iconLook?.barrel && !iconLook?.bike && !iconLook?.wagon
+        && (iconLook?.texKey === 'chest' || !!iconLook?.box);
       const progressionTier = chestBaseTier(o);
       const pityRow = progressionChest && (typeof KeyItems !== 'undefined')
         ? KeyItems.checkPity(save, { source: 'chest', depth: liftDepth, tier: progressionTier })
@@ -693,14 +697,15 @@ const INTERACTABLES = {
       const progressionItem = pityRow?.kind === 'item' ? pityRow.id : legacyProgId;
       const routeParts = liftChest && Elevators.partsDue(save, liftDepth, liftTier);
       const repairParts = liftChest && liftDepth === 1 && Elevators.partsDue(save);
-      const markOpened = () => {
+      const markOpened = (discarded = false) => {
         if (row) Macros.markUsed(save, row, o);
         else save.opened.push(o.id);
         if (progressionChest) DungeonProgression.recordTreasure(save, liftDepth, progressionTier);
         if (typeof KeyItems !== 'undefined') {
           if (dedicated?.keyItem) KeyItems.markFound(save, dedicated.keyItem.id);
           else if (progressionChest || dedicated?.fallbackTier) {
-            KeyItems.recordRoll(save, { source: 'chest', depth: liftDepth, tier: progressionTier }, pityRow?.id || progressionItem || null);
+            KeyItems.recordRoll(save, { source: 'chest', depth: liftDepth, tier: progressionTier },
+              discarded ? null : (pityRow?.id || progressionItem || null));
           }
         }
         if (liftChest) Elevators.recordChest(save, liftDepth, liftTier);
@@ -825,7 +830,7 @@ const INTERACTABLES = {
               // Discard still claims the chest's coins, without attempting
               // an item grant into a full bag.
               const granted = Rewards.apply(save, room > 0 ? result : { kind: 'gold', amount: result.consolation || 0 }, scene, { deferBookRead: chapel });
-              markOpened();
+              markOpened(room <= 0);
               delete save.chestHold[o.id];
               persistSave(save);
               if (chapel && (granted.accepted > 0 || granted.money > 0)) {

@@ -192,7 +192,7 @@ test('enemy spawns: hard mode ambientSpawnStep spawns viewport-edge foes up to c
   const N = 32, cellM = 7, tileEdgeM = N * cellM;
   const oldCache = WorldGen.tileCache;
   const entry = {
-    status: 'ready', depth: 0, cellsPerEdge: N, tileEdgeM,
+    status: 'ready', _spawned: true, depth: 0, cellsPerEdge: N, tileEdgeM,
     grid: new Uint8Array(N * N).fill(WorldGen.T.GRASS),
     roadMask: new Uint8Array(N * N),
     creatures: [],
@@ -219,6 +219,23 @@ test('enemy spawns: hard mode ambientSpawnStep spawns viewport-edge foes up to c
       for (let i = 0; i < 100; i++) EnemySpawns.ambientSpawnStep(hardScene, 0.1, () => 0.2);
     }
     assert.eq(entry.creatures.length, Difficulty.PROFILES.hard.ambientSpawnCap, 'capped at ambientSpawnCap');
+
+    // Indoors, unspawned tiles, and Arena/Sky depths never receive ambient spawns.
+    entry.creatures.length = 0;
+    hardScene.activeInterior = () => ({ id: 'home' });
+    for (let i = 0; i < 120; i++) EnemySpawns.ambientSpawnStep(hardScene, 0.1, () => 0.2);
+    assert.eq(entry.creatures.length, 0, 'blocked inside active interior');
+    delete hardScene.activeInterior;
+
+    entry._spawned = false;
+    for (let i = 0; i < 120; i++) EnemySpawns.ambientSpawnStep(hardScene, 0.1, () => 0.2);
+    assert.eq(entry.creatures.length, 0, 'blocked before entry._spawned completes');
+    entry._spawned = true;
+
+    hardScene.depth = WorldGen.ARENA_DEPTH;
+    entry.depth = WorldGen.ARENA_DEPTH;
+    for (let i = 0; i < 120; i++) EnemySpawns.ambientSpawnStep(hardScene, 0.1, () => 0.2);
+    assert.eq(entry.creatures.length, 0, 'blocked in Arena depth');
   } finally {
     WorldGen.tileCache = oldCache;
   }

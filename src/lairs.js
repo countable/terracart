@@ -991,18 +991,21 @@
       if (!tile) return null;
       const tEntry = tile.entry;
       const tN = tEntry.cellsPerEdge || N;
+      const tCellM = tileEdgeM / tN;
       const tGen = tEntry.baseGrid || tEntry.grid;
       const tOx = tx * tileEdgeM, tOy = ty * tileEdgeM;
-      const tIx = Math.floor((wx - tOx) / cellM), tIy = Math.floor((wy - tOy) / cellM);
+      const tIx = Math.floor((wx - tOx) / tCellM), tIy = Math.floor((wy - tOy) / tCellM);
       if (tIx < 0 || tIy < 0 || tIx >= tN || tIy >= tN) return null;
       const rKey = `${tx},${ty}:${tIx},${tIy}`;
       if (reservedSeats.has(rKey)) return null;
+      const tLive = liveOccupiedFor(tEntry, tx, ty, tileEdgeM);
+      if (tLive.has(tIy * tN + tIx)) return null;
       const tOpts = root.CreatureSpawns.passableOpts(opts.scene,
         { ...tEntry, tileEdgeM, objects: tEntry.genObjects || tEntry.objects || [] },
         { ...(tEntry._spawnOpts || opts.spawnOpts), roadClass: (tEntry._spawnOpts || opts.spawnOpts)?.roadClass || tEntry.roadClass },
         null, tx, ty);
       if (!root.CreatureSpawns.isSpawnCell(tGen, tN, tN, tIx, tIy, tOpts, kind)) return null;
-      return { x: tOx + (tIx + 0.5) * cellM, y: tOy + (tIy + 0.5) * cellM, ix: tIx, iy: tIy, entry: tEntry, rKey };
+      return { x: tOx + (tIx + 0.5) * tCellM, y: tOy + (tIy + 0.5) * tCellM, ix: tIx, iy: tIy, entry: tEntry, rKey };
     };
 
     const baseAngle = facing + (idx / Math.max(1, total)) * TAU;
@@ -1196,7 +1199,7 @@
         ...(cand._street ? { _street: cand._street } : {}),
         shiny,
         ...(root.EnemyHabitats?.emergesFromGround(kind,
-          root.EnemyHabitats.variantAt(entry, seat.ix, seat.iy) || cand.variant)
+          root.EnemyHabitats.variantAt(seatEntry, seat.ix, seat.iy) || cand.variant)
           ? { emergeFromGround: true, _burrowed: true } : {}),
         // `immobile` still means "this creature does not wander": app.js reads
         // it to route the guard through Lairs.guardState instead of the
@@ -1291,7 +1294,8 @@
       // player at the gate of a big keep would never be seen.
       if (c.castle) {
         const wallR = Math.max(c.lairR || 0, Math.hypot(c.keepHW || 0, c.keepHH || 0));
-        if (Math.sqrt(dx * dx + dy * dy) - wallR <= LAIR_LEASH_CELLS * cellM) return 'hunt';
+        const leashCells = c._provoked ? Math.max(LAIR_LEASH_CELLS, LAIR_WAKE_CELLS) : LAIR_LEASH_CELLS;
+        if (Math.sqrt(dx * dx + dy * dy) - wallR <= leashCells * cellM) return 'hunt';
       }
       const dLair = Math.sqrt(dx * dx + dy * dy) - (c.lairR || 0);
       if (dLair <= Math.max(0, (c.aggroCells ?? LAIR_AGGRO_CELLS) - sightPenalty) * cellM) return 'hunt';
@@ -1381,6 +1385,7 @@
     // memory of the empty ruins and costs one re-roll each.
     const caught = o.caughtSet;
     let live = 0;
+    const sleptAny = new Set(), keptAny = new Set();
     for (const t of ring) {
       const entry = t && t.entry;
       if (!entry) continue;
@@ -1403,10 +1408,12 @@
             // Remember the wound before letting it go, then drop it.
             if (hpMemo && Number.isFinite(c._hp)) hpMemo.set(c.id, c._hp);
             slept.add(c.lair);
+            sleptAny.add(c.lair);
             report.slept++;
             continue;
           }
           kept.add(c.lair);
+          keptAny.add(c.lair);
           // A DEAD guard is still in the array — resolveDefeat marks
           // save.caught and leaves the object for the caught filters
           // downstream — but it is not a monster standing anywhere, so it must
@@ -1420,6 +1427,10 @@
       // A lair leaves the resident set only when its LAST guard slept — never
       // when its last guard was killed.
       for (const sid of slept) if (!kept.has(sid)) resident.delete(sid);
+    }
+    for (const sid of sleptAny) {
+      if (keptAny.has(sid)) continue;
+      for (const t of ring) t?.entry?._lairResident?.delete(sid);
     }
 
     claimClearedCitadels(ring, caught, o.onCitadelCleared);
@@ -1470,11 +1481,18 @@
             if (isCitadel(cand) && !o.isCitadelActive?.(cand.key)) continue;
             if (!buildings && !ALWAYS_AWAKE_TIERS.has(cand.tier) && !isCitadel(cand)) continue;
             if (!cand.sid) cand.sid = structureKey(cand.tx, cand.ty, cand.ix, cand.iy);
+            if (keptAny.has(cand.sid)) {
+              resident.add(cand.sid);
+              if (isCitadel(cand) && !entry._citadelGuards?.has(cand.key)) {
+                garrisonFor(entry, cand, { ...o, ring });
+              }
+              continue;
+            }
             if (resident.has(cand.sid)) {
               // Rebuilds carry live creatures but not the generation manifest.
               // Recover it before treating a carried garrison as complete.
               if (isCitadel(cand) && !entry._citadelGuards?.has(cand.key)) {
-                garrisonFor(entry, cand, o);
+                garrisonFor(entry, cand, { ...o, ring });
               }
               continue;
             }

@@ -395,9 +395,11 @@
     if (!prof?.ambientSpawnMs || !(prof.ambientSpawnCap > 0)) return null;
     if (!scene.save || !scene.playerM || !(dt > 0) || !Number.isFinite(dt)) return null;
     if (typeof document !== 'undefined' && document.hidden) return null;
-    if (scene._dialogOpen?.() || scene.inBuilding || root.Combat?.playerDowned?.(scene.save.energy)) return null;
+    if (scene._dialogOpen?.() || scene.activeInterior?.() || scene.isTooFast?.() || root.Combat?.playerDowned?.(scene.save.energy)) return null;
     const depth = scene.depth || 0;
-    const state = scene._ambientSpawn ||= { elapsedMs: 0, serial: 0, depth };
+    if (typeof WorldGen !== 'undefined' && (depth === WorldGen.ARENA_DEPTH || depth === WorldGen.SKY_DEPTH)) return null;
+    const state = scene._ambientSpawn ||= { elapsedMs: 0, serial: 0, depth, nonce: Date.now().toString(36) };
+    if (!state.nonce) state.nonce = Date.now().toString(36);
     if (state.depth !== depth) { state.elapsedMs = 0; state.depth = depth; }
     state.elapsedMs += Math.min(100, dt * 1000);
     if (state.elapsedMs < prof.ambientSpawnMs) return null;
@@ -412,16 +414,25 @@
 
     const caught = new Set(scene.save.caught || []);
     const capR2 = Math.pow(16 * cellM, 2);
+    const despawnR2 = Math.pow(28 * cellM, 2);
     const ptx = Math.floor(p.x / tileEdgeM), pty = Math.floor(p.y / tileEdgeM);
     let nearby = 0;
     for (let dty = -1; dty <= 1; dty++) {
       for (let dtx = -1; dtx <= 1; dtx++) {
         const te = WG.tileCache.get(WG.tileKey(ptx + dtx, pty + dty));
-        for (const c of te?.creatures || []) {
+        const list = te?.creatures;
+        if (!list) continue;
+        for (let ci = list.length - 1; ci >= 0; ci--) {
+          const c = list[ci];
           if (!c || c._spent || caught.has(c.id) || (c._hp ?? 1) <= 0) continue;
           if ((c.depth || 0) !== depth || !root.Combat?.isEnemy?.(c)) continue;
           const dx = c.x - p.x, dy = c.y - p.y;
-          if (dx * dx + dy * dy <= capR2) nearby++;
+          const d2 = dx * dx + dy * dy;
+          if (c._ambient && d2 > despawnR2) {
+            list.splice(ci, 1);
+            continue;
+          }
+          if (d2 <= capR2) nearby++;
         }
       }
     }
@@ -439,25 +450,32 @@
       if (scene._cellBlocked?.(wx, wy)) continue;
       const tx = Math.floor(wx / tileEdgeM), ty = Math.floor(wy / tileEdgeM);
       const entry = WG.tileCache.get(WG.tileKey(tx, ty));
-      if (!entry?.grid || entry.status !== 'ready' || (entry.depth || 0) !== depth) continue;
+      if (!entry?._spawned || !entry.grid || entry.status !== 'ready' || (entry.depth || 0) !== depth) continue;
       const N = entry.cellsPerEdge;
       if (!(N > 0)) continue;
-      const lix = Math.floor((wx - tx * tileEdgeM) / cellM), liy = Math.floor((wy - ty * tileEdgeM) / cellM);
+      // Tile rows can use a different grid density from the scene's current
+      // row. Convert through this entry's own cell size; using scene.cellM here
+      // seats ambient foes kilometres away at high-latitude row transitions.
+      const entryCellM = tileEdgeM / N;
+      const lix = Math.floor((wx - tx * tileEdgeM) / entryCellM), liy = Math.floor((wy - ty * tileEdgeM) / entryCellM);
       if (lix < 0 || liy < 0 || lix >= N || liy >= N) continue;
       const genGrid = entry.baseGrid || entry.grid;
       const spawnOpts = entry._spawnOpts || WG.spawnOptsOf?.(entry);
       const distHome = anchor ? Math.hypot(wx - anchor.x, wy - anchor.y) : Infinity;
       let kind = null;
       if (depth === 0) {
-        const candidates = surfaceRows(genGrid[liy * N + lix], { beach: entry.scenic?.beach }).filter(r => homeAllows(r.id, distHome));
+        const isNight = !!(scene._isNight ? scene._isNight() : false);
+        const candidates = surfaceRows(genGrid[liy * N + lix], { beach: entry.scenic?.shore?.mask || entry.scenic?.shore })
+          .filter(r => homeAllows(r.id, distHome) && (r.time !== 'night' || isNight));
         kind = candidates.length ? candidates[Math.floor(rng() * candidates.length)].id : 'slime';
         if (!homeAllows(kind, distHome)) continue;
       } else {
         kind = caveKind(depth, caveContextAt(entry, tx, ty, lix, liy, depth), rng()) || 'slime';
       }
-      const cx = (tx * N + lix + 0.5) * cellM, cy = (ty * N + liy + 0.5) * cellM;
+      const cx = tx * tileEdgeM + (lix + 0.5) * entryCellM;
+      const cy = ty * tileEdgeM + (liy + 0.5) * entryCellM;
       if (!root.CreatureSpawns.canPlaceAt(scene, entry, cx, cy, kind, { overrides: spawnOpts })) continue;
-      const id = `ambient_${depth}_${++state.serial}`;
+      const id = `ambient_${depth}_${state.nonce}_${++state.serial}`;
       const foe = WG.makeCreature(kind, cx, cy, id, { depth, _ambient: true, _provoked: true, shiny: false });
       (entry.creatures ||= []).push(foe);
       return foe;

@@ -61,6 +61,7 @@
       const [, tx, ty] = key.split('/').map(Number);
       HomeArea.applySoftwood(entry.objects);
       HomeArea.suppressExclusionRock(entry, tx, ty, scene.tileEdgeM);
+      placeHammerChest(scene, entry, tx, ty);
     }
     HomeVariant.refresh(scene);
     const home = scene._starterTileEntry();
@@ -84,32 +85,47 @@
     if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return null;
     const edgeM = scene.tileEdgeM || entry.tileEdgeM || 0;
     if (!(edgeM > 0)) return null;
-    const rng = WorldGen.makeRng(fnv1a(`key-hammer:${Math.round(anchor.x)}:${Math.round(anchor.y)}`));
-    const ang = rng() * Math.PI * 2;
-    const targetX = anchor.x + Math.cos(ang) * 200;
-    const targetY = anchor.y + Math.sin(ang) * 200;
-    const tx0 = tx * edgeM, ty0 = ty * edgeM;
-    if (targetX < tx0 || targetX >= tx0 + edgeM || targetY < ty0 || targetY >= ty0 + edgeM) return null;
     entry.objects = entry.objects || [];
     const id = 'chest_key_hammer';
-    if (entry.objects.some(o => o.id === id)) return null;
+    for (const te of WorldGen.tileCache.values()) {
+      if (te?.objects?.some(o => o.id === id)) return null;
+    }
+    const rng = WorldGen.makeRng(fnv1a(`key-hammer:${Math.round(anchor.x)}:${Math.round(anchor.y)}`));
+    const baseAng = rng() * Math.PI * 2;
+    const tx0 = tx * edgeM, ty0 = ty * edgeM;
     const f = WorldGen.tileFrame(entry, tx, ty, edgeM);
     const { N } = f;
-    const base = f.cellOf(targetX, targetY);
     const occupied = WorldGen.occupiedIndexSet(f, entry.objects, entry.wildplants);
     const spawnOpts = WorldGen.spawnOptsOf(entry, { occupied });
-    let seat = null;
-    for (let r = 0; r <= 24 && !seat; r++) {
-      let bestD2 = Infinity;
-      WorldGen.ringCells(base.ix, base.iy, r, r, (cx, cy) => {
-        if (!f.inTile(cx, cy) || occupied.has(cy * N + cx)) return;
-        const t = entry.grid[cy * N + cx];
-        if (t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t) || WorldGen.isCobbleTerrain(t)) return;
-        if (!WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'minor')) return;
-        const c = f.centre(cx, cy);
-        const d2 = (c.x - targetX) ** 2 + (c.y - targetY) ** 2;
-        if (d2 < bestD2) { bestD2 = d2; seat = c; }
-      });
+    const tryTarget = (targetX, targetY) => {
+      if (targetX < tx0 || targetX >= tx0 + edgeM || targetY < ty0 || targetY >= ty0 + edgeM) return null;
+      const base = f.cellOf(targetX, targetY);
+      let seat = null;
+      for (let r = 0; r <= 24 && !seat; r++) {
+        let bestD2 = Infinity;
+        WorldGen.ringCells(base.ix, base.iy, r, r, (cx, cy) => {
+          if (!f.inTile(cx, cy) || occupied.has(cy * N + cx)) return;
+          const t = entry.grid[cy * N + cx];
+          if (t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t) || WorldGen.isCobbleTerrain(t)) return;
+          if (!WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'minor')) return;
+          const c = f.centre(cx, cy);
+          const d2 = (c.x - targetX) ** 2 + (c.y - targetY) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; seat = c; }
+        });
+      }
+      return seat;
+    };
+    const primaryX = anchor.x + Math.cos(baseAng) * 200;
+    const primaryY = anchor.y + Math.sin(baseAng) * 200;
+    let seat = tryTarget(primaryX, primaryY);
+    if (!seat && primaryX >= tx0 && primaryX < tx0 + edgeM && primaryY >= ty0 && primaryY < ty0 + edgeM) {
+      // If the primary target sits on water/buildings, step around the 200m ring
+      // within this tile (or nearby) until a legal walkable spot is found.
+      for (let step = 1; step <= 12 && !seat; step++) {
+        const sign = step % 2 === 1 ? 1 : -1;
+        const a = baseAng + sign * Math.ceil(step / 2) * (Math.PI / 6);
+        seat = tryTarget(anchor.x + Math.cos(a) * 200, anchor.y + Math.sin(a) * 200);
+      }
     }
     if (!seat) return null;
     const abs = (typeof worldMetersToAbsCell === 'function' && scene?.originPx && scene?.startWorldM && Number.isFinite(scene?.mPerPx))

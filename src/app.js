@@ -2015,12 +2015,19 @@ class MapScene extends Phaser.Scene {
     const zrow = (zone && Zones.inCore(zone)) ? Zones.ZONE_KINDS[zone.kind] : null;
     const zKey = (zrow && zone.anchor?.key != null) ? zone.anchor.key : null;
     let nexusChallenge = null;
-    if (zrow?.temple && zKey != null && zKey !== this._nexusZoneKeyHere && typeof Temples !== 'undefined') {
-      this._nexusZoneKeyHere = zKey;
-      const temple = Temples.templeForZone(zKey, WorldGen.tileCache);
-      nexusChallenge = temple ? Temples.challengeText(this.save, temple, { tileEdgeM: this.tileEdgeM, scene: this })?.text : null;
-      this._nexusChallengeShown = nexusChallenge ? { key: zKey, text: nexusChallenge } : null;
-    } else if (!zone || !Zones.inCore(zone)) {
+    const modalBlocking = !!this._dialogOpen?.();
+    if (zrow?.temple && zKey != null && typeof Temples !== 'undefined') {
+      if (zKey !== this._nexusZoneKeyHere) {
+        this._nexusZoneKeyHere = zKey;
+        const temple = Temples.templeForZone(zKey, WorldGen.tileCache);
+        nexusChallenge = temple ? Temples.challengeText(this.save, temple, { tileEdgeM: this.tileEdgeM, scene: this })?.text : null;
+        if (nexusChallenge && !modalBlocking && (this.save.storySeen?.[zrow.story])) {
+          this._nexusChallengeShown = { key: zKey, text: nexusChallenge };
+        } else {
+          this._nexusChallengeShown = null;
+        }
+      }
+    } else {
       this._nexusZoneKeyHere = null;
       this._nexusChallengeShown = null;
     }
@@ -2029,20 +2036,19 @@ class MapScene extends Phaser.Scene {
       const seenZ = this.save.storySeen && this.save.storySeen[zrow.story];
       if (!seenZ) {
         this._storySplashOnce(zrow.story, { art: zrow.art || zrow.story, title: zrow.title, body: zrow.body });
-        if (nexusChallenge) say(nexusChallenge);
         return;
       }
       const lastZ = (this._streetFlashAt = this._streetFlashAt || {});
       const nowZ = performance.now();
       if (nowZ - (lastZ[zrow.story] || -Infinity) >= STREET_FLASH_GAP_MS) {
         lastZ[zrow.story] = nowZ;
-        say(nexusChallenge ? `${zrow.flash} ${nexusChallenge}` : zrow.flash);
-        nexusChallenge = null;
+        say(nexusChallenge && !modalBlocking ? `${zrow.flash} ${nexusChallenge}` : zrow.flash);
+        if (!modalBlocking) nexusChallenge = null;
       }
     } else if (!zone) {
       this._zoneStoryHere = null;
     }
-    if (nexusChallenge) say(nexusChallenge);
+    if (nexusChallenge && !modalBlocking) say(nexusChallenge);
     // THE STORY: which street is this?
     const row = StreetVariants.streetStoryAt(entry, lix, liy);
     if (!row) { this._streetStoryHere = null; return; }
@@ -10566,7 +10572,7 @@ class MapScene extends Phaser.Scene {
       sheetCols = 7; sheetRows = 1; frame = tier - 1;
     } else if (kind === 'relic' && slot === 'amulet') {
       sheetCols = 6; sheetRows = 4; frame = AMULET_FRAME_BY_TIER[tier];
-    } else if (kind === 'relic' && slot === 'net') {
+    } else if (kind === 'relic' && (slot === 'net' || slot === 'hammer')) {
       sheetCols = 1; sheetRows = 1; frame = 0;
     } else {
       sheetCols = 2; sheetRows = 1; frame = 0;

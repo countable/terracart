@@ -90,6 +90,7 @@
     if (visibleDamage) scene._popDamageNumber?.(house, visibleDamage);
     if (!state.hp) {
       scene._hives?.clocks.delete(house.id);
+      scene._hivesByDepth?.[house.depth || 0]?.clocks.delete(house.id);
       scene.flashAtWorld?.('Hive cleared. Restore wreck.', house.x, house.y);
     }
     persistSave(scene.save);
@@ -158,8 +159,9 @@
     if (!scene.save || !scene.startWorldM || !scene.playerM
         || !(dt > 0) || !Number.isFinite(dt) || typeof document !== 'undefined' && document.hidden) return;
     const depth = scene.depth || 0;
-    if (scene._hives && scene._hives.depth !== depth) delete scene._hives;
-    const state = scene._hives ||= { clocks: new Map(), elapsedMs: 0, nextObserveMs: 0, depth };
+    const byDepth = (scene._hivesByDepth ||= {});
+    if (scene._hives && scene._hives.depth === depth && !byDepth[depth]) byDepth[depth] = scene._hives;
+    const state = scene._hives = (byDepth[depth] ||= { clocks: new Map(), elapsedMs: 0, nextObserveMs: 0, depth });
     state.elapsedMs += Math.min(CONFIG.maxFrameMs, dt * 1000);
     if (state.elapsedMs < state.nextObserveMs) return;
     const elapsed = state.elapsedMs - (state.lastObserveMs ?? state.elapsedMs);

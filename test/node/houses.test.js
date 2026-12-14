@@ -530,8 +530,10 @@ test('upgrade tree: branches follow exact graph, require Hammer tool and plain d
   }
   Inventory.add(save, gemForTier(1), 100);
 
-  // Market -> Trader -> Relic Shop.
+  // Market -> Trader -> Relic Shop (also clears stale shopState cache).
+  save.shopState = { [house.id]: { bucket: 1, shelf: [{ id: 'wood', units: 1, price: 5 }] } };
   assert.truthy(Houses.upgradeBuilding(save, house, 'shop:supply'));
+  assert.eq(save.shopState[house.id], undefined, 'shopState cleared on branch upgrade');
   assert.eq(Houses.nodeKey(save, house), 'shop:supply');
   assert.eq(Houses.branchOptions(save, house).map(b => b.key).join(','), 'trader,shop:potion,shop:seed');
   assert.truthy(Houses.upgradeBuilding(save, house, 'trader'));

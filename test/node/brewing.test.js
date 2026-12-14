@@ -98,7 +98,7 @@ test('brewing: the grid includes only discovered recipes and browsing spends not
 
 test('brewing: Magic Shop exposes the Brew action while other shops do not', () => {
   const shelf = lift('presentThemedShop(sx, sy, house, recordDeal) {');
-  assert.truthy(/if \(theme === 'potion'\) \{\s*\n\s*const brew = mkBtn\('Brew', false\);\s*\n\s*brew\.addEventListener\('click', \(\) => \{ wrap\.remove\(\); this\.presentBrewOffer\(sx, sy, house, recordDeal\); \}\);/.test(shelf),
+  assert.truthy(/if \(theme === 'potion'\) \{\s*\n\s*const brew = mkBtn\('Brew', false\);\s*\n\s*brew\.addEventListener\('click', \(\) => \{ if \(isClosed\(\)\) return; close\(\); this\.presentBrewOffer\(sx, sy, house, recordDeal\); \}\);/.test(shelf),
     'only the potion shelf opens brewing');
   const s = scene();
   const tabs = s._brewingTabs('brew', 12, 34, house, () => s.deals++);
