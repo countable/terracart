@@ -1131,12 +1131,11 @@
 
   // ── Where they stand ─────────────────────────────────────────────────────
 
-  test('lairs: a garrison is immobile, and a house is ringed but a keep is held from INSIDE', () => {
-    // A wrecked house's slimes sit on a ring just off its footing; a fort's or
-    // a castle's garrison stands in a knot about the footprint's centre
-    // (CORE_SEATED_TIERS) — the keep is walked INTO for the fight. The PLAIN
-    // garrison: a group places its members by its own table (guard_groups.test.js).
-    for (const tier of [9, 11, 12]) {
+  test('lairs: a garrison is immobile, and a house is ringed while a fort is held from INSIDE', () => {
+    // A wrecked house's slimes sit on a ring just off its footing; a fort's
+    // garrison stands in a knot about the footprint's centre (CORE_SEATED_TIERS),
+    // while an active citadel's challengers appear at the edge of the screen.
+    for (const tier of [9, 11]) {
       const entry = mkEntry([mkPlainShape(tier, CENTRE.x, CENTRE.y, 4 * CELL_M)]);
       step(entry, CENTRE);
       const gs = guardsOf(entry);
@@ -1160,14 +1159,36 @@
     }
   });
 
-  test('lairs: a keep cannot seat guards on Excluded building ground', () => {
-    // Authored ownership cannot bypass the shared geographic spawn policy.
-    const shape = mkHeldShape(12, CENTRE.x, CENTRE.y, 5 * CELL_M);
+  test('lairs: active citadel battle spawns guards at screen edge even on T.BUILDING_LARGE ground', () => {
+    const shape = mkShape(12, CENTRE.x, CENTRE.y, 5 * CELL_M, 'citadel');
     const entry = mkEntry([shape]);
     const r = shape.ring;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const cx = (x + 0.5) * CELL_M, cy = (y + 0.5) * CELL_M;
       if (cx > r[0] && cx < r[2] && cy > r[1] && cy < r[5]) entry.grid[y * N + x] = 12;
+    }
+    const claimed = new Set();
+    step(entry, CENTRE, { viewHalfCellsX: 5, viewHalfCellsY: 5, onCitadelCleared: k => claimed.add(k) });
+    const gs = guardsOf(entry);
+    assert.gt(gs.length, 0, 'active citadel spawns guards even when its footprint is T.BUILDING_LARGE');
+    assert.eq(claimed.size, 0, 'citadel must not auto-claim with live edge guards');
+    for (const g of gs) {
+      const ix = Math.floor(g.x / CELL_M), iy = Math.floor(g.y / CELL_M);
+      assert.falsy(entry.grid[iy * N + ix] === 12, 'edge-spawned guard stands outside building terrain');
+      const dCheb = Math.max(Math.abs(g.x - CENTRE.x), Math.abs(g.y - CENTRE.y)) / CELL_M;
+      assert.gte(dCheb, 3, 'citadel challenger spawns near the viewport edge');
+      assert.lte(dCheb, 8, 'citadel challenger stays near the viewport edge');
+    }
+  });
+
+  test('lairs: a fort keep cannot seat guards on Excluded building ground', () => {
+    // Authored ownership cannot bypass the shared geographic spawn policy.
+    const shape = mkHeldShape(11, CENTRE.x, CENTRE.y, 5 * CELL_M);
+    const entry = mkEntry([shape]);
+    const r = shape.ring;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const cx = (x + 0.5) * CELL_M, cy = (y + 0.5) * CELL_M;
+      if (cx > r[0] && cx < r[2] && cy > r[1] && cy < r[5]) entry.grid[y * N + x] = 11;
     }
     step(entry, CENTRE);
     const gs = guardsOf(entry);
@@ -1228,7 +1249,7 @@
   test('lairs: a ruin with nowhere to stand holds fewer, not somewhere wrong', () => {
     const water = [];
     for (let y = 14; y <= 26; y++) for (let x = 14; x <= 26; x++) water.push([x, y]);
-    const entry = mkEntry([mkShape(12, CENTRE.x, CENTRE.y, 4 * CELL_M)], { water });
+    const entry = mkEntry([mkShape(11, CENTRE.x, CENTRE.y, 4 * CELL_M)], { water });
     step(entry, CENTRE);
     assert.eq(guardsOf(entry).length, 0, 'a guard was seated on water');
   });
@@ -1333,7 +1354,7 @@
     // of the session — that is a wasted roll per ruin per pass, forever.
     const water = [];
     for (let y = 14; y <= 26; y++) for (let x = 14; x <= 26; x++) water.push([x, y]);
-    const entry = mkEntry([mkShape(12, CENTRE.x, CENTRE.y, 4 * CELL_M)], { water });
+    const entry = mkEntry([mkShape(11, CENTRE.x, CENTRE.y, 4 * CELL_M)], { water });
     const first = step(entry, CENTRE);
     assert.eq(first.woken, 0, 'the drowned ruin seated somebody');
     for (let i = 0; i < 3; i++) {

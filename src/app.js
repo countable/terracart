@@ -3821,11 +3821,14 @@ class MapScene extends Phaser.Scene {
         // and back, not a reload, so a guard you softened up is still softened
         // up when you come round the corner again.
         this._lairHp = this._lairHp || new Map();
+        const viewHalfCells = Math.max(2.5, (VIEW_CELLS / (2 * (this.mapZoom || 1))) - 0.35);
         Lairs.stepResidency(ring, {
           candidateOverlay: cand => Starter.introductionLair ? Starter.introductionLair(this, cand) : cand,
           cellM: this.cellM,
           tileEdgeM: this.tileEdgeM,
           playerM: playerWorldM(this),
+          viewHalfCellsX: viewHalfCells,
+          viewHalfCellsY: viewHalfCells,
           homeM: lairHome,
           isClaimed: (key) => this.isClaimedKey(key),
           onCitadelCleared: (key) => this._claimCitadel(key),

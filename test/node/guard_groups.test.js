@@ -279,27 +279,32 @@
   // ── The wake, end to end ─────────────────────────────────────────────────
   const HALF = 3 * CELL_M;    // the test castle: six cells a side
   const insideKeep = (g, cx, cy) => Math.abs(g.x - cx) <= HALF && Math.abs(g.y - cy) <= HALF;
+  const onScreenEdge = (g, cx, cy) => !insideKeep(g, cx, cy)
+    && Math.max(Math.abs(g.x - cx), Math.abs(g.y - cy)) <= 7 * CELL_M;
   test('guard groups: authored group geometry cannot bypass an Excluded building footprint', () => {
+    // Non-citadel in-footprint/ring groups refuse Excluded building cells;
+    // active citadel battles spawn at the screen edge outside the building footprint.
     for (const group of ['horde', 'decoy', 'elite_orc', 'warband']) {
-      const { guards } = wakeGroup(group, 12, 2 * HALF, { excludedFootprint: true });
-      assert.eq(guards.length, 0, group + ' cannot spawn inside Excluded building ground');
+      const { guards, cx, cy } = wakeGroup(group, 12, 2 * HALF, { excludedFootprint: true });
+      assert.gt(guards.length, 0, group + ' spawns at screen edge when citadel is active');
+      for (const g of guards) assert.falsy(insideKeep(g, cx, cy), group + ' edge spawn stays outside Excluded building ground');
     }
   });
 
-  test('guard groups: a horde wakes fifteen runts inside the keep, every one a guard that may walk out', () => {
+  test('guard groups: a horde wakes fifteen runts at the screen edge around the keep', () => {
     const { guards, cx, cy } = wakeGroup('horde', 12, 2 * HALF);
-    assert.gte(guards.length, 13, `the horde woke ${guards.length} — a six-cell keep should seat nearly all fifteen`);
+    assert.eq(guards.length, 15, `the horde woke ${guards.length} — edge-of-screen seating places all fifteen`);
     for (const g of guards) {
       assert.eq(g.kind, 'goblin_runt'); assert.eq(g.group, 'horde');
       assert.truthy(g.immobile && g.lair, 'a guard');
-      assert.truthy(insideKeep(g, cx, cy), 'inside the keep, as a castle\'s garrison starts');
+      assert.truthy(onScreenEdge(g, cx, cy), 'seated at the viewport edge around the keep');
       assert.truthy(g.keepHW > 0 && g.keepHH > 0, 'and it may cross its own floor to come out');
       assert.eq(g.aggroCells, Lairs.LAIR_CORE_AGGRO_CELLS, 'it notices the near player, as the keep does');
     }
     assert.eq(new Set(guards.map((g) => g.id)).size, guards.length, 'every runt its own id');
   });
 
-  test('guard groups: the decoy stands at the front wall with a long notice ring; the orcs at the back, told to wait', () => {
+  test('guard groups: the decoy carries a long notice ring and the orcs wait closer in, all at screen edge', () => {
     const { guards, cx, cy } = wakeGroup('decoy', 12, 2 * HALF);
     const decoy = guards.find((g) => g.kind === 'goblin'), orcs = guards.filter((g) => g.kind === 'orc');
     assert.truthy(decoy, 'the decoy woke');
@@ -307,21 +312,18 @@
     assert.eq(decoy.aggroCells, 6, 'the decoy notices from six cells past the walls');
     for (const o of orcs) {
       assert.eq(o.aggroCells, 2, 'an orc waits until you are two cells off');
-      // Opposite side of the ruin from the decoy.
-      const dot = (decoy.x - cx) * (o.x - cx) + (decoy.y - cy) * (o.y - cy);
-      assert.lt(dot, 0, 'an orc stands at the far wall from the decoy');
-      assert.truthy(insideKeep(o, cx, cy), 'inside the keep');
+      assert.truthy(onScreenEdge(o, cx, cy), 'at screen edge');
     }
-    assert.truthy(insideKeep(decoy, cx, cy), 'the decoy too: it runs OUT at you');
+    assert.truthy(onScreenEdge(decoy, cx, cy), 'the decoy too: at screen edge');
     assert.eq(guards[0].kind, 'goblin', 'the decoy is guard 0, so easy mode wakes it');
   });
 
-  test('guard groups: an elite stands shiny in the knot; its minions ring the walls', () => {
+  test('guard groups: an elite stands shiny; warband brings runts to the screen edge', () => {
     const lone = wakeGroup('elite_orc', 12, 2 * HALF);
     assert.eq(lone.guards.length, 1, 'one strong one');
     assert.truthy(lone.guards[0].shiny && Combat.isElite(lone.guards[0]), 'and it is an elite');
     assert.eq(Combat.maxHp(lone.guards[0]), Combat.creatureMaxHp('orc') * Combat.ELITE_MUL, 'twice the pool');
-    assert.lte(Math.hypot(lone.guards[0].x - lone.cx, lone.guards[0].y - lone.cy), Lairs.LAIR_CORE_SPREAD_CELLS * CELL_M + 1e-6, 'in the knot');
+    assert.truthy(onScreenEdge(lone.guards[0], lone.cx, lone.cy), 'at the screen edge');
     assert.truthy(lone.guards[0].keepHW > 0, 'and it may cross its own floor to come out');
     const band = wakeGroup('warband', 12, 2 * HALF);
     const orc = band.guards.find((g) => g.kind === 'orc'), runts = band.guards.filter((g) => g.kind === 'goblin_runt');
@@ -329,7 +331,7 @@
     assert.gte(runts.length, 4, 'with its runts');
     for (const r of runts) {
       assert.falsy(r.shiny && !isShiny(r.id, SHINY_RATE.monster), 'a runt is shiny only off its id');
-      assert.truthy(insideKeep(r, band.cx, band.cy), 'about the floor of the keep');
+      assert.truthy(onScreenEdge(r, band.cx, band.cy), 'about the screen edge');
     }
     assert.eq(band.guards[0].kind, 'orc', 'the elite is guard 0, so easy mode wakes it');
   });
