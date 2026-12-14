@@ -1481,7 +1481,7 @@ const ICON_SHEETS = {
   icon_grip_potion: { url: 'assets/Icons/Items/GripPotion.png', cols: 1, srcW: 16, srcH: 16 },
   icon_wraith_scroll: { url: 'assets/Icons/Items/WraithScroll.png', cols: 1, srcW: 16, srcH: 16 },
   icon_sugar_potion:     { url: 'assets/Icons/Items/Honey.png',                      cols: 1,  srcW: 16,  srcH: 16 },
-  icon_magic_hammer: { url: 'assets/Icons/Items/MagicHammer.png',             cols: 1,  srcW: 16,  srcH: 16 },
+  icon_hammer: { url: 'assets/Icons/Items/Hammer.png',                     cols: 1,  srcW: 16,  srcH: 16 },
   // The wands, one 16px cell each (items.js WAND_SPEC `frame`).
   icon_wands:    { url: 'assets/Icons/Items/Wands.png',                     cols: 7,  srcW: 112, srcH: 16 },
   icon_book:     { url: 'assets/Icons/RPG icons/Extras/Books.png',           cols: 15, srcW: 240, srcH: 64 },
@@ -1973,7 +1973,7 @@ class MapScene extends Phaser.Scene {
     const N = entry.cellsPerEdge;
     if (!(N > 0) || lix < 0 || liy < 0 || lix >= N || liy >= N) return;
     const i = liy * N + lix;
-    if (WorldGen.isRoadTerrain(entry.grid[i]) || entry.grid[i] === TERRAIN.PATH || !!(entry.roadMask?.[i])) {
+    if (entry.grid && (WorldGen.isRoadTerrain(entry.grid[i]) || entry.grid[i] === TERRAIN.PATH || !!(entry.roadMask?.[i]))) {
       const explored = Trail.recordExploredCell(this.save, key, this.cellM);
       if (explored.unlockedBoots) {
         Gear.equip(this.save, 'armor', 'boots', 1);
@@ -2028,8 +2028,8 @@ class MapScene extends Phaser.Scene {
       this._zoneStoryHere = zrow.story;
       const seenZ = this.save.storySeen && this.save.storySeen[zrow.story];
       if (!seenZ) {
-        const body = nexusChallenge ? `${zrow.body}\n\n${nexusChallenge}` : zrow.body;
-        this._storySplashOnce(zrow.story, { art: zrow.art || zrow.story, title: zrow.title, body });
+        this._storySplashOnce(zrow.story, { art: zrow.art || zrow.story, title: zrow.title, body: zrow.body });
+        if (nexusChallenge) say(nexusChallenge);
         return;
       }
       const lastZ = (this._streetFlashAt = this._streetFlashAt || {});
@@ -3920,11 +3920,11 @@ class MapScene extends Phaser.Scene {
       Temples.observe(this);
       if ((this.depth || 0) === 0 && !this._dialogOpen?.() && this._nexusZoneKeyHere != null) {
         const temple = Temples.templeForZone(this._nexusZoneKeyHere, WorldGen.tileCache);
-        const ch = temple ? Temples.challengeText(this.save, temple, { tileEdgeM: this.tileEdgeM, scene: this }) : null;
-        if (ch?.text && this._nexusChallengeShown?.text !== ch.text) {
-          this._nexusChallengeShown = { key: this._nexusZoneKeyHere, text: ch.text };
+        const text = temple ? Temples.challengeText(this.save, temple, { tileEdgeM: this.tileEdgeM, scene: this })?.text : null;
+        if (text && this._nexusChallengeShown?.text !== text) {
+          this._nexusChallengeShown = { key: this._nexusZoneKeyHere, text };
           const ps = this.playerScreen ? this.playerScreen() : null;
-          this.flash(ch.text, ps ? ps.x : undefined, ps ? ps.y - ENERGY_POP_HEAD_PX - 22 : undefined);
+          this.flash(text, ps ? ps.x : undefined, ps ? ps.y - ENERGY_POP_HEAD_PX - 22 : undefined);
         }
       }
     }
@@ -4825,7 +4825,7 @@ class MapScene extends Phaser.Scene {
       this._forEachHouseNear(pc, (o) => {
         if (Houses.displayRole(this.save, o) !== 'turret') return;
         if (Math.abs(o.x - px) > halfSpanM || Math.abs(o.y - py) > halfSpanM) return;
-        list.push({ id: o.id, x: o.x, y: o.y, castle: o.id, shiny: Houses.isShinyHouse(this.save, o) });
+        list.push({ id: o.id, x: o.x, y: o.y, castle: o.id, shiny: Houses.isShinyHouse(this.save, o), tier: Houses.buildingTier(this.save, o) });
       });
       scan = this._turretScan = { t: now, list };
     }
@@ -9758,135 +9758,73 @@ class MapScene extends Phaser.Scene {
   _wreckRestoreCost(house) { return Houses.wreckRestoreCost(this.save, house); }
 
   presentWreckRestoreModal(sx, sy, house) {
-    // Single-screen build picker: every unlocked building option (and open rank)
-    // is shown directly in one scrollable grid, with an optional Magic Hammer
-    // toggle when held. restoreAs re-checks the catalogue at accept.
+    // Every unrestored tier-9 wreck first restores into a plain House; once
+    // delivered, it branches along Houses.UPGRADE_TREE via the Upgrade tab.
     const siteOffer = Houses.wreckOffer(this.save, house);
     const siteBlurb = siteOffer
       ? `<span style="color:${UI_GOLD}">✨ This wreck shines.</span> ${siteOffer.blurb}` : null;
-    const options = Houses.buildOptions(this.save, house);
-    const order = Houses.restoredCount(this.save);
-    const costFor = (row) => Houses.buildCost(this.save, house, row, order);
+    const houseCard = Houses.buildOption('plain');
+    const cost = Houses.wreckRestoreCost(this.save);
     const costLine = (c) => {
       const it = ITEM_BY_ID[c.id];
       return `${c.qty}× ${this.iconSpanHTML(c.id)} ${it?.name || c.id}`;
     };
     const affords = (c) => Inventory.ownedCount(this.save, c.id) >= c.qty;
-    const labelFor = (row, theme) => row.name
-      || Shops.roleLabel(row.role, row.role === 'shop' ? (row.theme || theme) : null) || 'House';
-    const iconFor = (row) => {
-      const texKey = Render.houseTextureKey(row.role, house, this);
-      const frame = Render.houseTextureFrame(row.role, house, this, row.solo || row.theme) ?? 0;
-      return this.worldIconHTML(texKey, 30, frame);
-    };
-    const hasHammer = Inventory.count(this.save, Houses.HAMMER_ID) > 0;
-    const hammerItem = ITEM_BY_ID[Houses.HAMMER_ID];
-    const showBuild = (useHammer = false) => this.showOfferModal({
-      kind: 'build',
-      title: 'Restore wreck',
-      forLabel: '',
-      blurb: [siteBlurb, hasHammer
-        ? `${this.iconSpanHTML(Houses.HAMMER_ID)} ${hammerItem?.name || 'Magic Hammer'} ${useHammer ? 'ON' : 'off'}: folk deal kindly, archers strike hard.`
-        : null].filter(Boolean).join('<br>') || undefined,
-      choices: options.map((row) => {
-        const c = costFor(row);
-        const line = costLine(c);
-        const rankPill = row.ranked && row.tier ? tierBadgeHTML(row.tier, 11, 5) : '';
-        const newPill = Houses.isNewPick(this.save, row) ? newBadgeHTML(8) : '';
-        return {
-          key: row.key,
-          acceptLabel: useHammer && Houses.hammerTakes(row)
-            ? `${this.iconSpanHTML(Houses.HAMMER_ID)} Restore`
-            : 'Restore',
-          label: labelFor(row, null)
-            + ((rankPill || newPill) ? `<div style="line-height:1.15;margin-top:2px">${rankPill}${newPill}</div>` : '')
-            + `<div style="margin-top:3px;font-size:11px">${line}</div>`,
-          iconHTML: iconFor(row),
-          cost: line,
-          canAfford: affords(c),
-          suggested: row.suggested?.(this.save),
-        };
-      }),
-      pickHint: 'Pick a building',
-      canAfford: true,
-      acceptLabel: 'Restore',
-      cancelLabel: 'Later',
-      secondary: hasHammer ? {
-        label: `${this.iconSpanHTML(Houses.HAMMER_ID)} Hammer: ${useHammer ? 'On' : 'Off'}`,
-        onClick: () => showBuild(!useHammer),
-      } : undefined,
-      onAccept: (key) => restore(key, useHammer),
-    });
-    const restore = (key, hammer, ready = false) => {
+    const restore = (ready = false) => {
       if (!ready && this._repairWork) return;
-      const picked = options.find((r) => r.key === key);
-      const cost = picked ? costFor(picked) : null;
       const item = cost && ITEM_BY_ID[cost.id];
-      if (!cost || Inventory.ownedCount(this.save, cost.id) < cost.qty) {
+      if (!cost || !affords(cost)) {
         if (cost) this.flash(`need ${cost.qty} ${item?.name || cost.id}`, sx, sy);
         return;
       }
-      // Revalidate and charge only after the work finishes; interruption costs nothing.
       if (!ready) {
-        this._afterWreckGather(() => restore(key, hammer, true), house);
+        this._afterWreckGather(() => restore(true), house);
         return;
       }
-      if (hammer && (Inventory.count(this.save, Houses.HAMMER_ID) < 1 || !Houses.hammerTakes(picked))) hammer = false;
-      // Freeze the pick onto the house (the role string, never a bare
-      // `true`) and stamp what it owns — the first smithy, the Book Shop,
-      // a wizard tower, a shop's line, the hammer's shine. A card no longer
-      // on offer (a stale modal) is refused before anything is charged.
-      const row = Houses.restoreAs(this.save, house, key, { hammer });
+      const row = Houses.restoreAs(this.save, house, 'plain');
       if (!row) { this.flash('No longer on offer.', sx, sy); return; }
       Inventory.remove(this.save, cost.id, cost.qty);
-      if (hammer) Inventory.remove(this.save, Houses.HAMMER_ID, 1);
       this._clampSelSlot();
-      const order = Houses.restoredCount(this.save) - 1;   // this restore's 0-based index
-      if (row.role === 'wizard') NPC.restoreShrine(this, house);
+      const order = Houses.restoredCount(this.save) - 1;
       persistSave(this.save);
       const bg = this._houseBlastGeometry(house);
       this.buildInventoryDOM();
       if (siteOffer?.reward) this.flashLoot(`+${siteOffer.reward} contract`, UI_GOLD, 1.25, null, this.coinIconEl?.());
       this.questEvent('restore');
-      // The finished building and its celebratory pop appear together.
       this._blastAt(bg.x, bg.y, {
         radiusCells: bg.radiusCells, ringPx: bg.ringPx,
         chips: 'timber', sparks: 'greenspark',
       });
       if (this.showChestRewardModal) {
-        const theme = row.role === 'shop' ? this.shopLine(house).theme : null;
-        const name = labelFor(row, theme);
-        const tier = Shops.shopTier(this.save, house, row.role) || 0;
-        const blurb = row.key === 'shop' ? row.blurb + (Shops.THEME_BLURB[theme] || 'You look over the freshly stocked counter.') : row.blurb;
         this.showChestRewardModal({
           kind: 'build',
           iconHTML: '',
           art: row.art,
           header: 'Restored!',
-          name: `You restored a ${hammer || siteOffer ? 'shiny ' : ''}${name}`,
-          tier,
-          sub: (hammer ? 'The walls gleam under the hammer’s work. ' : '')
-            + (siteOffer?.done ? `<span style="color:${UI_GOLD}">✨ ${siteOffer.done}</span> ` : '')
-            + (order === 0 && Houses.canMoveIn(this.save, house) ? 'A request hangs beside the door. Tap the house to visit or move in.' : blurb),
+          name: `You restored a ${siteOffer ? 'shiny ' : ''}House`,
+          tier: 1,
+          sub: (siteOffer?.done ? `<span style="color:${UI_GOLD}">✨ ${siteOffer.done}</span> ` : '')
+            + (order === 0 && Houses.canMoveIn(this.save, house)
+              ? 'A request hangs beside the door. Tap the house to visit or move in.'
+              : row.blurb),
           color: UI_GREEN, accent: UI_GREEN,
-          onDismiss: row.role === 'wizard'
-            ? () => MemoryStory.visitWizard(this, () => {}, house) : undefined,
         });
       } else {
         this.flashLoot('🛠 restored', UI_GREEN, 1.25);
       }
     };
-    if (order === 0) {
-      const houseCard = options[0], cost = costFor(houseCard);
-      this.showOfferModal({
-        kind: 'build', title: 'Repair this house?', get: 'A house for the lane', art: houseCard.art,
-        blurb: siteBlurb || undefined, cost: costLine(cost), canAfford: affords(cost),
-        acceptLabel: 'Repair house', cancelLabel: 'Later',
-        onAccept: () => restore(houseCard.key, false),
-      });
-      return;
-    }
-    showBuild(false);
+    this.showOfferModal({
+      kind: 'build',
+      title: 'Repair this house?',
+      get: 'A house for the lane',
+      art: houseCard.art,
+      blurb: [siteBlurb, 'Complete a delivery here later to upgrade it into a Workshop, Market, or Turret.'].filter(Boolean).join('<br>') || undefined,
+      cost: costLine(cost),
+      canAfford: affords(cost),
+      acceptLabel: 'Repair house',
+      cancelLabel: 'Later',
+      onAccept: () => restore(false),
+    });
   }
 
 

@@ -104,7 +104,7 @@ test('trap pin: the movement block is gated on the pin, all four steps together'
 function pinScene() {
   const calls = { steer: 0, drift: 0, target: 0, follow: 0, hazards: 0, splashes: [] };
   const scene = {
-    save: {},
+    save: { armor: { boots: { tier: 1 } } },
     playerM: {x: 0, y: 0}, startWorldM: {x: 0, y: 0},
     _tickWalkHazards: () => { calls.hazards++; },
     _steerManual: () => { calls.steer++; },

@@ -53,6 +53,19 @@
     for (const slot of relicSlots) {
       if (save.relics[slot] === undefined) save.relics[slot] = null;
     }
+    // Migrate retired consumable magic_hammer stacks into the permanent hammer tool.
+    if (Array.isArray(save.inv)) {
+      const mhCount = save.inv.reduce((sum, row) => sum + (row?.id === 'magic_hammer' ? Math.max(0, row.count || 0) : 0), 0);
+      if (mhCount > 0) {
+        save.inv = save.inv.filter(row => row?.id !== 'magic_hammer');
+        save.selSlot = -1;
+        const curTier = save.relics?.hammer?.tier || 0;
+        const nextTier = Math.min(7, Math.max(1, curTier + mhCount));
+        save.relics.hammer = { tier: nextTier };
+        if (typeof KeyItems !== 'undefined') KeyItems.markFound(save, 'hammer');
+        needsPersist = true;
+      }
+    }
     if (typeof KeyItems !== 'undefined') KeyItems.state(save);
     if (Object.keys(save.restoredHouses || {}).length > 0 || (save.streetsEpoch || 0) > 0
         || (save.trail?.metres || 0) > 0 || (save.trail?.prizes || 0) > 0) {

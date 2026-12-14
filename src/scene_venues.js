@@ -386,10 +386,12 @@ class SceneVenues {
   // Restored workshops use the shared crafting transaction and discovery rules.
   presentWorkshop(sx, sy, house, targetId = null) {
     if (this.save.restoredHouses?.[house?.id] !== 'workshop') return false;
+    const tier = Houses.buildingTier ? Houses.buildingTier(this.save, house) : 1;
     this._presentRecipePicker(sx, sy, {
       recipes: HOME_RECIPES.filter(r => r.station === 'workshop'), targetId,
       present: id => this.presentWorkshop(sx, sy, house, id),
-      kind: 'craft', kindLabel: 'Workshop',
+      kind: 'craft', kindLabel: tier > 1 ? `Workshop ${tierBadgeHTML(tier, 11, 4)}` : 'Workshop',
+      tabs: this._buildingTabs?.(sx, sy, house, 'main'),
       acceptLabel: 'Craft', costLabel: 'Ingredients',
       validate: () => this.save.restoredHouses?.[house.id] === 'workshop',
       onCraft: rec => {

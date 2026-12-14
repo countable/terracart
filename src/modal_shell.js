@@ -714,7 +714,7 @@ class SceneModals {
   // still runs) and then runs that choice. An `inline` action sits in the
   // body instead, where the body holds `<span data-modal-action="i"></span>`
   // (i its index in `actions`) — a roadsign's Look beside the street it names.
-  showMessageModal({ title, body, okLabel, onDismiss, art, portrait, kind = art ? 'story' : 'note', kindLabel, mustAcknowledge = false, source, bookPage = false, sections, keepOffer = false, actions }) {
+  showMessageModal({ title, body, okLabel, onDismiss, art, portrait, kind = art ? 'story' : 'note', kindLabel, mustAcknowledge = false, source, bookPage = false, sections, keepOffer = false, actions, tabs }) {
     if (!keepOffer) document.getElementById('offer-modal')?.closeModal?.();
     let close = () => false;
     const afterDismiss = () => {
@@ -726,17 +726,23 @@ class SceneModals {
     const { wrap, box, mount, mkBtn } = this.makeModalShell('message-modal',
       { zIndex: 60, onClose: mustAcknowledge ? undefined : () => close(), kind: kind, kindLabel, art: bookPage ? false : art, portrait, source, bookPage, header: !bookPage });
     ({ close } = SceneModals._closeController(wrap, afterDismiss));
+    let container = box;
+    if (tabs && tabs.length) {
+      this._stationChrome(box, mkBtn, { tabs, isClosed: () => !wrap.isConnected, leave: () => close() });
+      container = document.createElement('div');
+      box.appendChild(container);
+    }
     const safeBody = String(body).replace(/\n/g, '<br>');
     // No title, no title line: a page whose own heading is in the body (the
     // Book's volume line) starts on it, with no empty gold row above.
     const titleHTML = title
       ? `<div class="modal-title" style="opacity:.85;font-size:13px;margin-bottom:8px;color:#ffe066">${kind === 'memory' ? this.iconSpanHTML('memory', 18) + ' ' : ''}${title}</div>`
       : '';
-    box.innerHTML = titleHTML + `<div class="${kind === 'spirit' || kind === 'talk' ? 'modal-speech' : ''}" style="margin:6px 0 12px;white-space:pre-wrap">${safeBody}</div>`;
+    container.innerHTML = titleHTML + `<div class="${kind === 'spirit' || kind === 'talk' ? 'modal-speech' : ''}" style="margin:6px 0 12px;white-space:pre-wrap">${safeBody}</div>`;
     if (sections) {
-      box.innerHTML = '';
+      container.innerHTML = '';
       for (const panel of sections) {
-        const section = SceneModals._el('section', { cls: 'modal-story-section', css: 'margin:0 0 18px;', parent: box });
+        const section = SceneModals._el('section', { cls: 'modal-story-section', css: 'margin:0 0 18px;', parent: container });
         if (panel.art) {
           const painting = SceneModals._el('img', { css: 'display:block;width:100%;height:auto;margin:0 0 10px;image-rendering:pixelated;', parent: section });
           painting.src = sceneArtUrl(panel.art);

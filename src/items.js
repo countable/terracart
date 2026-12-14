@@ -736,8 +736,6 @@ const MINERAL_ICON_SHEET = {
   treasure_map:    { sheet: 'icon_book', frame: 49 },
   // The Renovation Permit — the sealed scroll beside the maps (Books.png).
   renovation_permit: { sheet: 'icon_book', frame: 48 },
-  // The Magic Hammer — the RPG pack's glowing hammer (Icons/Items/MagicHammer.png, see SOURCES.md).
-  magic_hammer:    { sheet: 'icon_magic_hammer', frame: 0 },
   // The wands — one strip of the RPG pack's wands (Icons/Items/Wands.png, see
   // SOURCES.md); each WAND_SPEC row names its frame.
   ...Object.fromEntries(Object.entries(WAND_SPEC).map(([id, w]) => [id, { sheet: 'icon_wands', frame: w.frame }])),
@@ -1141,8 +1139,6 @@ const ITEMS = [
   { id: 'fear_scroll', name: 'Scroll of Fear', kind: 'magic', scroll: true, scrollIngredient: 'bone', baseTier: 3, price: 100 },
   { id: 'wind_scroll', name: 'Scroll of Wind', kind: 'magic', scroll: true, scrollIngredient: 'longgrass', baseTier: 1, price: 15 },
   { id: 'treasure_map', name: 'Treasure Map', kind: 'magic', scroll: true, scrollIngredient: 'rubble', baseTier: 4, price: 200 },
-  // Spent on a wreck restore (houses.js HAMMER_ID): the building comes up shiny and sells cheaper for good.
-  { id: 'magic_hammer', name: 'Magic Hammer', kind: 'magic', baseTier: 4, price: 220 },
   { id: 'pet_collar', name: 'Sturdy Collar', kind: 'pet_accessory', baseTier: 1, price: 35, petAccessory: { slot: 'collar', stats: { maxHp: 4 } } },
   { id: 'pet_guard_collar', name: 'Guard Collar', kind: 'pet_accessory', baseTier: 2, price: 60, petAccessory: { slot: 'collar', stats: { armor: 1 } } },
   { id: 'pet_fang_charm', name: 'Fang Charm', kind: 'pet_accessory', baseTier: 2, price: 60, petAccessory: { slot: 'charm', stats: { attack: 1 } } },
@@ -2020,7 +2016,6 @@ const ITEM_EFFECTS = {
   tome_healing: 'It has been read through many fevers.',
   tome_blight: 'Do not read it near the crops.',
   blank_scroll: 'At a workshop, remembered scrolls can be written upon this empty page.',
-  magic_hammer: 'Masons say a wall raised under this hammer never stops gleaming, and the folk inside deal kindly with whoever swung it.',
   poison_flask: 'Bottled venom. A purple chill creeps into whoever it touches, thrown or drunk.',
   reach_potion: 'The far horizon trembles close to the rim of this bottle.',
   antidote: 'A bitter draught to wash every affliction away.',
@@ -2039,7 +2034,7 @@ const ITEM_EFFECTS = {
   torch: 'Its flame pushes back the dark beyond your fingertips.',
   evertorch: 'A carryable lantern shelters a blue flame that pushes back the dark for two hours.',
   trap_disarm_kit: 'Iron tools loosen snares, barricades and spikes.',
-  renovation_permit: 'A guild seal that lets masons raise a shop a rank, once the lane has remembered enough to deserve it.',
+  renovation_permit: 'A guild seal that waives the material cost of any building upgrade, once the lane has remembered enough.',
   magic_trap: 'A hungry knot of magic waits for a foe’s footfall.',
   barricade: 'Rough timber waits to bar a path. Select it, then tap empty ground to place it.',
   scarecrow: 'An empty coat watches the beds, and hungry mouths turn away.',

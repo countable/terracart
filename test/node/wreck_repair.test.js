@@ -57,6 +57,7 @@
     const tap = liftSceneMethod('_tapRoadSection');
     const hit = { wx: 12, wy: 23, key: 'road', meta: {}, todo: [[0, 100]] };
     s.save.trail = { greeted: true };
+    s.save.relics = { hammer: { tier: 1 } };
     const restores = [];
     s._restoreStreetRuns = runs => restores.push(runs);
     s.player.setPosition(0, 22);

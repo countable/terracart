@@ -11,7 +11,9 @@ const Furniture = (() => {
     const score = save?.houseLuxury?.[houseKey]?.score;
     const house = save?.restoredHouses?.[houseKey] === 'plain' || houseKey === save?.starterShopId;
     const bonus = house && Houses.isShinyHouse(save, { id: houseKey }) ? Houses.BLESSED_BONUS_MUL : 1;
-    return Number.isFinite(score) ? Math.max(0, score) * bonus : 0;
+    const tier = house && Houses.buildingTier ? Houses.buildingTier(save, { kind: 'house', id: houseKey }) : 1;
+    const tierMul = tier > 1 ? 1 + 0.25 * (tier - 1) : 1;
+    return Number.isFinite(score) ? Math.max(0, score) * bonus * tierMul : 0;
   }
   function restBonus(luxury, elapsedS, rng = Math.random) {
     const mean = Math.max(0, luxury) * ENERGY_PER_LUXURY_S * Math.max(0, elapsedS);

@@ -1654,11 +1654,12 @@
   // `shiny` (the turret's, see shinyTurretDamage) doubles the blow and
   // lights the arrow. Blessed sites separately add 50% damage; this stacks
   // with the hammer without granting its arrow-light or trading bonuses.
-  function turretShot(x, y, enemies, cellM, shiny = false, blessed = false) {
+  function turretShot(x, y, enemies, cellM, shiny = false, blessed = false, tier = 1) {
     const heading = aimAtNearest(x, y, enemies, TURRET.rangeCells * cellM);
     if (!heading) return null;
+    const tierMul = 1 + 0.5 * Math.max(0, (tier || 1) - 1);
     const dmg = (shiny ? shinyTurretDamage() : turretShotDamage())
-      * (blessed ? Houses.BLESSED_BONUS_MUL : 1);
+      * (blessed ? Houses.BLESSED_BONUS_MUL : 1) * tierMul;
     const shot = spawnShot(TURRET.slot, x, y, heading, cellM, dmg, TURRET.tier, null, TURRET.rangeCells);
     if (!shot) return null;
     shot.source = 'turret';   // not the player's: see isPlayerKill
@@ -1679,7 +1680,7 @@
       let due = clocks[t.id];
       if (due == null) due = clocks[t.id] = now + turretPhaseMs(t.id);
       if (now < due) continue;
-      const shot = turretShot(t.x, t.y, enemies, cellM, !!t.shiny, !!t.blessed);
+      const shot = turretShot(t.x, t.y, enemies, cellM, !!t.shiny, !!t.blessed, t.tier || 1);
       if (!shot) continue;
       clocks[t.id] = now + TURRET.fireIntervalMs;
       shot.castle = t.castle;

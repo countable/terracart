@@ -224,7 +224,6 @@ test('buildOptions: a card is NEW when the player has no such building, or none 
   for (let i = 11; i < 15; i++) Houses.restoreAs(save, h('h' + i), 'plain');
   assert.truthy(isNew(save, 'petshop') && isNew(save, 'bookshop'), 'the one-offs are new while none stands');
   assert.falsy(Houses.isNewPick(save, null));
-  assert.truthy(/Houses\.isNewPick\(this\.save, row\) \? newBadgeHTML\(8\)/.test(SCENE_SRC), 'each build card wears the NEW pill when new');
   assert.truthy(/NEW<\/span>/.test(newBadgeHTML()), 'the pill says NEW');
 });
 
@@ -255,10 +254,10 @@ test('buildTypes: the catalogue grouped by type in table order — a row per ope
   const so = types(story);
   assert.eq(so[0], 'plain'); assert.eq(so[1], 'wizard', 'canon leads the type screen');
   assert.eq(Houses.offerCards, undefined, 'the slotted offer window is gone');
-  // The flattened single-screen modal reads buildOptions directly.
+  // Initial wreck restore repairs to a plain House before branching.
   const start = SCENE_SRC.indexOf('  presentWreckRestoreModal(sx, sy, house) {');
   const src = SCENE_SRC.slice(start, SCENE_SRC.indexOf('\n  }\n', start));
-  assert.truthy(/const options = Houses\.buildOptions\(this\.save, house\);/.test(src), 'the flattened modal lists all unlocked buildOptions');
+  assert.truthy(/const row = Houses\.restoreAs\(this\.save, house, 'plain'\);/.test(src), 'wreck restore builds a plain House');
 });
 
 test('buildOptions: the T1 Blacksmith card is suggested until the lane has a smithy', () => {
@@ -505,4 +504,92 @@ test('tax: the walk-through pays it in place of the mutter, flown in by _flyTaxC
     'the scene pays through Houses and then flies the coins');
   assert.truthy(/this\._popEnergy\(amount, \{ text: `\+\$\{amount\} tax`, color: UI_GOLD \}\)/.test(SCENE_SRC),
     'landing pops "+N tax" on the player');
+});
+
+test('upgrade tree: branches follow exact graph, require Hammer tool and plain delivery', () => {
+  const mem = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['m' + i, 1]));
+  const house = { kind: 'house', tier: 9, id: 'h-tree' };
+  const save = SaveState.defaults({ restoredHouses: { h0: 'plain', 'h-tree': 'plain' }, discovered: mem(30) });
+
+  // Plain House branches require delivery AND Hammer tool.
+  let branches = Houses.branchOptions(save, house);
+  assert.eq(branches.map(b => b.key).join(','), 'workshop,shop:supply,turret');
+  assert.truthy(branches.every(b => b.locked && b.reason.includes('delivery')), 'blocked before delivery');
+
+  save.discovered['house:h-tree'] = 1;
+  save.relics.hammer = null;
+  branches = Houses.branchOptions(save, house);
+  assert.truthy(branches.every(b => b.locked && b.reason.includes('Hammer')), 'blocked without Hammer tool');
+
+  save.relics.hammer = { tier: 1 };
+  Inventory.add(save, 'rubble', 100);
+  Inventory.add(save, 'wood', 100);
+  for (let t = 2; t <= 7; t++) {
+    Inventory.add(save, barForTier(t), 100);
+    Inventory.add(save, gemForTier(t), 100);
+  }
+  Inventory.add(save, gemForTier(1), 100);
+
+  // Market -> Trader -> Relic Shop.
+  assert.truthy(Houses.upgradeBuilding(save, house, 'shop:supply'));
+  assert.eq(Houses.nodeKey(save, house), 'shop:supply');
+  assert.eq(Houses.branchOptions(save, house).map(b => b.key).join(','), 'trader,shop:potion,shop:seed');
+  assert.truthy(Houses.upgradeBuilding(save, house, 'trader'));
+  assert.eq(Houses.branchOptions(save, house).map(b => b.key).join(','), 'shop:relic');
+  assert.truthy(Houses.upgradeBuilding(save, house, 'shop:relic'));
+  assert.eq(Houses.nodeKey(save, house), 'shop:relic');
+  assert.eq(Houses.buildingTier(save, house), 2);
+  assert.eq(Houses.branchOptions(save, house).length, 0);
+
+  // Market -> Magic Shop -> Book Shop.
+  const hMag = { kind: 'house', tier: 9, id: 'h-magic' };
+  save.restoredHouses['h-magic'] = 'shop';
+  save.shopLines = { ...(save.shopLines || {}), 'h-magic': 'potion' };
+  assert.eq(Houses.branchOptions(save, hMag).map(b => b.key).join(','), 'bookshop');
+  assert.truthy(Houses.upgradeBuilding(save, hMag, 'bookshop'));
+  assert.eq(Shops.lineFor(save, hMag).theme, 'book');
+  assert.truthy(Houses.upgradeBuilding(save, hMag, 'bookshop'), 'Book Shop climbs in tier');
+  assert.eq(Houses.buildingTier(save, hMag), 2);
+  assert.eq(Shops.lineFor(save, hMag).tier, 2);
+
+  // Market -> Seed Shop -> Pet Shop.
+  const hSeed = { kind: 'house', tier: 9, id: 'h-seed' };
+  save.restoredHouses['h-seed'] = 'shop';
+  save.shopLines['h-seed'] = 'seed';
+  assert.eq(Houses.branchOptions(save, hSeed).map(b => b.key).join(','), 'petshop');
+  assert.truthy(Houses.upgradeBuilding(save, hSeed, 'petshop'));
+  assert.eq(Shops.lineFor(save, hSeed).theme, 'pet');
+
+  // Workshop -> Blacksmith.
+  const hWork = { kind: 'house', tier: 9, id: 'h-work' };
+  save.restoredHouses['h-work'] = 'workshop';
+  assert.eq(Houses.branchOptions(save, hWork).map(b => b.key).join(','), 'blacksmith');
+  assert.truthy(Houses.upgradeBuilding(save, hWork, 'blacksmith'));
+  assert.eq(save.restoredHouses['h-work'], 'blacksmith');
+
+  // Turret -> Wizard Tower.
+  const hTurret = { kind: 'house', tier: 9, id: 'h-turret' };
+  save.restoredHouses['h-turret'] = 'turret';
+  assert.eq(Houses.branchOptions(save, hTurret).map(b => b.key).join(','), 'wizard');
+  assert.truthy(Houses.upgradeBuilding(save, hTurret, 'wizard'));
+  assert.eq(save.restoredHouses['h-turret'], 'wizard');
+});
+
+test('tier upgrades: scale Turret shot damage, plain House luxury, and building Upgrade tabs', () => {
+  const foe = { id: 'g', kind: 'goblin', x: 0, y: -10, hp: 999 };
+  const t1 = Combat.turretShot(0, 0, [foe], 5, false, false, 1);
+  const t3 = Combat.turretShot(0, 0, [foe], 5, false, false, 3);
+  assert.eq(t3.damage, t1.damage * 2, 'Rank 3 turret deals 2x Rank 1 damage (+50% per tier)');
+
+  const save = {
+    restoredHouses: { h1: 'plain', s1: 'blacksmith' },
+    shopTiers: { h1: 3 },
+    houseLuxury: { h1: { score: 10 } },
+    relics: { hammer: { tier: 1 } },
+  };
+  assert.inRange(Furniture.luxuryOf(save, 'h1'), 15 - 1e-9, 15 + 1e-9, 'Rank 3 plain House boosts luxury by +25% per tier');
+
+  assert.truthy(/\_buildingTabs\(sx, sy, house, active = 'main'\)/.test(SCENE_SRC), 'building tab bar helper wired');
+  assert.truthy(/presentBuildingUpgrade\(sx, sy, house, opts = \{\}\)/.test(SCENE_SRC), 'Upgrade tab modal wired');
+  assert.truthy(/tabs: this\._buildingTabs\?\.\(sx, sy, house, 'main'\)/.test(SCENE_SRC), 'stations mount building tabs');
 });
