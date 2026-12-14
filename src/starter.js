@@ -77,6 +77,49 @@
   // pocket (keeping real detected trees), seat the Old Chest one screen out,
   // place all 3 supply crates cleanly around the doorstep, then carve the soil
   // plot, provision nearby gatherable resources, and scatter the starter stash.
+  // Deterministic Key Item chest in the ~200m ring from Home containing the first Hammer.
+  function placeHammerChest(scene, entry, tx, ty) {
+    if (!entry?.grid || typeof WorldGen === 'undefined') return null;
+    const anchor = scene?.save?.starterCratesAt || scene?._starterTrailAnchor?.();
+    if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return null;
+    const edgeM = scene.tileEdgeM || entry.tileEdgeM || 0;
+    if (!(edgeM > 0)) return null;
+    const rng = WorldGen.makeRng(fnv1a(`key-hammer:${Math.round(anchor.x)}:${Math.round(anchor.y)}`));
+    const ang = rng() * Math.PI * 2;
+    const targetX = anchor.x + Math.cos(ang) * 200;
+    const targetY = anchor.y + Math.sin(ang) * 200;
+    const tx0 = tx * edgeM, ty0 = ty * edgeM;
+    if (targetX < tx0 || targetX >= tx0 + edgeM || targetY < ty0 || targetY >= ty0 + edgeM) return null;
+    entry.objects = entry.objects || [];
+    const id = 'chest_key_hammer';
+    if (entry.objects.some(o => o.id === id)) return null;
+    const f = WorldGen.tileFrame(entry, tx, ty, edgeM);
+    const { N } = f;
+    const base = f.cellOf(targetX, targetY);
+    const occupied = WorldGen.occupiedIndexSet(f, entry.objects, entry.wildplants);
+    const spawnOpts = WorldGen.spawnOptsOf(entry, { occupied });
+    let seat = null;
+    for (let r = 0; r <= 24 && !seat; r++) {
+      let bestD2 = Infinity;
+      WorldGen.ringCells(base.ix, base.iy, r, r, (cx, cy) => {
+        if (!f.inTile(cx, cy) || occupied.has(cy * N + cx)) return;
+        const t = entry.grid[cy * N + cx];
+        if (t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t) || WorldGen.isCobbleTerrain(t)) return;
+        if (!WorldGen.isSpawnCell(entry.grid, N, N, cx, cy, spawnOpts, 'minor')) return;
+        const c = f.centre(cx, cy);
+        const d2 = (c.x - targetX) ** 2 + (c.y - targetY) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; seat = c; }
+      });
+    }
+    if (!seat) return null;
+    const abs = (typeof worldMetersToAbsCell === 'function' && scene?.originPx && scene?.startWorldM && Number.isFinite(scene?.mPerPx))
+      ? worldMetersToAbsCell(scene, seat.x, seat.y) : null;
+    const at = abs ? absCellCenterMeters(scene, abs.cellIX, abs.cellIY) : seat;
+    const chest = WorldGen.makeObject('chest', at.x, at.y, id, { keyItemId: 'hammer', tierSeed: 2 });
+    entry.objects.push(chest);
+    return chest;
+  }
+
   function placeStarterTrail(scene, entry, tx, ty) {
     const anchor = scene.save.starterCratesAt || scene._starterTrailAnchor();
     if (!anchor || entry._starterTrail) return;
@@ -1110,6 +1153,7 @@
     scatterStarterStash,
     revealStarterTrail,
     placeStarterRelicChest,
+    placeHammerChest,
     carveStarterPlot,
     onStarterPlot,
     reseatStarterChest,

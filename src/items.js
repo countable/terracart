@@ -2223,6 +2223,8 @@ function newBadgeHTML(fontPx = 9) {
 // Relic SLOT defs. icon=file under Icons/RPG icons/Weapons and Armor/<folder>/.
 // effectKey is read by gameplay code (interact.js / loot.js) to apply bonuses.
 const RELIC_DEFS = {
+  hammer:     { slot: 'hammer',    name: 'Hammer',  icon: 'Hammer.png',  baseCost:  80,
+             effectKey: 'repair',        blurb: 'Its weighted head sets timber and stone back in place.' },
   pickaxe:    { slot: 'pickaxe',   name: 'Pickaxe', icon: 'Pickaxe.png', baseCost:  80,
              effectKey: 'rockSpeed',     blurb: 'Its pointed head finds the seams in stone.' },
   axe:     { slot: 'axe',    name: 'Axe',     icon: 'Axe.png',     baseCost:  80,
@@ -2381,6 +2383,9 @@ function gearAssetPath(kind, slot, tier) {
   // The watering can only ships Wood-tier art — there is no per-tier file, so
   // higher tiers (iron, gold, …) would 404 and render broken/blank. Pin it to
   // the Wood folder so every tier shows the same (only) watering-can art.
+  if (kind === 'relic' && slot === 'hammer') {
+    return 'assets/Icons/Items/Hammer.png';
+  }
   if (kind === 'relic' && slot === 'watering_can') {
     return `assets/Icons/RPG icons/Weapons and Armor/1. Wood/${def.icon}`;
   }

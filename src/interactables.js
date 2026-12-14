@@ -682,23 +682,34 @@ const INTERACTABLES = {
       // has its own daily reward). Chest openings still advance the starter tutorial.
       const liftDepth = o.depth ?? scene.depth ?? 0;
       const liftTier = o.tierSeed || 1;
+      const dedicated = (typeof KeyItems !== 'undefined') ? KeyItems.resolveDedicatedChest(save, o) : null;
       const liftChest = !row && !stand && o.kind === 'chest' && !isBarrel(o) && liftDepth > 0;
-      const progressionChest = !row && !stand && !o.fixedLoot && !o.crate && iconLook?.texKey === 'chest';
+      const progressionChest = !row && !stand && !o.fixedLoot && !o.crate && !dedicated && iconLook?.texKey === 'chest';
       const progressionTier = chestBaseTier(o);
-      const progressionItem = progressionChest && DungeonProgression.treasureDue(save, { depth: liftDepth, tier: progressionTier });
+      const pityRow = progressionChest && (typeof KeyItems !== 'undefined')
+        ? KeyItems.checkPity(save, { source: 'chest', depth: liftDepth, tier: progressionTier })
+        : null;
+      const legacyProgId = !pityRow && progressionChest ? DungeonProgression.treasureDue(save, { depth: liftDepth, tier: progressionTier }) : null;
+      const progressionItem = pityRow?.kind === 'item' ? pityRow.id : legacyProgId;
       const routeParts = liftChest && Elevators.partsDue(save, liftDepth, liftTier);
       const repairParts = liftChest && liftDepth === 1 && Elevators.partsDue(save);
       const markOpened = () => {
         if (row) Macros.markUsed(save, row, o);
         else save.opened.push(o.id);
         if (progressionChest) DungeonProgression.recordTreasure(save, liftDepth, progressionTier);
+        if (typeof KeyItems !== 'undefined') {
+          if (dedicated?.keyItem) KeyItems.markFound(save, dedicated.keyItem.id);
+          else if (progressionChest || dedicated?.fallbackTier) {
+            KeyItems.recordRoll(save, { source: 'chest', depth: liftDepth, tier: progressionTier }, pityRow?.id || progressionItem || null);
+          }
+        }
         if (liftChest) Elevators.recordChest(save, liftDepth, liftTier);
         if (chapel) return;
         if (typeof DungeonProgression !== 'undefined' && Inventory.count(save, 'portal_stone') > 0) DungeonProgression.state(save).portalStoneFound = true;
         scene.questEvent?.('chest');
 
       };
-      if ((routeParts || repairParts) && !progressionItem) {
+      if ((routeParts || repairParts) && !progressionItem && !pityRow && !dedicated?.keyItem) {
         markOpened();
         delete save.chestHold[o.id];
         ctx.dirty = true;
@@ -715,26 +726,32 @@ const INTERACTABLES = {
       // A chest at a treasure trail's end (HomeArea.isTrailChest) rolls
       // CHEST_TRAIL_TIER_BONUS tiers higher, within its depth's cap.
       const trailEnd = !o.cache && !chapel && !held0 && typeof HomeArea !== 'undefined' && HomeArea.isTrailChest?.(scene, o);
-      const chestT = chapel ? Macros.chapelRollTier(o)
+      const chestT = dedicated?.fallbackTier ? dedicated.fallbackTier
+        : (chapel ? Macros.chapelRollTier(o)
         : Math.min(typeof chestTierMaxFor === 'function' ? chestTierMaxFor(o.depth) : 7,
-          ((typeof chestTier === 'function') ? chestTier(o) : 2) + (trailEnd ? HomeArea.CHEST_TRAIL_TIER_BONUS : 0));
+          ((typeof chestTier === 'function') ? chestTier(o) : 2) + (trailEnd ? HomeArea.CHEST_TRAIL_TIER_BONUS : 0)));
       if (trailEnd) dress.sub = 'The trail’s end holds a richer find.';
       const theme = chestThemeFor(o);
       let result = held
         ? { kind: 'item', id: held.id, qty: held.n, consolation: held.consolation || 0 }
-        // Starter chests carry a fixed payload (9 wood / 9 rockfruit / 9 seeds,
-        // or the spawn relic chest's wooden tool) so the first restoration loop
-        // is deterministic — skip the rarity picker and synthesize the same
-        // shape it returns, then fall through to the normal paths below.
-        : (o.fixedLoot
+        : (dedicated?.keyItem
+            ? KeyItems.toReward(dedicated.keyItem)
+            : (o.fixedLoot && !dedicated?.fallbackTier
             ? fixedChestReward(o.fixedLoot, save)
             : (stand
                 ? { kind: 'item', id: stand.item, qty: 2 + Math.floor(Math.random() * 3), consolation: 0 }
                 : ((typeof pickReward === 'function')
                     ? pickReward('chest:' + theme, save, undefined, { tier: chestT, depth: chestLootDepth(o),
                         venueProduct: venueProductFor(o) })
-                    : null)));
-      if (progressionItem) {
+                    : null))));
+      if (dedicated?.keyItem) {
+        if (dedicated.keyItem.header) dress.header = dedicated.keyItem.header;
+        if (dedicated.keyItem.sub) dress.sub = dedicated.keyItem.sub;
+      } else if (pityRow) {
+        result = KeyItems.toReward(pityRow);
+        if (pityRow.header) dress.header = pityRow.header;
+        if (pityRow.sub) dress.sub = pityRow.sub;
+      } else if (progressionItem) {
         result = { kind: 'item', id: progressionItem, qty: 1, consolation: 0 };
       }
       if (result?.id === 'portal_stone') {

@@ -507,7 +507,7 @@ TOAST_TIER.creatureStatus = { ...TOAST_TIER.damage, font: 'bold 20px' };
 // INV_CAT_BY_KEY / invCatForItem) is a map over item KINDS, so it lives with
 // the catalog in items.js.
 // Slot draw order within each gear tab (owned slots only are rendered).
-const INV_RELIC_ORDER = ['pickaxe', 'axe', 'sword', 'dagger', 'lance', 'bow', 'musket', 'staff', 'amulet', 'watering_can', 'hoe', 'net', 'fishing_rod', 'bag'];
+const INV_RELIC_ORDER = ['hammer', 'pickaxe', 'axe', 'sword', 'dagger', 'lance', 'bow', 'musket', 'staff', 'amulet', 'watering_can', 'hoe', 'net', 'fishing_rod', 'bag'];
 const INV_ARMOR_ORDER = ['helmet', 'chestplate', 'leggings', 'boots'];
 // Only the active weapon auto-engages or auto-fires in _combatTick;
 // the others sit inert until switched to (the Equip button under the Relics
@@ -1973,6 +1973,21 @@ class MapScene extends Phaser.Scene {
     const N = entry.cellsPerEdge;
     if (!(N > 0) || lix < 0 || liy < 0 || lix >= N || liy >= N) return;
     const i = liy * N + lix;
+    if (WorldGen.isRoadTerrain(entry.grid[i]) || entry.grid[i] === TERRAIN.PATH || !!(entry.roadMask?.[i])) {
+      const explored = Trail.recordExploredCell(this.save, key, this.cellM);
+      if (explored.unlockedBoots) {
+        Gear.equip(this.save, 'armor', 'boots', 1);
+        this.markRelicsDirty?.();
+        this.syncMovePad();
+        Rewards.present(this, { kind: 'armor', slot: 'boots', tier: 1 }, {
+          extra: {
+            header: 'Road Discovery',
+            sub: 'You explored 300m of road and found Wood Boots! You can now ghost-walk using the movement stick.',
+          },
+        });
+        persistSave(this.save);
+      }
+    }
     const ps = this.playerScreen ? this.playerScreen() : null;
     const say = (msg) => this.flash(msg, ps ? ps.x : undefined,
       ps ? ps.y - ENERGY_POP_HEAD_PX - 22 : undefined);
@@ -3410,7 +3425,7 @@ class MapScene extends Phaser.Scene {
       const intent = vx || vy ? { x: vx, y: vy } : stick;
       const steerDt = dt * (1 - Conditions.confusionSteering(this.save));
       if (steerDt > 0) {
-        if (stick && (stick.x || stick.y)) this._steerManual(stick.x, stick.y, steerDt);
+        if (stick && (stick.x || stick.y) && (Gear.hasBoots(this.save) || (typeof Sandbox !== 'undefined' && Sandbox.detect()))) this._steerManual(stick.x, stick.y, steerDt);
         else this._driftHome(dt);
         this._steerTarget(vx, vy, speedMul, steerDt);
       }
@@ -3419,8 +3434,8 @@ class MapScene extends Phaser.Scene {
       this._tickWalkHazards(dt, x, y, after.x, after.y);
     } else {
       if ((stick && (stick.x || stick.y)) || vx || vy) this._confusedRecover = false;
-      // Stick → walk yourself off the GPS (costs stamina, boots-scaled).
-      if (stick && (stick.x || stick.y)) this._steerManual(stick.x, stick.y, dt);
+      // Stick → walk yourself off the GPS (costs stamina, boots-scaled), gated on Boots.
+      if (stick && (stick.x || stick.y) && (Gear.hasBoots(this.save) || (typeof Sandbox !== 'undefined' && Sandbox.detect()))) this._steerManual(stick.x, stick.y, dt);
       // Stick idle for a few seconds → walk back to where you really are.
       else this._driftHome(dt);
       // Keyboard → steer the target directly, free, no offset.
@@ -5372,7 +5387,7 @@ class MapScene extends Phaser.Scene {
         }
         grantTreasureRoll(this, save, this.viewCenterX, this.viewCenterY - 24, '💀',
           Combat.ELITE_TREASURE_CONTEXT,
-          { monsterKind: victim.kind, eliteRank: victim.eliteRank,
+          { monsterKind: victim.kind, eliteRank: victim.eliteRank, keyItemSource: 'elite',
             ceremony: { kind: 'treasure', header: `${Combat.eliteRank(victim).label} slain`,
                         sub: `The ${name} falls. What it guarded is yours.` } });
       } else if (Combat.isMonster(victim.kind) && Combat.spawnsUnderground(victim.kind)
@@ -5381,7 +5396,7 @@ class MapScene extends Phaser.Scene {
         // the same table an X pays, so a lucky kill reads as finding one.
         // Underground only (a cave kind — not the night's ghost); see
         // MONSTER_TREASURE_CHANCE.
-        grantTreasureRoll(this, save, this.viewCenterX, this.viewCenterY - 24, '💀');
+        grantTreasureRoll(this, save, this.viewCenterX, this.viewCenterY - 24, '💀', 'treasure:default', { keyItemSource: 'monster' });
       }
     } else if (mine && !dropId) {
       // Nothing defeatable reaches here today — every game kind has a drop
@@ -10428,11 +10443,13 @@ class MapScene extends Phaser.Scene {
     this._syncModalGate?.();
   }
 
-  // The movement stick is ALWAYS on screen — it's how you walk anywhere the
-  // GPS isn't taking you, with or without boots, a buff, or a debug flag.
-  // Nothing takes its slot any more. Idempotent, so it's safe to call from the
-  // per-frame relic sync, which is what puts it up on the first frame.
+  // The movement stick unlocks once the player finds Boots (or in Sandbox).
   syncMovePad() {
+    const unlocked = Gear.hasBoots(this.save) || (typeof Sandbox !== 'undefined' && Sandbox.detect());
+    if (!unlocked) {
+      this.removeMovePad();
+      return;
+    }
     if (!document.getElementById('move-pad')) this.buildMovePad();
   }
   removeMovePad() {

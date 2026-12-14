@@ -543,8 +543,23 @@ function grantFoundTreasure(scene, save, sx, sy, mark, tier, headline) {
 // a dug X or an elite's drop. The rest of `opts` is the roll's own
 // (rollBonus, tier, classes).
 function grantTreasureRoll(scene, save, sx, sy, mark, contextKey = 'treasure:default', opts) {
-  const { ceremony, ...rollOpts } = opts || {};
+  const { ceremony, keyItemSource, ...rollOpts } = opts || {};
+  const pity = keyItemSource && typeof KeyItems !== 'undefined'
+    ? KeyItems.checkPity(save, { source: keyItemSource, depth: scene?.depth || 0 })
+    : null;
+  if (pity) {
+    const reward = KeyItems.toReward(pity);
+    Rewards.apply(save, reward, scene);
+    KeyItems.recordRoll(save, { source: keyItemSource, depth: scene?.depth || 0 }, pity.id);
+    if (!(Rewards.present(scene, reward, { extra: { ...(ceremony || {}), ...(pity.header ? { header: pity.header } : {}), ...(pity.sub ? { sub: pity.sub } : {}) } }))) {
+      Rewards.present(scene, reward, { mode: 'toast', mark });
+    }
+    return;
+  }
   const reward = pickReward(contextKey, save, undefined, opts ? rollOpts : undefined);
+  if (keyItemSource && typeof KeyItems !== 'undefined') {
+    KeyItems.recordRoll(save, { source: keyItemSource, depth: scene?.depth || 0 }, null);
+  }
   if (!reward) {
     // Shouldn't happen — context exists — but bail safely if the pool is empty.
     addMoney(save, 1);
@@ -767,6 +782,7 @@ const TAP_HANDLERS = [
       const dig = scene.digTreasureOpts?.();
       grantTreasureRoll(scene, save, sx, sy, '✕', treasureContextFor(tr),
         { ...(dig || {}), ...(tr.rollBonus > 0 ? { rollBonus: tr.rollBonus } : {}),
+          keyItemSource: 'x',
           ceremony: { kind: 'treasure', header: 'X marks the spot', art: 'treasure_dig',
             sub: 'You uncover a buried treasure.' } });
       ctx.dirty = true;
@@ -1785,6 +1801,10 @@ const TAP_HANDLERS = [
     if ((scene.depth ?? 0) !== 0) return false;
     if (!cell.underRoad && !WorldGen.isRoadTerrain(cell.type) && cell.type !== TERRAIN.PATH) return false;
     if (roadUnderTap(ctx) === null) return false;   // the ground beside the band
+    if (typeof Gear !== 'undefined' && !Gear.hasHammer(scene.save)) {
+      scene.flash?.('You need a hammer to repair roads.', ctx.sx, ctx.sy);
+      return true;
+    }
     const hit = ctx.wm ? scene._roadSectionAt?.(ctx.wm.x, ctx.wm.y) : null;
     if (!Trail.repairEnabled(scene.save)) {
       if (hit && !hit.todo.length) return false;

@@ -285,11 +285,19 @@ class SceneShops {
       return;
     }
     if (Houses.isCastleWreck(this.save, house)) {
+      if (!Gear.hasHammer(this.save)) {
+        this.flash('You need a hammer to repair ruined buildings.', sx, sy);
+        return;
+      }
       this.presentCastleRestoreModal(sx, sy, house);
       return;
     }
     // Ordinary house wrecks let the player choose what to build.
     if (house && this._isHouseWreck && this._isHouseWreck(house)) {
+      if (!Gear.hasHammer(this.save)) {
+        this.flash('You need a hammer to repair ruined buildings.', sx, sy);
+        return;
+      }
       this.presentWreckRestoreModal(sx, sy, house);
       return;
     }
