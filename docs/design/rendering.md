@@ -1925,7 +1925,9 @@ Five more 96×96 frames depict a rooted tree nursery, a glowing brick kiln, a st
 crypt, a goblin tent behind sharpened stakes and a dilapidated tollhouse with a
 cashbox. `tools/art/export_road_hives.py` records the source tilesets and crops.
 Hives stand on the footprint's centre and counterrotate with the standing sprite
-layer. The sign shows current and maximum HP. Hits show a damage number and the
+layer. The building overlay draws the underlying house's footprint beneath the
+colony as the flat wreck floor (no rubble mesh), so every footprint cell is
+visible and taps the hive through `building-zone`. The sign shows current and maximum HP. Hits show a damage number and the
 monster health bar above the sprite's crown. At zero HP the ordinary wreck
 replaces the occupied building, its sign and its bar.
 

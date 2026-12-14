@@ -266,6 +266,23 @@
     });
   });
 
+  test('building tap: a live hive answers on any cell of its underlying footprint', () => {
+    const hive = { kind: 'house', id: 'hive-footprint', tier: 9, hive: 'stockade', x: 2, y: 2 };
+    withBuildingWorld([hive], () => {
+      WorldGen.tileCache.set(WorldGen.tileKey(0, 0), {
+        cellsPerEdge: 2, owners: new Uint8Array([1, 1, 1, 0]),
+        ownerKeys: [null, hive.id], objects: [hive],
+      });
+      const calls = [], s = makeScene({ shopInteract: (x, y, object) => calls.push(object) });
+      const ctx = makeCtx(s, {}); s.save = ctx.save;
+      assert.truthy(Render.hiveSpec(hive, s), 'fixture hive is occupied');
+      Object.assign(ctx, { cwmx: 9, cwmy: 9,
+        cell: { type: TERRAIN.BUILDING, tx: 0, ty: 0, ix: 0, iy: 1 } });
+      assert.eq(TAP_HANDLERS.find(h => h.name === 'building-zone').try(ctx), true);
+      assert.eq(calls.length, 1); assert.eq(calls[0], hive, 'the far footprint cell reaches the hive');
+    });
+  });
+
   test('building tap: full dispatch opens interior furniture while exterior architecture keeps priority', () => {
     const owner = { kind: 'house', id: 'home', x: 2.5, y: 2.5 };
     const furniture = { kind: 'furniture', id: 'bed', itemId: 'bed_quilted',
