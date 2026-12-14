@@ -28,15 +28,32 @@
     });
   });
 
-  test('home fauna: chickens remain while wildlife including rabbit and shore species is hidden', () => {
-    const excluded = ['cow', 'cat', 'dog', 'rabbit', 'crow', 'raven', 'butterfly', 'horse', 'crab', 'gull', 'sea_turtle'];
+  test('home fauna: chickens and weak pests (crows, ravens) remain while other wildlife is hidden', () => {
+    const excluded = ['cow', 'cat', 'dog', 'rabbit', 'butterfly', 'horse', 'crab', 'gull', 'sea_turtle'];
     const creatures = excluded.map(kind => animal(kind, kind));
     const chickens = [animal('chicken', 'chicken-a'), animal('chicken', 'chicken-b')];
-    fixture([[...creatures, ...chickens]], scene => {
-      EnemySpawns.refreshHomeFauna(scene);
-      for (const c of creatures) assert.falsy(active(scene, c), `${c.kind} is hidden by Home`);
-      for (const c of chickens) assert.truthy(active(scene, c), 'chickens are not capped');
-    });
+    const pests = [animal('crow', 'crow-a', 100, 0), animal('raven', 'raven-a', 100, 0)];
+    const prevMode = Difficulty.mode();
+    try {
+      Difficulty.setMode('hard');
+      fixture([[...creatures, ...chickens, ...pests]], scene => {
+        EnemySpawns.refreshHomeFauna(scene);
+        for (const c of creatures) assert.falsy(active(scene, c), `${c.kind} is hidden by Home`);
+        for (const c of chickens) assert.truthy(active(scene, c), 'chickens are not capped');
+        for (const c of pests) {
+          assert.truthy(EnemySpawns.homeFaunaAllows(scene, c), `${c.kind} is admitted in the 250m circle`);
+          assert.truthy(active(scene, c), `${c.kind} is active in the 250m circle`);
+        }
+        scene.save.starterCratesAt = { x: 0, y: 0 };
+        EnemySpawns.refreshHomeFauna(scene);
+        for (const kind of ['crow', 'raven']) {
+          assert.falsy(EnemySpawns.homeFaunaAllows(scene, animal(kind, `${kind}-inner`, 30, 0)),
+            `${kind} remains excluded inside the 50m HomeVariant circle`);
+          assert.truthy(EnemySpawns.homeFaunaAllows(scene, animal(kind, `${kind}-ring`, 100, 0)),
+            `${kind} is allowed in the 50-250m ring`);
+        }
+      });
+    } finally { Difficulty.setMode(prevMode); }
   });
 
   test('home fauna: chicken suppression during guided lessons lifts without replacing the animal', () => {

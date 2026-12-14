@@ -1,6 +1,6 @@
 (function () {
-  test('unified conditions: exactly 6 crisp player states, with aliases and dropped 1-offs', () => {
-    assert.eq(Object.keys(Conditions.DEFINITIONS).join(','), 'burning,poison,frozen,paralysis,pinned,blinded');
+  test('unified conditions: 7 canonical player states, with aliases and dropped 1-offs', () => {
+    assert.eq(Object.keys(Conditions.DEFINITIONS).join(','), 'burning,poison,confused,frozen,paralysis,pinned,blinded');
     // Legacy aliases fold cleanly onto canonical states.
     const save = { energy: 100 };
     assert.truthy(Conditions.apply(save, 'jellyfish_stun'));
@@ -23,7 +23,7 @@
     assert.eq(ven.conditions.poison.remainingMs, 80000);
 
     // Dropped 1-off conditions refuse apply and strip on normalize.
-    for (const dropped of ['slime_form', 'mute', 'confused']) {
+    for (const dropped of ['slime_form', 'mute']) {
       const s = { energy: 100, conditions: { [dropped]: { remainingMs: 5000 } } };
       Conditions.normalize(s);
       assert.eq(Object.keys(s.conditions).length, 0, `${dropped} stripped on normalize`);
@@ -32,6 +32,11 @@
     assert.falsy(Conditions.spellsBlocked({ energy: 100 }));
     assert.falsy(Conditions.meleeOnly({ energy: 100 }));
     assert.eq(Conditions.confusionSteering({ energy: 100 }), 0);
+    const confSave = { energy: 100 };
+    assert.truthy(Conditions.apply(confSave, 'confused'));
+    assert.eq(Conditions.confusionSteering(confSave), 0.5);
+    assert.truthy(Conditions.cure(confSave, 'confused'));
+    assert.eq(Conditions.confusionSteering(confSave), 0);
 
     // Legacy save normalization migrates venom, jellyfish_stun and petrified.
     const legacy = { conditions: { venom: { remainingMs: 15000 }, jellyfish_stun: { remainingMs: 4000 }, petrified: { remainingMs: 5000 } } };
@@ -119,7 +124,7 @@
     // Burning and poison are the `stack` rows and paralysis the `hold` row
     // (condition_repeat.test.js); contact with fire (`stack: false`) takes
     // this top-up rule, so burning stays in the sweep that way.
-    for (const id of ['frozen', 'pinned', 'blinded', 'burning']) {
+    for (const id of ['confused', 'frozen', 'pinned', 'blinded', 'burning']) {
       const def = Conditions.DEFINITIONS[id];
       // Each later hit lands past the one-dose-a-second window.
       const hit = (now) => Conditions.apply(save, id, now, id === 'burning' ? { stack: false } : {});

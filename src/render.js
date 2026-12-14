@@ -1757,8 +1757,8 @@ Render.variantTintColor = function variantTintColor(entry, ix, iy) {
     const color=ZoneVariants.materials[materials[0]?.[0]]?.color || row.lampGlow;
     return /^#[0-9a-f]{6}$/i.test(color || '') ? parseInt(color.slice(1),16) : null;
   }
-  const index=entry.streetIndex;
-  if (!index || typeof StreetVariants==='undefined') return null;
+  const index=typeof StreetVariants!=='undefined'?StreetVariants.indexFor(entry):null;
+  if (!index) return null;
   let cached=_variantTintOwners.get(index);
   if (!cached || cached.N!==N || cached.lines!==index.lines || cached.dressingLines!==index.dressingLines) {
     cached={N,lines:index.lines,dressingLines:index.dressingLines,owner:StreetVariants.variantOwner(index,N)};

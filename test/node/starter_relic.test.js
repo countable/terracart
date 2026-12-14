@@ -331,8 +331,10 @@
     assert.eq(supplies.length, 3, 'all three supply stops seated');
     assert.truthy(chest, 'and the relic chest at the end');
     assert.eq(entry.objects.filter(o => o.crate).length, 3, 'each supply has its own crate');
-    const materials = entry.objects.filter(o => o.kind === 'groundstack');
-    assert.eq(materials.length, 0, 'no loose starter materials');
+    const materials = entry.objects.filter(o => o.kind === 'groundstack' && !/^starter_stick_/.test(String(o.id || '')));
+    assert.eq(materials.length, 0, 'no loose starter materials beyond the firepit stick');
+    const stick = entry.objects.find(o => o.kind === 'groundstack' && /^starter_stick_/.test(String(o.id || '')));
+    assert.truthy(stick && stick.itemId === 'wood' && stick.qty === 1, 'one nearby stick (1 Wood) to rekindle the firepit');
     for (const id of ['rubble', 'wood']) {
       assert.eq(supplies.filter(o => o.fixedLoot.id === id).reduce((sum, o) => sum + o.fixedLoot.qty, 0), 9, `nine ${id} in total`);
     }
@@ -573,6 +575,66 @@
         const again = (rebuilt.wildplants || []).filter(w => w.crop === 'flint');
         assert.eq(again.length, 1, `${mode}: rebuild keeps one flint`);
         assert.eq(`${again[0].id}@${again[0].x},${again[0].y}`, `${f.id}@${f.x},${f.y}`, `${mode}: deterministic seat`);
+      }
+    } finally { Difficulty.setMode(previous); }
+  });
+
+  test('starter firepit: cold firepit and nearby stick spawn in viewport and rekindle without flint', () => {
+    const previous = Difficulty.mode();
+    try {
+      for (const mode of Difficulty.ORDER) {
+        Difficulty.setMode(mode);
+        const entry = srEntry();
+        const scene = srTrailScene();
+        if (mode === 'hard') Quests.starterSkipAll(scene.save);
+        scene._provisionStarterHome = function (e, tx, ty, sx, sy, used) {
+          return Starter.provisionStarterHome(this, e, tx, ty, sx, sy, used);
+        };
+        scene._starterHomeStream = function (e, rec) { return Starter.starterHomeStream(this, e, rec); };
+        scene._starterHomeObject = function (rec) { return Starter.starterHomeObject(this, rec); };
+        scene._starterHomeWildplant = function (rec) { return Starter.starterHomeWildplant(this, rec); };
+        placeStarterTrail.call(scene, entry, 0, 0);
+        Starter.stripStarterCrates(scene, entry);
+
+        const pit = scene.save.homeFirepit;
+        assert.truthy(pit, `${mode}: cold starting firepit placed on save`);
+        assert.lte(srDist(pit), 4, `${mode}: firepit sits inside the viewport`);
+
+        const stick = entry.objects.find(o => o.id === 'starter_stick_0_0');
+        assert.truthy(stick, `${mode}: nearby stick survives crate strip`);
+        assert.eq(stick.kind, 'groundstack');
+        assert.eq(stick.itemId, 'wood');
+        assert.eq(stick.qty, 1);
+        assert.lte(srDist(stick), 4, `${mode}: stick sits inside the viewport`);
+        assert.truthy(HomeVariant.isCurated(scene, stick), `${mode}: stick survives HomeVariant clearing`);
+        assert.falsy(stick.x === pit.x && stick.y === pit.y, `${mode}: stick and firepit hold separate cells`);
+
+        // Rebuild keeps the stick on the same cell and preserves the firepit.
+        const rebuilt = srEntry();
+        placeStarterTrail.call(scene, rebuilt, 0, 0);
+        Starter.stripStarterCrates(scene, rebuilt);
+        const stickAgain = rebuilt.objects.find(o => o.id === 'starter_stick_0_0');
+        assert.truthy(stickAgain && stickAgain.x === stick.x && stickAgain.y === stick.y,
+          `${mode}: rebuild places stick deterministically`);
+
+        // Picking up Wood relights the cold firepit without flint, while new fires still need flint.
+        const firepitHandler = TAP_HANDLERS.find(h => h.name === 'firepit');
+        const lightFireHandler = TAP_HANDLERS.find(h => h.name === 'light-fire');
+        scene.save.inv = [{ id: 'wood', count: 1 }];
+        scene.save.selSlot = 0;
+        scene.save.fires = [];
+        const pitCtx = {
+          scene, save: scene.save, cwmx: pit.x, cwmy: pit.y, sx: 0, sy: 0,
+          cellKey: 'pit', cell: { type: T.GRASS, underRoad: false },
+          dirty: false,
+        };
+        scene.buildInventoryDOM = () => {};
+        scene.flash = () => {};
+        scene._storySplashOnce = () => {};
+        assert.falsy(lightFireHandler.try({ ...pitCtx, cwmx: pit.x + CELL_M * 3 }), 'new fires still require flint');
+        assert.truthy(firepitHandler.try(pitCtx), `${mode}: wood relights cold firepit without flint`);
+        assert.eq(scene.save.fires.length, 1, `${mode}: fire lit on pit`);
+        assert.eq(scene.save.inv.length, 0, `${mode}: one wood consumed`);
       }
     } finally { Difficulty.setMode(previous); }
   });

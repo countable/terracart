@@ -75,11 +75,12 @@
     const home = scene?._starterTrailAnchor?.() || HomeArea.startPosition(scene);
     return home && Number.isFinite(home.x) && Number.isFinite(home.y) ? home : null;
   }
-  // The first Home circle admits chickens and one wild deer. This is a
-  // per-player overlay: generated identities, positions and RNG stay intact.
-  // A deer the hard-mode pump DISPATCHED at the garden (`pest_deer_` ids,
-  // scene_creatures.js) takes the slot over any other: it was sent for the
-  // crops, and hiding it left Home's garden with no raider at all.
+  // The first Home circle admits chickens (after guided lessons) and weak
+  // pests (crows, ravens, and one wild deer). This is a per-player overlay:
+  // generated identities, positions and RNG stay intact. A deer the hard-mode
+  // pump DISPATCHED at the garden (`pest_deer_` ids, scene_creatures.js) takes
+  // the slot over any other: it was sent for the crops, and hiding it left
+  // Home's garden with no raider at all.
   const HOME_FAUNA_RADIUS_M = root.EnemyRoster.SURFACE_TIERS[0].maxDistance;
   function homeFaunaAnchor(scene) {
     return (scene?.depth || 0) === 0 ? homeAnchor(scene) : null;
@@ -107,7 +108,9 @@
     // wait too, so a biome roll cannot introduce catching ahead of that beat.
     const lessons = root.Difficulty?.get?.().tutorial && typeof Quests !== 'undefined'
       && !Quests.starterAllDone(scene.save);
-    return (kind === 'chicken' && !lessons) || (kind === 'deer' && c.id === scene._homeFaunaDeerId);
+    return (kind === 'chicken' && !lessons)
+      || kind === 'crow' || kind === 'raven'
+      || (kind === 'deer' && c.id === scene._homeFaunaDeerId);
   }
   // Keep the deer candidate references while tile membership is unchanged.
   // Runtime additions append, removals change length/array, and species are

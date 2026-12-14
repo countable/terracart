@@ -229,3 +229,32 @@ test('Home ownership: runtime Nexus hazards and harvest reactions yield without 
     if (previous) WorldGen.tileCache.set(key, previous); else WorldGen.tileCache.delete(key);
   }
 });
+
+test('Home ownership: minor road variant names, taps and ground fills yield inside 50m Home while staying active outside', () => {
+  const N = 20, cellM = 10, edge = N * cellM;
+  const variantId = 'haunted_forest_path', code = StreetVariants.VARIANT_BY_ID[variantId].code;
+  const baseGrid = new Uint8Array(N * N).fill(WorldGen.T.GRASS);
+  const roadLine = [{ x: 0, y: 2048 }, { x: 4096, y: 2048 }];
+  const rec = { fi: 0, li: 0, line: roadLine, lineKey: '0:0', key: 'road_0', variant: variantId, halfW: 3, size: 'path', tags: { highway: 'footway' } };
+  const e = {
+    depth: 0, tileEdgeM: edge, cellsPerEdge: N,
+    grid: baseGrid.slice(), baseGrid,
+    streetArea: Object.assign(new Uint8Array(N * N).fill(1), { variants: new Uint8Array(N * N).fill(code) }),
+    streetAreaVariants: new Uint8Array(N * N).fill(code),
+    streetMarks: new Uint8Array(N * N).fill(code),
+    streetIndex: { extent: 4096, lines: [rec], dressingLines: [rec] },
+    layers: [{ name: 'transportation', extent: 4096, features: [{ type: 2, geom: [roadLine], tags: { highway: 'footway' } }] }],
+    objects: [], wildplants: [], creatures: [], _spawned: true,
+  };
+  const s = { depth: 0, tileEdgeM: edge, save: { starterCratesAt: { x: 50, y: 100 } } };
+  HomeVariant.apply(s, e, 0, 0);
+  // (5, 10) is inside the 50m Home circle; (18, 10) is 130m from anchor (outside 50m).
+  assert.eq(Render.roadInfluenceVariant(e, 5, 10, true), null, 'Home suppresses road influence variant');
+  assert.eq(Render.roadInfluenceGroundFamily(e, 5, 10), -1, 'Home suppresses road ground family');
+  assert.eq(StreetVariants.streetNameAt(e, 5, 10), null, 'Home suppresses themed street name lookup');
+  assert.eq(StreetVariants.roadAtPoint(e, 5.5, 10)?.row, null, 'Home suppresses themed road tap variant');
+  assert.eq(Render.roadInfluenceVariant(e, 18, 10, true)?.id, variantId, 'outside 50m keeps road influence variant');
+  assert.gte(Render.roadInfluenceGroundFamily(e, 18, 10), 0, 'outside 50m keeps road ground family');
+  assert.eq(StreetVariants.streetNameAt(e, 18, 10)?.id, variantId, 'outside 50m keeps themed street name');
+  assert.eq(StreetVariants.roadAtPoint(e, 18.5, 10)?.row?.id, variantId, 'outside 50m keeps themed road tap variant');
+});

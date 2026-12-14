@@ -230,11 +230,104 @@
 
     scene._trailDebug = `doorstep anchor(${spawnIX},${spawnIY}) tile ${tx}/${ty} supplies=${seated.length}/${STARTER_LOOT.length}`
       + (trail ? ' chest=ok' : ' chest=none');
+    placeStarterFirepit(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats);
     placeStarterFlint(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._carveStarterPlot(entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._provisionStarterHome(entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._scatterStarterStash(entry, tx, ty, spawnIX, spawnIY, usedSeats);
     scene._revealStarterTrail(entry, tx, ty, spawnIX, spawnIY);
+  }
+
+  // Starting cold firepit right beside spawn inside the viewport, plus a nearby
+  // stick (1 Wood) so the player can rekindle it immediately without flint.
+  function placeStarterFirepit(scene, entry, tx, ty, spawnIX, spawnIY, usedSeats) {
+    const grid = entry?.grid;
+    if (!grid || typeof WorldGen === 'undefined' || typeof HomeArea === 'undefined') return null;
+    const f = WorldGen.tileFrame(entry, tx, ty, scene.tileEdgeM);
+    const { N } = f;
+    entry.objects = entry.objects || [];
+    const occupied = WorldGen.occupiedIndexSet(f, entry.objects, entry.wildplants);
+    const spawnOpts = WorldGen.spawnOptsOf(entry, { occupied });
+    const hasCoords = typeof worldMetersToAbsCell === 'function'
+      && scene?.originPx && scene?.startWorldM && Number.isFinite(scene?.mPerPx);
+    const snapCell = (cx, cy) => {
+      const raw = f.centre(cx, cy);
+      if (!hasCoords) return raw;
+      const abs = worldMetersToAbsCell(scene, raw.x, raw.y);
+      return absCellCenterMeters(scene, abs.cellIX, abs.cellIY);
+    };
+    const cellKey = (cx, cy) => cx + ',' + cy;
+    const isBlocked = (t) => t === WorldGen.T.WATER || WorldGen.isBuildingTerrain(t)
+      || WorldGen.isCobbleTerrain(t) || t === WorldGen.T.PIER
+      || t === WorldGen.T.CAVE_FLOOR || t === WorldGen.T.CAVE_WALL;
+    const isOpenGround = (cx, cy) => {
+      if (!f.inTile(cx, cy)) return false;
+      const t = grid[cy * N + cx];
+      if (isBlocked(t) || occupied.has(cy * N + cx) || usedSeats?.has(cellKey(cx, cy))) return false;
+      return WorldGen.isSpawnCell(grid, N, N, cx, cy, spawnOpts, 'minor');
+    };
+    const visibleR = Math.max(2, Math.floor(VIEW_CELLS / 2) - 1);
+
+    let pitCell = null;
+    const existingPit = scene.save?.homeFirepit;
+    if (existingPit && Number.isFinite(existingPit.x) && Number.isFinite(existingPit.y)) {
+      const pc = f.cellOf(existingPit.x, existingPit.y);
+      if (f.inTile(pc.ix, pc.iy)) {
+        pitCell = { cx: pc.ix, cy: pc.iy };
+        occupied.add(pc.iy * N + pc.ix);
+        usedSeats?.add(cellKey(pc.ix, pc.iy));
+      }
+    } else if (!scene.save?.starterShopId) {
+      const prefX = spawnIX + HomeArea.FIREPIT_OFFSET.dx;
+      const prefY = spawnIY + HomeArea.FIREPIT_OFFSET.dy;
+      if (isOpenGround(prefX, prefY)) {
+        pitCell = { cx: prefX, cy: prefY };
+      } else {
+        let bestD2 = Infinity;
+        WorldGen.ringCells(spawnIX, spawnIY, 1, visibleR, (cx, cy) => {
+          if (!isOpenGround(cx, cy)) return null;
+          const d2 = (cx - spawnIX) ** 2 + (cy - spawnIY) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; pitCell = { cx, cy }; }
+          return null;
+        });
+      }
+      if (pitCell) {
+        const pitAt = snapCell(pitCell.cx, pitCell.cy);
+        scene.save.homeFirepit = { x: pitAt.x, y: pitAt.y };
+        if (typeof persistSave === 'function') persistSave(scene.save);
+        occupied.add(pitCell.cy * N + pitCell.cx);
+        usedSeats?.add(cellKey(pitCell.cx, pitCell.cy));
+      }
+    }
+
+    const stickId = `starter_stick_${tx}_${ty}`;
+    if (!entry.objects.some(o => o.id === stickId)) {
+      let stickCell = null;
+      const isStickCell = (cx, cy) => !HomeArea.inFooting(cx - spawnIX, cy - spawnIY) && isOpenGround(cx, cy);
+      if (pitCell) {
+        for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+          const cx = pitCell.cx + dx, cy = pitCell.cy + dy;
+          if (isStickCell(cx, cy)) { stickCell = { cx, cy }; break; }
+        }
+      }
+      if (!stickCell) {
+        let bestD2 = Infinity;
+        WorldGen.ringCells(spawnIX, spawnIY, 1, visibleR, (cx, cy) => {
+          if (!isStickCell(cx, cy)) return null;
+          const d2 = (cx - spawnIX) ** 2 + (cy - spawnIY) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; stickCell = { cx, cy }; }
+          return null;
+        });
+      }
+      if (stickCell) {
+        const stickAt = snapCell(stickCell.cx, stickCell.cy);
+        entry.objects.push(WorldGen.makeObject('groundstack', stickAt.x, stickAt.y, stickId,
+          { itemId: 'wood', qty: 1, _synthetic: true }));
+        occupied.add(stickCell.cy * N + stickCell.cx);
+        usedSeats?.add(cellKey(stickCell.cx, stickCell.cy));
+      }
+    }
+    return scene.save?.homeFirepit || null;
   }
 
   // One guaranteed flint nodule on the ground ~40 m (HomeArea.STARTER_FLINT_M)

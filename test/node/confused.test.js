@@ -5,12 +5,16 @@
     return { save: { energy: 100, conditions: {} }, playerM: { x: 0, y: 0 }, startWorldM: { x: 0, y: 0 },
       cellM: 5, _targetM: { x: 1000, y: 1000 }, gpsM: { x: 2000, y: 2000 }, _cellBlocked: () => false, _playDirected() {} };
   }
-  test('confused: retired from the 6 unified player conditions and stripped on normalize', () => {
+  test('confused: active canonical condition with steering takeover and cure', () => {
     const save = { energy: 100, conditions: { confused: { remainingMs: 20000 } } };
     Conditions.normalize(save);
-    assert.falsy(Conditions.active(save, 'confused'));
-    assert.falsy(Conditions.apply(save, 'confused'));
-    assert.eq(Conditions.confusionSteering(save), 0);
+    assert.truthy(Conditions.active(save, 'confused'));
+    assert.eq(Conditions.confusionSteering(save), 1);
+    const fresh = { energy: 100 };
+    assert.truthy(Conditions.apply(fresh, 'confused'));
+    assert.eq(Conditions.confusionSteering(fresh), 0.5);
+    assert.truthy(Conditions.cure(fresh, 'confused'));
+    assert.eq(Conditions.confusionSteering(fresh), 0);
   });
   test('obstacle balance: Slowed is contextual', () => {
     const balanced = body();

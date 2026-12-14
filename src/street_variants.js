@@ -911,8 +911,13 @@
   // line whose band and verge reach it.
   const _ownerByIndex = new WeakMap();
   function streetNameAt(entry, ix, iy) {
+    const N = entry?.cellsPerEdge;
+    if ((entry?.depth || 0) === 0 && !entry?._homeVariantGenerating && N > 0 && ix >= 0 && iy >= 0 && ix < N && iy < N) {
+      const i = iy * N + ix;
+      if (entry.homeVariant?.[i] || entry.variantDiscarded?.[i]) return null;
+    }
     const row = streetStoryAt(entry, ix, iy);
-    const idx = entry?.streetIndex, N = entry?.cellsPerEdge;
+    const idx = indexFor(entry);
     if (row || !idx?.dressingLines || !(N > 0) || ix < 0 || iy < 0 || ix >= N || iy >= N) return row;
     let cached = _ownerByIndex.get(idx);
     if (!cached || cached.N !== N) _ownerByIndex.set(idx, cached = { N, at: variantOwner(idx, N) });
@@ -959,8 +964,13 @@
     }
     if (!hit) return null;
     let row = roadStoryFor({ tags: hit.tags });
-    const idx = entry.streetIndex;
-    if (!row && idx?.dressingLines) {
+    const idx = indexFor(entry);
+    const cix = Math.max(0, Math.min(N - 1, Math.floor(fx)));
+    const ciy = Math.max(0, Math.min(N - 1, Math.floor(fy)));
+    const homeCleared = (entry?.depth || 0) === 0 && !entry?._homeVariantGenerating
+      && (entry.homeVariant?.[ciy * N + cix] || entry.variantDiscarded?.[ciy * N + cix]
+        || idx?.homeCoverage?.[ciy * N + cix]);
+    if (!row && !homeCleared && idx?.dressingLines) {
       // A dressing section is cut from the hit's own way: the same feature
       // (fi, the index's own), or — a path rebuilt from several fragments —
       // a band of the hit's width whose centreline agrees with it at the

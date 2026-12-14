@@ -17,6 +17,8 @@
   //               never under energyLoss.
   //   poison    — snake, purple slime, or folded venom: 1 energy every 2 s (stacks
   //               to 2× dose, up to 120 s). Antidote or Elixir draws it out.
+  //   confused  — steps wander off course and spell targets wander along the
+  //               facing (steeringTakeoverMs: 20 s, up to 60 s).
   //   frozen    — half movement and attack speed for 10 s; topped up on repeat.
   //   paralysis — holds movement and attacks (absorbs jellyfish stun & petrify);
   //               refuses repeats while active and for recoverMs after.
@@ -29,6 +31,8 @@
     poison: Object.freeze({ icon: 'poison', durationMs: 60000, maxDurationMs: 120000, intervalMs: 2000, energyLoss: 1,
       repeat: Object.freeze({ mode: 'stack', capMul: 2 }),
       label: 'Poison', tint: 0x9fdc8c, flicker: false, ink: '#d9b1ff', bg: '#22132ee8' }),
+    confused: Object.freeze({ icon: 'confused', durationMs: 10000, maxDurationMs: 60000, steeringTakeoverMs: 20000, turnRadS: 0.3,
+      label: 'Confused', tint: 0xc68ee8, flicker: false, ink: '#e8c2ff', bg: '#321b40e8' }),
     frozen: Object.freeze({ icon: 'frozen', durationMs: 10000, moveSpeedMul: 0.5, attackSpeedMul: 0.5,
       label: 'Frozen', tint: FROZEN_TINT, flicker: false, ink: '#' + FROZEN_TINT.toString(16).padStart(6, '0'), bg: '#102a3ae8' }),
     paralysis: Object.freeze({ icon: 'paralysis', durationMs: 5000, maxDurationMs: 6000, blocksMovement: true, blocksAttacks: true,
@@ -68,7 +72,9 @@
     return save.conditions;
   }
   function active(save, id) { return (save?.conditions?.[canonicalId(id)]?.remainingMs || 0) > 0; }
-  function confusionSteering() { return 0; }
+  function confusionSteering(save) {
+    return Math.max(0, Math.min(1, (save?.conditions?.confused?.remainingMs || 0) / DEFINITIONS.confused.steeringTakeoverMs));
+  }
   const hasFlag = (save, flag) => Object.entries(DEFINITIONS).some(([id, def]) => def[flag] && active(save, id));
   const productOf = (save, field, invert = false) => {
     let mul = 1;
@@ -328,6 +334,7 @@
     const rules = {
       burning: `You lose ${d.energyLoss} energy every ${shortDuration(d.intervalMs)}, and more the longer you stay in the fire. Get out of the flames.`,
       poison: `You lose ${d.energyLoss} energy every ${shortDuration(d.intervalMs)}.`,
+      confused: 'Your steps wander off course.',
       frozen: `You move and attack at ${half(d.moveSpeedMul)} speed.`,
       paralysis: "You can't move or attack.",
       pinned: "A trap's jaws hold you in place.",

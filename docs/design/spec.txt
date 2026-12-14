@@ -150,6 +150,10 @@ ONBOARDING (the first session)
    arrow are visible after Tori's greeting.
    Seeds come first along the trail. Seats avoid roads, occupied cells and
    Home's footing. Stable crate ids preserve opened state after relocation.
+   A cold starting firepit (`save.homeFirepit`) and a nearby stick (`1 Wood`
+   groundstack) also spawn right beside the player in the viewport so the fire
+   can be rekindled immediately without flint (flint at ~40 m is for lighting
+   new fires).
  - THE RELIC CHEST: one real treasure chest a screen from spawn, on a cell the
    anchor can walk to, holding ONE random wooden tool until the first road weapon is claimed — the only thing in the
    opening that hands out a TOOL. Derived from the frozen spawn anchor, so a
@@ -547,9 +551,10 @@ CREATURES
    Only simulated near the player. Domestic, wild and pest kinds; behaviour is a
    row of `SpriteLayout.CREATURE_BEHAVIOUR`.
  - Inside the surface Home circle (250 m from the starter anchor), wild
-   animals are limited to chickens and at most one living deer. Owned pets
-   are exempt. This is a per-save presence filter, including animals that
-   wander in; generated identities and positions are preserved.
+   animals are limited to chickens (after guided lessons) and weak pests:
+   crows, ravens, and at most one living deer. Owned pets are exempt. This is
+   a per-save presence filter, including animals that wander in; generated
+   identities and positions are preserved.
  - Giving a wild creature its favourite spends the food and immediately starts
    the catch wheel. A net speeds the wheel; the creature becomes a pet only
    when the attempt succeeds. There is no separate feeding preparation step.
