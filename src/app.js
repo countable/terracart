@@ -1998,22 +1998,36 @@ class MapScene extends Phaser.Scene {
     // street's story on the same step (a zone is the rarer place).
     const zone = (typeof Zones !== 'undefined') ? Zones.at(entry, lix, liy) : null;
     const zrow = (zone && Zones.inCore(zone)) ? Zones.ZONE_KINDS[zone.kind] : null;
+    const zKey = (zrow && zone.anchor?.key != null) ? zone.anchor.key : null;
+    let nexusChallenge = null;
+    if (zrow?.temple && zKey != null && zKey !== this._nexusZoneKeyHere && typeof Temples !== 'undefined') {
+      this._nexusZoneKeyHere = zKey;
+      const temple = Temples.templeForZone(zKey, WorldGen.tileCache);
+      nexusChallenge = temple ? Temples.challengeText(this.save, temple, { tileEdgeM: this.tileEdgeM, scene: this })?.text : null;
+      this._nexusChallengeShown = nexusChallenge ? { key: zKey, text: nexusChallenge } : null;
+    } else if (!zone || !Zones.inCore(zone)) {
+      this._nexusZoneKeyHere = null;
+      this._nexusChallengeShown = null;
+    }
     if (zrow && zrow.story !== this._zoneStoryHere) {
       this._zoneStoryHere = zrow.story;
       const seenZ = this.save.storySeen && this.save.storySeen[zrow.story];
       if (!seenZ) {
-        this._storySplashOnce(zrow.story, { art: zrow.art || zrow.story, title: zrow.title, body: zrow.body });
+        const body = nexusChallenge ? `${zrow.body}\n\n${nexusChallenge}` : zrow.body;
+        this._storySplashOnce(zrow.story, { art: zrow.art || zrow.story, title: zrow.title, body });
         return;
       }
       const lastZ = (this._streetFlashAt = this._streetFlashAt || {});
       const nowZ = performance.now();
       if (nowZ - (lastZ[zrow.story] || -Infinity) >= STREET_FLASH_GAP_MS) {
         lastZ[zrow.story] = nowZ;
-        say(zrow.flash);
+        say(nexusChallenge ? `${zrow.flash} ${nexusChallenge}` : zrow.flash);
+        nexusChallenge = null;
       }
     } else if (!zone) {
       this._zoneStoryHere = null;
     }
+    if (nexusChallenge) say(nexusChallenge);
     // THE STORY: which street is this?
     const row = StreetVariants.streetStoryAt(entry, lix, liy);
     if (!row) { this._streetStoryHere = null; return; }
@@ -3888,6 +3902,15 @@ class MapScene extends Phaser.Scene {
     if (!this._templeObserveAt || performance.now() - this._templeObserveAt >= 500) {
       this._templeObserveAt = performance.now();
       Temples.observe(this);
+      if ((this.depth || 0) === 0 && !this._dialogOpen?.() && this._nexusZoneKeyHere != null) {
+        const temple = Temples.templeForZone(this._nexusZoneKeyHere, WorldGen.tileCache);
+        const ch = temple ? Temples.challengeText(this.save, temple, { tileEdgeM: this.tileEdgeM, scene: this }) : null;
+        if (ch?.text && this._nexusChallengeShown?.text !== ch.text) {
+          this._nexusChallengeShown = { key: this._nexusZoneKeyHere, text: ch.text };
+          const ps = this.playerScreen ? this.playerScreen() : null;
+          this.flash(ch.text, ps ? ps.x : undefined, ps ? ps.y - ENERGY_POP_HEAD_PX - 22 : undefined);
+        }
+      }
     }
     // …and is the player standing in lava (the lava level only)?
     CaveHazards.tick(this, START_LAT);

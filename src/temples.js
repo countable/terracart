@@ -127,11 +127,28 @@
       hadEnemies: authored.size > 0 || !!save.temples?.[key]?.hadEnemies,
       reason: remaining.size ? `Defeat the park's remaining enemies (${remaining.size}) to awaken the temple.` : null };
   }
+  function templeForZone(key, cache = root.WorldGen?.tileCache) {
+    if (key == null || !cache) return null;
+    for (const entry of cache.values()) {
+      for (const o of derivedObjects(entry, '_temples', o => o.kind === 'temple')) {
+        if (sameZone({ key: zoneKey(o) }, key)) return o;
+      }
+    }
+    return null;
+  }
+  function challengeText(save, o, opts = {}) {
+    if (!o) return { text: null, state: null };
+    const state = status(save, o, opts);
+    if (state.active) return { text: null, state };
+    if (state.reason) return { text: state.reason, state };
+    if (!state.hadEnemies) return { text: 'Seek the hidden spirit in this park to awaken the shrine.', state };
+    return { text: null, state };
+  }
   function interact(ctx, o) {
     const { scene, save, sx, sy } = ctx;
-    const state = status(save, o, { tileEdgeM: scene.tileEdgeM, scene });
+    const { text, state } = challengeText(save, o, { tileEdgeM: scene.tileEdgeM, scene });
     if (!state.active) {
-      const body = state.reason || 'Seek the hidden spirit in this park to awaken the shrine.';
+      const body = text || 'Seek the hidden spirit in this park to awaken the shrine.';
       if (scene.showMessageModal) scene.showMessageModal({ title: 'The sleeping temple', body, kind: 'story' });
       else scene.flash('The temple is still asleep.', sx, sy);
       return true;
@@ -259,5 +276,5 @@
     }
     pending.delete(scene);
   }
-  root.Temples = { CONTEXT, STORY, SPIRIT_CONDITION, ENTRY_CONDITION, enemiesCondition, zoneKey, isActive, coverage, status, interact, complete, observe, hasPending, discoverSpirit };
+  root.Temples = { CONTEXT, STORY, SPIRIT_CONDITION, ENTRY_CONDITION, enemiesCondition, zoneKey, isActive, coverage, status, challengeText, templeForZone, interact, complete, observe, hasPending, discoverSpirit };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

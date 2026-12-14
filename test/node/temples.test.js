@@ -137,4 +137,31 @@
     assert.eq(Lighting.sourceKind({ save: {} }, temple), null);
     assert.eq(Lighting.sourceKind({ save: { temples: { park: { active: true } } } }, temple), 'temple');
   });
+  test('temple: challengeText reports coverage, enemy count, hidden spirit, and null when active', () => {
+    const oldCache = WorldGen.tileCache;
+    const entry = tile();
+    entry.objects = [temple];
+    entry.templeEnemySites = [
+      { id: 'foe1', kind: 'slime', x: 15, y: 15 },
+      { id: 'foe2', kind: 'slime', x: 16, y: 15 },
+    ];
+    WorldGen.tileCache = fixture(entry);
+    try {
+      assert.eq(Temples.templeForZone('park', WorldGen.tileCache), temple);
+      const save = { caught: [] };
+      const two = Temples.challengeText(save, temple, { tileEdgeM: 30 });
+      assert.eq(two.text, "Defeat the park's remaining enemies (2) to awaken the temple.");
+      save.caught.push('foe1');
+      const one = Temples.challengeText(save, temple, { tileEdgeM: 30 });
+      assert.eq(one.text, "Defeat the park's remaining enemies (1) to awaken the temple.");
+      entry.templeEnemySites = [];
+      const spirit = Temples.challengeText({ caught: [] }, temple, { tileEdgeM: 30 });
+      assert.eq(spirit.text, 'Seek the hidden spirit in this park to awaken the shrine.');
+      const active = Temples.challengeText({ temples: { park: { active: true } } }, temple, { tileEdgeM: 30 });
+      assert.eq(active.text, null);
+      entry._spawned = false;
+      const unexp = Temples.challengeText({ caught: [] }, temple, { tileEdgeM: 30 });
+      assert.eq(unexp.text, 'Explore the whole park before awakening its temple.');
+    } finally { WorldGen.tileCache = oldCache; }
+  });
 })();
