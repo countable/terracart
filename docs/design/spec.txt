@@ -800,52 +800,34 @@ ECONOMY (buying & selling)
  - currency = coins (`save.money`); a new save starts with zero coins
    (`STARTING_MONEY`) in every mode. Earn by selling, coin pickups, chests,
    bank deposits, deliveries and enemy bounties.
- - WRECK-HOUSE RESTORATION: every small house starts as a derelict WRECK with
-   no shop function. Repairing the first one opens a regular delivery house.
-   Restoring costs stone, on a ladder that climbs with houses already restored
-   (`items.js` `wreckRestoreQty`); other cards are priced by their rank
-   (`houses.js` `buildCost`) — a smithy in its tier's ore (`barForTier`),
-   a Magic Shop in its tier's gem (`gemForTier`), the rest in stone. The dialog's quote is exactly what is charged.
- - AFTER THE FIRST WRECK, THE PLAYER PICKS THE BUILDING: cards from ONE table,
-   `Houses.BUILD_OPTIONS`, unlocked by restore count (`STORY_RESTORES`): house,
-   blacksmith, shop, trader, turret, the pet shop, the book shop, the wizard
-   tower and his second tower. The OSM address does not determine the choice;
-   the Blacksmith card is SUGGESTED while the lane has no smithy, since the
-   wooden tools come from nowhere else. `Houses.restoreAs` freezes the pick
-   and is the ledger's one writer (CLAUDE.md).
-   THE PICK IS TWO STEPS (`app.js` `presentWreckRestoreModal`): first the
-   BUILDING TYPE (`Houses.buildTypes` — the whole catalogue,
-   `Houses.buildOptions`, grouped by `Houses.typeKey` in table order: the
-   House, the wizard's tower while offered, the smithy, each shop line, the
-   trader, the turret, the one-off shops), then — for a ranked type with
-   more than one rank open — the RANK; the House, an unranked card or a
-   sole-rank type restores straight off the type screen, and Back returns
-   to it. Every unlocked type is listed every time (no slots, no rotation);
-   a card the player has nothing like yet wears a NEW pill
-   (`Houses.isNewPick`). ANY NUMBER of a card may stand. A RANKED card (smithy, shop, trader) is one
-   per rank the ladder has unlocked, stamped in `save.shopTiers`. THE LADDER
-   CLIMBS BY MEMORIES, never by wrecks (`Shops.tierCap`: T2 at five
-   lifetime memories, a rank every `MEMORIES_PER_TIER`, T7 at thirty). A
-   RENOVATION PERMIT (`items.js` `renovation_permit`, a T4 supply) held at a
-   standing smithy, shop or trader raises it ONE rank (`Houses.renovateTo`
-   / `renovate`), only to a rank the ladder has opened and the line still
-   allows; a refusal says why on the map.
-   A SHOP is a THEMED market, one LINE at one rank, from `Shops.LINE_RULES`:
-   seed and supply to T3, the magic shop one per tier to T7, relic to T7;
-   there is no ore shop. The PET SHOP and the BOOK SHOP are one-offs
-   (`shops.js` `SOLO_LINES`): built once per save, outside that table.
-   THE MAGIC HAMMER (`houses.js` `HAMMER_ID`): spent on a restore,
-   the building comes up SHINY and sells at a standing discount for good
-   (`Houses.priceMul` — the one standing discount a building carries); a
-   shiny turret fights harder instead. A plain house takes no hammer
-   (`Houses.hammerTakes`).
-   Smithies and traders read their RANK off the same stamp (`shops.js`
-   `smithTier`, `traderTier`; older houses keep the derivations that raised
-   them): a smithy forges near its own rank; a trader's barter draws from
-   goods at its rank (`Shops.traderStock`). Every
-   ranked door wears its rarity badge (`Shops.shopTier`). A TURRET is a lone
-   castle tower on a house lot that fights on the castle turret lane. PLAIN
-   houses request deliveries through the first unlocked fort.
+ - WRECK-HOUSE RESTORATION & BUILDING UPGRADE TREE: every small house starts as a
+   derelict WRECK and requires a Hammer (`Gear.hasHammer`, both building repairs
+   and road repairs require it). Repairing any tier-9 wreck always restores it
+   into a plain House first (`Houses.restoreAs(..., 'plain')`), priced in stone
+   (`wreckRestoreQty`). Once a plain House receives its delivery
+   (`Delivery.isSatisfied`), its **Upgrade** tab (`Houses.UPGRADE_TREE`) unlocks
+   specialization branches:
+   `plain` -> `workshop` / `shop:supply` (Market) / `turret`;
+   `workshop` -> `blacksmith`;
+   `turret` -> `wizard`;
+   `shop:supply` -> `trader` / `shop:potion` (Magic Shop) / `shop:seed`;
+   `trader` -> `shop:relic` (Relic Shop);
+   `shop:potion` -> `bookshop`;
+   `shop:seed` -> `petshop`.
+   Any restored building can also upgrade its own rank (tier 1..max, scaling
+   within `Shops.tierCap` memories) using tier-appropriate stone, bars or gems
+   (`Houses.upgradeCost`) while holding the Hammer tool. Higher-tier plain
+   Houses gain +25% luxury per extra tier (`Furniture.luxuryOf`), and higher-tier
+   Turrets deal +50% damage per extra tier (`Combat.turretShot`). A
+   RENOVATION PERMIT (`items.js` `renovation_permit`, a T4 supply) acts as a
+   free-upgrade token on any building's Upgrade tab, waiving its material cost
+   (consumable `magic_hammer` is retired and migrates into `save.relics.hammer`).
+   SHINY SITES (`Houses.isShinyHouse`) grant 20% off shop prices (`Houses.priceMul`),
+   +50% plain house luxury, or double turret damage.
+   Smithies, Markets and Traders read their RANK off `save.shopTiers` (`shops.js`
+   `smithTier`, `traderTier`). Every ranked building shows an Upgrade tab on its
+   dialog alongside its main tab. PLAIN houses request deliveries through the
+   first unlocked fort.
  - FORTS start SEALED; a one-time stack of wood, rising across forts, opens
    one (`houses.js` `FORT_UNLOCK_WOOD_START`). The first unlocked fort takes
    household deliveries. Each subsequent fort runs a SLOT
@@ -910,7 +892,7 @@ ECONOMY (buying & selling)
    finds, never on the seed rotation (`BUY_LIST`).
  - SELL: only at the player's HOME, at one flat rate (`items.js`
    `trailerSellPrice`; less on hard). NO RELIC BENDS A PRICE (Oct 2026; the
-   Sword and Bow used to): standing discounts come only from the hammer or a
+   Sword and Bow used to): standing discounts come only from a Shiny Site or a
    carried guild badge.
  - ROADSIDE STANDS (`loot.js` `produceStandFor`) sell BELOW the listed price —
    a producer selling its own goods — but A STAND MUST NEVER BE AN ARBITRAGE
@@ -932,6 +914,9 @@ GEAR: RELICS & ARMOR
  - GEAR REWARDS from any source: an upgrade auto-equips; a non-upgrade is
    cashed out. Always shown in a reward modal.
  - RELIC SLOTS (`items.js` `RELIC_DEFS`):
+     hammer — gates building and road repairs and building upgrades (`KeyItems`
+              places a deterministic Hammer chest on the 200 m ring and swaps
+              in as a 5th-roll pity prize on non-quest treasure rolls if still unowned)
      pick / axe — speed their work, cheapen it, and meet the tool gates; the
               axe also raises the acorn chance (CHOPPING)
      hoe    — cheaper tilling and the bed's produce QUALITY (FARMING)
@@ -944,11 +929,12 @@ GEAR: RELICS & ARMOR
    `unique_relic`, effects in `UNIQUE_JEWELRY`), carried rather than worn in a
    tiered slot. Tier luck is the wizard's Keen Eye, not a ring.
  - ARMOUR SLOTS (helmet / chest / legs / boots, `ARMOR_DEFS`) SOAK blows (see
-   ENERGY & FOOD). Boots also blunt traps and set stick-walking pace and cost.
- - STICK WALKING: the movement stick is ALWAYS on screen — no relic and no
-   separate mode. It walks the body itself somewhere other than the GPS
-   target; the distance is banked as an offset, so each new fix targets GPS +
-   offset and ground covered by hand survives it. A GPS jump big enough to be
+   ENERGY & FOOD). Boots also unlock ghost/stick walking (at 300 m of explored
+   unique road cells, `Trail.recordExploredCell`) and set its pace and cost.
+ - STICK WALKING: the movement stick unlocks once Boots are owned (or in
+   Sandbox). It walks the body itself somewhere other than the GPS target;
+   the distance is banked as an offset, so each new fix targets GPS + offset
+   and ground covered by hand survives it. A GPS jump big enough to be
    a relocation (`app.js` `GPS_SNAP_M`) places the body on the fix outright.
    Underground the body always mines its way over. Walking WITH the GPS is
    free — that's you actually walking. Stick walking costs energy per cell and

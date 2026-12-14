@@ -1552,7 +1552,8 @@ Higher-priority placements and their access space take precedence in this order:
    variant with compact sections up to 250 m. Per street key in a tile, six
    stacks target 30 breakable barrels. Fragments share that decoration budget;
    blocked seats reduce the count. Goblin runts use the regular density and
-   pack rows described above, independently of the barrel stacks.
+   pack rows described above (`LAND_ENEMY_MUL = 2.4`, Adventure `lairGuardMax = 4`,
+   and `streetGangShown = [0, 1, 1, 2, 2, 3]`), independently of the barrel stacks.
    Berry Lane (a Small-road row) and Berry Trail (a path row) line both
    verges with bushes of every kind (`BERRY_LANE_BUSHES`: shrubs, berry and
    poisonberry bushes, and occasional brambles), one sample a
