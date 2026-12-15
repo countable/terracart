@@ -1974,19 +1974,7 @@ class MapScene extends Phaser.Scene {
     if (!(N > 0) || lix < 0 || liy < 0 || lix >= N || liy >= N) return;
     const i = liy * N + lix;
     if (entry.grid && (WorldGen.isRoadTerrain(entry.grid[i]) || entry.grid[i] === TERRAIN.PATH || !!(entry.roadMask?.[i]))) {
-      const explored = Trail.recordExploredCell(this.save, key, this.cellM);
-      if (explored.unlockedBoots) {
-        Gear.equip(this.save, 'armor', 'boots', 1);
-        this.markRelicsDirty?.();
-        this.syncMovePad();
-        Rewards.present(this, { kind: 'armor', slot: 'boots', tier: 1 }, {
-          extra: {
-            header: 'Road Discovery',
-            sub: 'You explored 300m of road and found Wood Boots! You can now ghost-walk using the movement stick.',
-          },
-        });
-        persistSave(this.save);
-      }
+      Trail.recordExploredCell(this.save, key, this.cellM);
     }
     const ps = this.playerScreen ? this.playerScreen() : null;
     const say = (msg) => this.flash(msg, ps ? ps.x : undefined,

@@ -331,8 +331,10 @@
     assert.eq(supplies.length, 3, 'all three supply stops seated');
     assert.truthy(chest, 'and the relic chest at the end');
     assert.eq(entry.objects.filter(o => o.crate).length, 3, 'each supply has its own crate');
-    const materials = entry.objects.filter(o => o.kind === 'groundstack' && !/^starter_stick_/.test(String(o.id || '')));
-    assert.eq(materials.length, 0, 'no loose starter materials beyond the firepit stick');
+    const materials = entry.objects.filter(o => o.kind === 'groundstack' && !/^starter_(stick|spears)_/.test(String(o.id || '')));
+    assert.eq(materials.length, 0, 'no loose starter materials beyond the firepit stick and starter spears');
+    const spears = entry.objects.find(o => o.kind === 'groundstack' && /^starter_spears_/.test(String(o.id || '')));
+    assert.truthy(spears && spears.itemId === 'throwing_spear' && spears.qty === 5, 'five Throwing Spears in Ring 1');
     const stick = entry.objects.find(o => o.kind === 'groundstack' && /^starter_stick_/.test(String(o.id || '')));
     assert.truthy(stick && stick.itemId === 'wood' && stick.qty === 1, 'one nearby stick (1 Wood) to rekindle the firepit');
     for (const id of ['rubble', 'wood']) {
@@ -704,5 +706,67 @@
       fixedLoot: { id: 'wood', qty: 9 } };
     assert.eq(runInteractable(makeCtx(scene, save), o), true, 'tap consumed');
     assert.eq(scene.invCount('wood'), 9, 'nine wood, as the crate promises');
+  });
+
+  test('starter ring placers: Hammer chest (~55m), Throwing Spears (~75m), and Golden Drake (~155m)', () => {
+    const previous = Difficulty.mode();
+    const cache = WorldGen.tileCacheFor(0), prevCache = [...cache];
+    cache.clear();
+    const N = 120, CELL = 7, EDGE = N * CELL;
+    const anchor = { x: 60 * CELL, y: 60 * CELL };
+    const entry = {
+      cellsPerEdge: N, tileEdgeM: EDGE,
+      grid: new Uint8Array(N * N).fill(WorldGen.T.GRASS),
+      objects: [], wildplants: [], creatures: [], _spawned: true,
+    };
+    entry._spawnOpts = WorldGen.spawnOptsOf(entry);
+    cache.set(WorldGen.tileKey(0, 0), entry);
+    const scene = {
+      save: { starterCratesAt: { ...anchor }, caught: [] },
+      tileEdgeM: EDGE, cellM: CELL, depth: 0,
+      _starterTrailAnchor() { return this.save.starterCratesAt; },
+    };
+    try {
+      const chest = Starter.placeHammerChest(scene, entry, 0, 0);
+      assert.truthy(chest, 'Hammer chest placed');
+      assert.eq(chest.keyItemId, 'hammer');
+      const chestD = Math.hypot(chest.x - anchor.x, chest.y - anchor.y);
+      assert.inRange(chestD, 45, 70, 'Hammer chest sits on the ~55m Ring 1 band');
+      assert.truthy(HomeVariant.isCurated(scene, chest), 'Hammer chest survives HomeVariant clearing');
+
+      const spears = Starter.placeStarterSpears(scene, entry, 0, 0);
+      assert.truthy(spears, 'Throwing Spears pile placed');
+      assert.eq(spears.kind, 'groundstack');
+      assert.eq(spears.itemId, 'throwing_spear');
+      assert.eq(spears.qty, 5);
+      const spearsD = Math.hypot(spears.x - anchor.x, spears.y - anchor.y);
+      assert.inRange(spearsD, 65, 90, 'Spears sit on the ~75m Ring 1 band');
+      assert.truthy(HomeVariant.isCurated(scene, spears), 'Spears survive HomeVariant clearing');
+
+      Difficulty.setMode('hard');
+      Starter.stripStarterCrates(scene, entry);
+      assert.truthy(entry.objects.some(o => o.id === spears.id), 'Hard mode preserves starter spears');
+
+      const drake = Starter.placeStarterRareDrake(scene, entry, 0, 0);
+      assert.truthy(drake, 'Golden Drake placed');
+      assert.eq(drake.kind, 'golden_drake');
+      assert.eq(drake.id, 'starter_golden_drake');
+      const row = EnemyRoster.get('golden_drake');
+      assert.eq(row.movement.pattern, 'flee');
+      assert.eq(row.attackType, 'none');
+      const drakeD = Math.hypot(drake.x - anchor.x, drake.y - anchor.y);
+      assert.inRange(drakeD, 140, 175, 'Golden Drake sits on the ~155m Ring 2 band');
+      assert.eq(EnemySpawns.homeDemoteKind('golden_drake', drakeD, scene, drake), 'golden_drake', 'exempt from demotion');
+      Difficulty.setMode('casual');
+      assert.truthy(EnemySpawns.modeShowsEnemy(drake), 'exempt from Casual 0.5x headcount');
+      assert.truthy(EnemySpawns.surfaceActive(scene, drake), 'Golden Drake active on Casual');
+
+      scene.save.caught.push('starter_golden_drake');
+      entry.creatures = [];
+      assert.eq(Starter.placeStarterRareDrake(scene, entry, 0, 0), null, 'caught Golden Drake stays gone');
+    } finally {
+      cache.clear(); for (const [k, v] of prevCache) cache.set(k, v);
+      Difficulty.setMode(previous);
+    }
   });
 })();

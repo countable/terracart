@@ -432,11 +432,20 @@
           assert.truthy(Combat.isEnemy(guard), 'the visible guard can be fought');
         }
         const ordinary = { kind: 'skeleton', lair: 'ordinary', lairX: CENTRE.x, lairY: CENTRE.y };
-        assert.falsy(EnemySpawns.surfaceActive(scene, ordinary), 'ambient guards still respect Home');
-        assert.falsy(EnemySpawns.surfaceActive(scene, { ...ordinary, castle: 'another-citadel' }),
+        const checkAt = mode === Difficulty.HARD ? { ...ordinary, lairX: CENTRE.x + 150 } : ordinary;
+        if (mode === Difficulty.HARD) {
+          assert.truthy(EnemySpawns.surfaceActive(scene, ordinary), 'hard: <100m ambient guard demotes rather than hiding');
+          assert.eq(ordinary.kind, 'goblin_runt');
+          assert.falsy(EnemySpawns.surfaceActive(scene, checkAt), 'hard: 100-250m enforces regular T1 band');
+        } else {
+          assert.falsy(EnemySpawns.surfaceActive(scene, checkAt), 'ambient guards still respect 0-100m Home sanctuary');
+        }
+        assert.falsy(EnemySpawns.surfaceActive(scene, { ...checkAt, castle: 'another-citadel' }),
           'accepting one castle never enables a different castle');
-        save.citadelBattles.citadel.startedAt = Date.now() - Houses.CITADEL_BATTLE_MS;
-        for (const guard of guards) assert.falsy(EnemySpawns.surfaceActive(scene, guard), 'expired battles lose the exception');
+        if (mode !== Difficulty.HARD) {
+          save.citadelBattles.citadel.startedAt = Date.now() - Houses.CITADEL_BATTLE_MS;
+          for (const guard of guards) assert.falsy(EnemySpawns.surfaceActive(scene, guard), 'expired battles lose the exception');
+        }
       }
     } finally { Difficulty.setMode(previous); }
   });

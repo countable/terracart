@@ -29,7 +29,7 @@
     assert.eq(KeyItems.checkPity(save, { source: 'chest', depth: 0, tier: 1 }), null, 'never grants a duplicate');
   });
 
-  test('key items: 200m hammer chest is placed deterministically, grants hammer once, then becomes regular T2 chest', () => {
+  test('key items: 55m hammer chest is placed deterministically, grants hammer once, then becomes regular T2 chest', () => {
     const N = 64, cellM = 7, edgeM = N * cellM;
     const entry = {
       cellsPerEdge: N, tileEdgeM: edgeM,
@@ -40,9 +40,9 @@
     const anchor = { x: 10, y: 10 };
     const scene = { tileEdgeM: edgeM, save: { starterCratesAt: anchor } };
     const chest = Starter.placeHammerChest(scene, entry, 0, 0);
-    assert.truthy(chest, 'hammer chest placed in 200m ring tile');
+    assert.truthy(chest, 'hammer chest placed in 55m Ring 1 tile');
     assert.eq(chest.keyItemId, 'hammer');
-    assert.inRange(Math.hypot(chest.x - anchor.x, chest.y - anchor.y), 175, 225);
+    assert.inRange(Math.hypot(chest.x - anchor.x, chest.y - anchor.y), 40, 75);
 
     const fresh = mkSave();
     const first = KeyItems.resolveDedicatedChest(fresh, chest);

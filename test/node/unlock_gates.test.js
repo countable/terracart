@@ -15,12 +15,27 @@
     assert.falsy(Trail.recordExploredCell(save, '0_0_0_1', 7).unlockedBoots);
     assert.eq(save.trail.exploredM, 294);
 
-    // Next new road cell crosses 300m -> unlocks Wood Boots.
+    // Next new road cell crosses 300m -> unlocks Wood Boots exploration flag.
     const crossed = Trail.recordExploredCell(save, '0_0_42_1', 7);
     assert.truthy(crossed.unlockedBoots);
     assert.eq(crossed.exploredM, 301);
     Gear.equip(save, 'armor', 'boots', 1);
     assert.truthy(Gear.hasBoots(save));
+  });
+
+  test('unlock gates: first road repair milestone guarantees Wood Boots', () => {
+    const first = Trail.firstWeaponChoices()[0];
+    const scene = Object.assign(new SceneStreets(), {
+      save: SaveState.defaults({ trail: { firstWeaponPending: true, prizes: 1 } }),
+      syncMovePad() {},
+      markRelicsDirty() {},
+      questEvent() {},
+    });
+    assert.falsy(Gear.hasBoots(scene.save));
+    scene._claimTrailReward(first);
+    assert.truthy(Gear.hasBoots(scene.save), 'first road repair milestone equips Wood Boots');
+    assert.eq(scene.save.armor.boots.tier, 1);
+    assert.truthy(scene._pendingMilestoneBoots);
   });
 
   test('unlock gates: hammer gates both road repair and building wreck repair, with legacy migration', () => {

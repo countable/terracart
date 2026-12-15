@@ -153,17 +153,27 @@ ONBOARDING (the first session)
    A cold starting firepit (`save.homeFirepit`) and a nearby stick (`1 Wood`
    groundstack) also spawn right beside the player in the viewport so the fire
    can be rekindled immediately without flint (flint at ~40 m is for lighting
-   new fires).
+   new fires). A pack of 5 Throwing Spears spawns at ~75 m inside Ring 1, and a
+   deterministic fleeing Golden Drake (`golden_drake`) spawns at ~155 m in
+   Ring 2.
  - THE RELIC CHEST: one real treasure chest a screen from spawn, on a cell the
    anchor can walk to, holding ONE random wooden tool until the first road weapon is claimed — the only thing in the
    opening that hands out a TOOL. Derived from the frozen spawn anchor, so a
    rebuild reproduces it; never a downgrade (`rarity.js`
    `reconcileRelicOffer`).
- - NO PESTS AT THE START UNTIL THE FIRST HARVEST (easy mode, `difficulty.js`
-   `pestAmnesty`): until `save.hasHarvested`, no pest is seated near the
-   starting anchor (`PEST_FREE_CELLS`). The opening is the stretch with no
-   weapon and an empty bag; a pest on the tutorial plot interrupts the ladder
-   rather than teaching a fight. A spawn rule, not a cull, baked at tile build.
+ - 3-RING STARTING AREA SAFETY & DEMOTION (`HomeVariant`, `EnemySpawns`):
+   - Casual & Adventure: `0–100 m` is an enemy-free sanctuary (ambient
+     wildlife/pests — crows, ravens, deer, chickens — clear only inside the
+     inner `50 m` doorstep circle and roam `50–250 m`). `100–250 m` demotes
+     hostile surface and lair/street foes to `slime`, `mini_slime`, or
+     `goblin_runt`. `250 m+` is the regular world. Legacy `pestAmnesty` and
+     `quietHomeM` are retired.
+   - Aaarrrggghhh (Hard): no enemy-free sanctuary (`HomeVariant` keeps
+     creatures in `0–100 m` alongside compass slimes). Hostiles in `0–100 m`
+     demote to `slime` / `mini_slime` / `goblin_runt`; `100 m+` uses the
+     regular tier bands.
+   - Golden Drake (`golden_drake`) and ambient wildlife are exempt from
+     sanctuary hiding and demotion in all modes.
 
 --------------------------------------------------------------------------------
 OPENING PROGRESSION: a deliberate first walk
@@ -191,10 +201,11 @@ OPENING PROGRESSION: a deliberate first walk
     chicken into view from outside the screen. Leave the player to discover
     feeding and catching through the existing animal interactions. Catching
     it is optional and never gates exploration or the first road reward.
- 5. FIRST ROAD REPAIR REWARD: CHOOSE A WEAPON. The player's first earned road
-    milestone offers exactly three fixed choices: a starting Sword, Bow or
-    Staff, at the starting tier (Wood). Grant only the selected weapon and
-    autoequip it through the normal equipment flow. The second road prize
+ 5. FIRST ROAD REPAIR REWARD: CHOOSE A WEAPON (+ GUARANTEED WOOD BOOTS). The
+    player's first earned road milestone offers exactly three fixed choices: a
+    starting Sword, Bow or Staff, at the starting tier (Wood). Claiming it
+    equips the chosen weapon AND guarantees tier-1 Wood Boots if not yet owned
+    (retiring the old 300 m road-explore Boots grant). The second road prize
     offers nine Throwing Spears, Wood Boots (or the lowest useful boot tier
     above what the player owns), and three Pairys. The player keeps one. If
     Frost Boots are already owned, their card uses the normal duplicate-gear
@@ -208,9 +219,8 @@ OPENING PROGRESSION: a deliberate first walk
     autoequip still work. This lets a player approach and catch a slime without
     killing it. Unequipping does not make enemies passive.
  6. A THIEF IN THE NEXT WRECK. Place an authored thief encounter in a wreck
-    just outside the enemy-safe region, on a reachable onward route. The wreck
-    respects both the 250 m starter-anchor exclusion and Easy’s 350 m guard
-    exclusion around the starting GPS location. Keep it out
+    outside the starting ring (`> 250 m` on Casual/Adventure, `> 100 m` and
+    `homeAllows('thief')` i.e. `>= 250 m` on Hard), on a reachable onward route. Keep it out
     of the gathering, crop and Tilly lessons. Present it after the weapon
     choice so the player encounters danger with a way to respond. Reuse the
     ordinary thief's theft and combat behaviour; entering the wreck remains
@@ -919,9 +929,10 @@ GEAR: RELICS & ARMOR
  - GEAR REWARDS from any source: an upgrade auto-equips; a non-upgrade is
    cashed out. Always shown in a reward modal.
  - RELIC SLOTS (`items.js` `RELIC_DEFS`):
-     hammer — gates building and road repairs and building upgrades (`KeyItems`
-              places a deterministic Hammer chest on the 200 m ring and swaps
-              in as a 5th-roll pity prize on non-quest treasure rolls if still unowned)
+     hammer — gates building and road repairs and building upgrades (`Starter`
+              places a deterministic Hammer chest at ~55 m in Ring 1 and
+              `KeyItems` swaps it in as a 5th-roll pity prize on non-quest
+              treasure rolls if still unowned)
      pick / axe — speed their work, cheapen it, and meet the tool gates; the
               axe also raises the acorn chance (CHOPPING)
      hoe    — cheaper tilling and the bed's produce QUALITY (FARMING)
@@ -934,8 +945,8 @@ GEAR: RELICS & ARMOR
    `unique_relic`, effects in `UNIQUE_JEWELRY`), carried rather than worn in a
    tiered slot. Tier luck is the wizard's Keen Eye, not a ring.
  - ARMOUR SLOTS (helmet / chest / legs / boots, `ARMOR_DEFS`) SOAK blows (see
-   ENERGY & FOOD). Boots also unlock ghost/stick walking (at 300 m of explored
-   unique road cells, `Trail.recordExploredCell`) and set its pace and cost.
+   ENERGY & FOOD). Boots also unlock ghost/stick walking (guaranteed at tier 1
+   on the 1st road repair milestone) and set its pace and cost.
  - STICK WALKING: the movement stick unlocks once Boots are owned (or in
    Sandbox). It walks the body itself somewhere other than the GPS target;
    the distance is banked as an offset, so each new fix targets GPS + offset

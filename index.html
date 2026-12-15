@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-821f2f33';
+    window.__shellVersion = 'shell-c2caec64';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=d7df072b" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=11b989cd" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -3279,13 +3279,13 @@
   <script src="vendor/phaser.js?v=3fa1b12c"></script>
   <script src="src/phaser_canvas_texture.js?v=1d49fb75"></script>
   <script src="src/mvt.js?v=095a5150"></script>
-  <script src="src/enemy_roster.js?v=4da0547f"></script>
+  <script src="src/enemy_roster.js?v=4068ebc8"></script>
 
-  <script src="src/enemy_spawns.js?v=d0a29bd8"></script>
+  <script src="src/enemy_spawns.js?v=54615288"></script>
   <script src="src/spawn_pipeline.js?v=6585a6cb"></script>
   <script src="src/creature_spawns.js?v=9f174af7"></script>
   <script src="src/enemy_habitats.js?v=aa51cb59"></script>
-  <script src="src/difficulty.js?v=ef77d90f"></script>
+  <script src="src/difficulty.js?v=7117d910"></script>
   <script src="src/util.js?v=5c1f88f8"></script>
   <script src="src/polygon_geometry.js?v=ae0da84b"></script>
   <script src="src/particles.js?v=139210f6"></script>
@@ -3308,7 +3308,7 @@
   <script src="src/placed_floor.js?v=1230ad57"></script>
   <script src="src/campfires.js?v=de1dbe54"></script>
   <script src="src/home.js?v=acb33d0d"></script>
-  <script src="src/home_variant.js?v=f71e18f7"></script>
+  <script src="src/home_variant.js?v=a7a45b4e"></script>
   <script src="src/coords.js?v=85d2df4c"></script>
   <script src="src/biome_profiles.js?v=21a66947"></script>
   <script src="src/rare_encounters.js?v=176dca38"></script>
@@ -3377,7 +3377,7 @@
   <script src="src/obstacle_step.js?v=a27ff6d7"></script>
   <script src="src/visibility.js?v=1575cf86"></script>
   <script src="src/spawn_ownership.js?v=cb498972"></script>
-  <script src="src/starter.js?v=da9d1c40"></script>
+  <script src="src/starter.js?v=85483309"></script>
   <script src="src/ground_fire.js?v=ed5509fb"></script>
   <script src="src/combat.js?v=7fc8c7bd"></script>
   <script src="src/pirates.js?v=e77b09dd"></script>
@@ -3436,7 +3436,7 @@
   <script src="src/scene_geo.js?v=6bf15966"></script>
   <script src="src/npc.js?v=51598e46"></script>
   <script src="src/npc_benefits.js?v=54b55ca6"></script>
-  <script src="src/scene_creatures.js?v=d54fa418"></script>
+  <script src="src/scene_creatures.js?v=6ac09b0f"></script>
   <script src="src/scene_fire.js?v=4015a94c"></script>
   <script src="src/scene_shops.js?v=252bae57"></script>
   <script src="src/heading_up.js?v=1781dbf7"></script>
@@ -3449,7 +3449,7 @@
   <script src="src/scene_pets.js?v=1889eb42"></script>
   <script src="src/scene_venues.js?v=939a234c"></script>
   <script src="src/scene_furniture.js?v=e59c26bd"></script>
-  <script src="src/scene_streets.js?v=a690d83e"></script>
+  <script src="src/scene_streets.js?v=e7455155"></script>
   <script src="src/scene_boss.js?v=6bf1d37f"></script>
   <script>window.__boot?.mark('scripts parsed');</script>
   <script>
@@ -3520,7 +3520,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=d7df072b';
+      const APP_SRC = 'src/app.js?v=11b989cd';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
         'src/sandbox_destinations.js?v=f5747d9b',

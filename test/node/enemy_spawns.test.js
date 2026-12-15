@@ -63,36 +63,60 @@
       assert.lte(giants, 50, `D${depth}: giants share at most five percent`);
     }
   });
-  test('enemy spawns: the safe area — a foe too strong for its distance from Home is absent, never weakened', () => {
+  test('enemy spawns: 3-ring sanctuary and demotion across Casual, Adventure, and Hard', () => {
+    const previous = Difficulty.mode();
     const id = EnemySpawns.surfaceId(0, 0, 10, 10);
     const at = (kind, d) => ({ id, kind, x: d, y: 0, _surfaceSpawn: { x: d, y: 0, tx: 0, ty: 0, cx: 10, cy: 10 } });
-    const scene = { save: {}, startWorldM: { x: 0, y: 0 }, _pestFreeZone: () => null };
-    const near = at('goblin', 100);
-    assert.falsy(EnemySpawns.surfaceActive(scene, near), 'a goblin seat by Home is empty for you');
-    assert.falsy(Combat.isEnemy(near), 'and cannot be targeted');
-    assert.eq(near.kind, 'goblin', 'never turned into anything else');
-    assert.eq(near._hp, undefined, 'nor softened');
-    assert.truthy(EnemySpawns.surfaceActive(scene, at('slime', 100)), 'a slime lives by Home');
-    assert.falsy(EnemySpawns.surfaceActive(scene, at('skeleton', 100)), 'a T2 waits for 250 m');
-    assert.truthy(EnemySpawns.surfaceActive(scene, at('skeleton', 500)), '…and is there from it');
-    assert.falsy(EnemySpawns.surfaceActive(scene, at('goblin', 500)), 'a T3 waits for 750 m');
-    assert.truthy(EnemySpawns.surfaceActive(scene, at('goblin', 1000)), '…and is there from it');
-    assert.falsy(EnemySpawns.surfaceActive(scene, at('giant_skeleton', 1000)), 'a row\'s own minDistance binds too');
-    const chaser = at('goblin', 1000);
-    chaser.x = 0;
-    assert.truthy(EnemySpawns.surfaceActive(scene, chaser), 'measured from the seat: a chaser does not vanish at the door');
-    scene._pestFreeZone = () => ({ has: () => true });
-    assert.falsy(EnemySpawns.surfaceActive(scene, at('slime', 1000)), 'the pest amnesty still hides every species');
-  });
-  test('enemy spawns: the safe area holds guards to the same bands, from the ruin', () => {
-    const scene = { save: {}, startWorldM: { x: 0, y: 0 } };
     const guard = (kind, d) => ({ id: `lair_${kind}_${d}`, kind, x: d, y: 0, lair: 'L', lairX: d, lairY: 0 });
-    assert.falsy(EnemySpawns.surfaceActive(scene, guard('goblin', 100)), 'a fort by Home stands empty');
-    assert.falsy(EnemySpawns.surfaceActive(scene, guard('fire_slime', 100)), 'so does a tar yard (Fire Slime is T2)');
-    assert.truthy(EnemySpawns.surfaceActive(scene, guard('fire_slime', 400)), 'from 250 m it is held');
-    assert.truthy(EnemySpawns.surfaceActive(scene, guard('slime', 50)), 'a wreck\'s slimes stay');
-    assert.eq(EnemySpawns.homeAllows('goblin', NaN), true, 'no Home, no safe area');
-    assert.eq(typeof EnemySpawns.homeDemote, 'undefined', 'nothing is demoted any more');
+    const scene = { save: { starterCratesAt: { x: 0, y: 0 } }, startWorldM: { x: 0, y: 0 }, _pestFreeZone: () => null };
+    try {
+      for (const mode of ['casual', 'easy']) {
+        Difficulty.setMode(mode);
+        // Ring 1 (0-100m): enemy-free sanctuary for hostiles; Golden Drake exempt.
+        const innerSlime = at('slime', 50);
+        assert.falsy(EnemySpawns.surfaceActive(scene, innerSlime), `${mode}: <100m hides even slimes`);
+        assert.falsy(Combat.isEnemy(innerSlime), `${mode}: hidden inner foe cannot be targeted`);
+        assert.falsy(EnemySpawns.surfaceActive(scene, guard('goblin', 80)), `${mode}: <100m fort guard hidden`);
+        const drake = { id: 'starter_golden_drake', kind: 'golden_drake', x: 155, y: 0, _starterRare: true };
+        assert.truthy(EnemySpawns.surfaceActive(scene, drake), `${mode}: golden drake exempt`);
+        // Ring 2 (100-250m): demoted to slime / mini_slime / goblin_runt.
+        const g100 = at('goblin', 100);
+        assert.truthy(EnemySpawns.surfaceActive(scene, g100), `${mode}: 100m+ goblin demotes & stays active`);
+        assert.eq(g100.kind, 'goblin_runt', `${mode}: goblin -> goblin_runt`);
+        assert.eq(g100._baseKind, 'goblin');
+        const p150 = at('plant', 150);
+        assert.truthy(EnemySpawns.surfaceActive(scene, p150), `${mode}: 150m plant demotes to slime`);
+        assert.eq(p150.kind, 'slime');
+        const r150 = { ...at('bat', 150), _spawnSource: 'zone-density', _spawnOwner: 'Terrain:GRASS', _spawnRowKind: 'slime' };
+        assert.truthy(EnemySpawns.surfaceActive(scene, r150), `${mode}: 150m bat demotes & stays active`);
+        assert.eq(r150.kind, 'mini_slime');
+        assert.eq(EnemySpawns.homeDemoteKind('rat', 150, scene), 'mini_slime');
+        assert.eq(EnemySpawns.homeDemoteKind('spider', 150, scene), 'slime');
+        const fort150 = guard('skeleton', 150);
+        assert.truthy(EnemySpawns.surfaceActive(scene, fort150), `${mode}: 150m lair guard demotes`);
+        assert.eq(fort150.kind, 'goblin_runt');
+        // Ring 3 (250m+): regular un-demoted tiers.
+        assert.truthy(EnemySpawns.surfaceActive(scene, at('skeleton', 500)), `${mode}: T2 active >=250m`);
+        assert.falsy(EnemySpawns.surfaceActive(scene, at('goblin', 500)), `${mode}: T3 waits for 750m`);
+        assert.truthy(EnemySpawns.surfaceActive(scene, at('goblin', 1000)), `${mode}: T3 active at 1000m`);
+        assert.falsy(EnemySpawns.surfaceActive(scene, at('giant_skeleton', 1000)), 'minDistance binds too');
+        const chaser = at('goblin', 1000);
+        chaser.x = 0;
+        assert.truthy(EnemySpawns.surfaceActive(scene, chaser), 'measured from seat: chaser does not vanish at Home');
+      }
+      // Hard mode: no enemy-free zone; 0-100m demoted, 100-250m regular bands.
+      Difficulty.setMode('hard');
+      const hardInner = at('goblin', 20);
+      assert.truthy(EnemySpawns.surfaceActive(scene, hardInner), 'hard: 0-100m has no enemy-free sanctuary');
+      assert.eq(hardInner.kind, 'goblin_runt', 'hard: <100m goblin demotes to goblin_runt');
+      const hardWild = at('spider', 50);
+      assert.truthy(EnemySpawns.surfaceActive(scene, hardWild), 'hard: <100m wild foe active');
+      assert.eq(hardWild.kind, 'slime', 'hard: <100m spider demotes to slime');
+      const hardOuter = at('skeleton', 150);
+      assert.falsy(EnemySpawns.surfaceActive(scene, hardOuter), 'hard: 100-250m uses regular T1 band (no T2 demotion)');
+      assert.eq(hardOuter.kind, 'skeleton', 'hard: 100-250m does not demote');
+      assert.truthy(EnemySpawns.surfaceActive(scene, at('slime', 150)), 'hard: regular T1 active in 100-250m');
+    } finally { Difficulty.setMode(previous); }
   });
   test('enemy spawns: every foe the surface can hold has a distance from which it lives', () => {
     const kinds = new Set([...EnemyRoster.ROWS.filter(r => r.surface && !r.rareEncounter).map(r => r.id), 'fire_slime']);
@@ -100,29 +124,28 @@
     for (const kind of kinds) assert.truthy(EnemySpawns.homeAllows(kind, 5000), `${kind} lives somewhere`);
     assert.truthy(EnemySpawns.homeAllows('slime', 0), 'and something lives at Home');
     assert.eq(EnemySpawns.maxTierAt(0), 1); assert.eq(EnemySpawns.maxTierAt(300), 2); assert.eq(EnemySpawns.maxTierAt(900), 3);
+    assert.eq(EnemySpawns.HOME_SANCTUARY_RADIUS_M, 100);
   });
-  test('enemy spawns: the easy quiet area stays on the starting fix before and after obtaining Home', () => {
+  test('enemy spawns: retired quietHomeM leaves guards governed by 100m/250m rings before and after Home repair', () => {
     const previous = Difficulty.mode();
     const scene = { save: { starterCratesAt: { x: 0, y: 0 } }, startWorldM: { x: 1e6, y: 0 }, homeWorldPos: () => null };
     const guard = (kind, at) => ({ id: `g_${kind}_${at}`, kind, x: at, y: 0, lair: `L${at}`, lairX: at, lairY: 0 });
-    const quietM = Difficulty.PROFILES.easy.quietHomeM;
-    assert.gt(quietM, 0);
+    assert.eq(Difficulty.PROFILES.easy.quietHomeM, 0);
     try {
       Difficulty.setMode('easy');
-      const near = guard('skeleton', quietM - 1);
-      assert.falsy(EnemySpawns.surfaceActive(scene, near), 'a guard by Home is asleep for you (a T2 the safe area would allow at this distance)');
-      assert.falsy(Combat.isEnemy(near), 'and cannot be targeted');
-      assert.falsy(EnemySpawns.surfaceActive(scene, guard('giant_skeleton', 10)));
-      assert.truthy(EnemySpawns.surfaceActive(scene, guard('slime', 100)), 'a wreck\'s slimes stay');
-      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', quietM + 1)), 'past the ring the fort is held');
-      const chaser = guard('skeleton', quietM + 1);
-      chaser.x = quietM - 20;
-      assert.truthy(EnemySpawns.surfaceActive(scene, chaser), 'crossing the quiet radius during pursuit does not hide a guard');
+      assert.falsy(EnemySpawns.surfaceActive(scene, guard('skeleton', 50)), 'inside 100m sanctuary: asleep');
+      const demoted = guard('skeleton', 150);
+      assert.truthy(EnemySpawns.surfaceActive(scene, demoted), '100-250m fort guard demotes to goblin_runt');
+      assert.eq(demoted.kind, 'goblin_runt');
+      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), '250m+ T2 fort is held');
       scene.homeWorldPos = () => ({ x: 1000, y: 0 });
-      assert.falsy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), 'repairing a distant Home keeps the original quiet area');
-      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 1000)), 'the repaired Home does not acquire a second quiet area');
+      assert.falsy(EnemySpawns.surfaceActive(scene, guard('skeleton', 50)), 'repairing distant Home keeps starting sanctuary');
+      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 1000)), 'repaired Home does not acquire a second quiet area');
       Difficulty.setMode('hard');
-      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), 'hard has no quiet home');
+      const hardFort = guard('skeleton', 50);
+      assert.truthy(EnemySpawns.surfaceActive(scene, hardFort), 'hard: <100m fort demotes to goblin_runt instead of hiding');
+      assert.eq(hardFort.kind, 'goblin_runt');
+      assert.truthy(EnemySpawns.surfaceActive(scene, guard('skeleton', 300)), 'hard: 250m+ fort held normally');
     } finally { Difficulty.setMode(previous); }
   });
   test('enemy spawns: cave cell IDs encode depth, tile and cell', () => {

@@ -53,9 +53,10 @@ test('large enemies: Residential supplies Ogres without ordinary road preference
     assert.falsy(EnemySpawns.homeAllows(kind, 749), kind + ' stays outside the safe area');
     assert.truthy(EnemySpawns.homeAllows(kind, 750));
     const scene = { startWorldM: { x: 0, y: 0 } };
-    const creature = { kind, _surfaceSpawn: { x: 100, y: 0 } };
+    const creature = { kind, _surfaceSpawn: { x: 50, y: 0 } };
     assert.falsy(EnemySpawns.surfaceActive(scene, creature));
     assert.truthy(creature._surfaceInactive);
+    assert.falsy(EnemySpawns.surfaceActive(scene, { kind, _surfaceSpawn: { x: 300, y: 0 } }));
   }
 });
 

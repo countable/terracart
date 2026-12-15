@@ -36,7 +36,7 @@
       // ── Tutorial ──
       tutorial: true,           // starter ladder chip + green rim dot + step rewards
       starterCrates: true,      // the supply-crate trail (seeds, rockfruit, wood)
-      pestAmnesty: true,        // no slime / crow / raven near home until the first harvest
+      pestAmnesty: false,       // retired in favor of 0-50m doorstep fauna clear + 0-100m hostile sanctuary
       // ── Pests ──
       // The crop-raiding PEST PUMP (scene_creatures.js wanderCreatures): a wild
       // deer dispatched just off-screen once an hour (PEST_DISPATCH_MS) whenever a crop a deer eats
@@ -66,7 +66,7 @@
       // held for everyone else (and the safe area, EnemySpawns.homeAllows,
       // hides it near Home in every mode when it is too strong); a wreck's
       // slimes stay. 0 = off.
-      quietHomeM: 350,
+      quietHomeM: 0,
       // ── Economy ──
       buyMul: 1,                // over buyMarkupRange — the trader / castle markup
                                 // (NOT the roadside stands: ShopsMath.standPrice

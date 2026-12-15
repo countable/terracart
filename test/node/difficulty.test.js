@@ -39,7 +39,8 @@
     }
     assert.eq(e.trapCountMul, 10, 'easy still multiplies the base trap rate, just less than hard');
     assert.eq(e.crowCountMul, 0.5, 'easy halves the base wild crow count');
-    assert.truthy(e.tutorial && e.starterCrates && e.pestAmnesty, 'the guided opening is on');
+    assert.truthy(e.tutorial && e.starterCrates, 'the guided opening is on');
+    assert.falsy(e.pestAmnesty, 'legacy pestAmnesty flag is retired in favor of 0-100m sanctuary');
     assert.falsy(e.cropPests, 'easy never dispatches a deer at a planted field');
   });
 
@@ -224,7 +225,7 @@
       startWorldM: { x: 100 * 7, y: 100 * 7 },
       save: { hasHarvested: false },
     };
-    assert.truthy(withMode('easy', () => pestFreeZone.call(scene, 0, 0)), 'easy: the grace runs until the first harvest');
+    assert.eq(withMode('easy', () => pestFreeZone.call(scene, 0, 0)), null, 'easy: retired pestFreeZone returns null');
     assert.eq(withMode('hard', () => pestFreeZone.call(scene, 0, 0)), null, 'hard: no grace, ever');
   });
 

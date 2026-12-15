@@ -38,14 +38,23 @@
     }
     assert.eq(WorldGen.zoneAnchorAt(null, 0), null);
   });
-  test('Home variant: exactly 50 metres around the frozen starter anchor, surface only', () => {
+  test('Home variant: 100m content circle and 50m doorstep creature circle on Casual/Adventure; Hard keeps creatures', () => {
     const s = scene({ save: { starterCratesAt: { x: 0, y: 0 } } });
-    assert.eq(HomeVariant.RADIUS_M, 50);
-    assert.truthy(HomeVariant.contains(s, 30, 40));
-    assert.falsy(HomeVariant.contains(s, 30, 40.01));
-    assert.falsy(HomeVariant.contains(s, 40, 40));
+    assert.eq(HomeVariant.RADIUS_M, 100);
+    assert.eq(HomeVariant.DOORSTEP_CREATURE_RADIUS_M, 50);
+    assert.truthy(HomeVariant.contains(s, 60, 80));
+    assert.falsy(HomeVariant.contains(s, 60, 80.01));
+    assert.falsy(HomeVariant.contains(s, 75, 75));
     assert.falsy(HomeVariant.contains({ ...s, depth: 1 }, 0, 0));
     assert.truthy(HomeVariant.contains({ ...s, homeWorldPos: () => ({ x: 999, y: 999 }) }, 0, 0));
+    // Non-creatures are cleared up to 100m; ambient creatures only inside 50m on non-Hard.
+    assert.falsy(HomeVariant.allows(s, object('ambient_tree', 80, 0)));
+    assert.falsy(HomeVariant.allows(s, object('ambient_crow', 40, 0, { kind: 'crow' })));
+    assert.truthy(HomeVariant.allows(s, object('ring1_crow', 60, 0, { kind: 'crow' })));
+    assert.truthy(HomeVariant.allows(s, object('chest_key_hammer', 55, 0, { kind: 'chest', keyItemId: 'hammer' })));
+    const hardScene = scene({ save: { mode: 'hard', starterCratesAt: { x: 0, y: 0 } } });
+    assert.truthy(HomeVariant.allows(hardScene, object('hard_slime', 20, 0, { kind: 'slime' })));
+    assert.falsy(HomeVariant.allows(hardScene, object('hard_variant_tree', 80, 0)));
   });
   test('Home variant: a projection origin without a frozen Home does not claim terrain', () => {
     const s = scene({ save: {} }), e = entry();
@@ -182,7 +191,7 @@
     s.save.hiddenObjects = [spirit];
     assert.eq(HiddenObjects.saved(s).length, 0);
     assert.eq(s.save.hiddenObjects[0], spirit);
-    spirit.x = 180;
+    spirit.x = 220;
     assert.eq(HiddenObjects.saved(s)[0], spirit);
   });
   test('Home variant: local lair coordinates and footprints crossing a tile seam yield to Home', () => {
@@ -230,7 +239,7 @@ test('Home ownership: runtime Nexus hazards and harvest reactions yield without 
   }
 });
 
-test('Home ownership: minor road variant names, taps and ground fills yield inside 50m Home while staying active outside', () => {
+test('Home ownership: minor road variant names, taps and ground fills yield inside 100m Home while staying active outside', () => {
   const N = 20, cellM = 10, edge = N * cellM;
   const variantId = 'haunted_forest_path', code = StreetVariants.VARIANT_BY_ID[variantId].code;
   const baseGrid = new Uint8Array(N * N).fill(WorldGen.T.GRASS);
@@ -248,7 +257,7 @@ test('Home ownership: minor road variant names, taps and ground fills yield insi
   };
   const s = { depth: 0, tileEdgeM: edge, save: { starterCratesAt: { x: 50, y: 100 } } };
   HomeVariant.apply(s, e, 0, 0);
-  // (5, 10) is inside the 50m Home circle; (18, 10) is 130m from anchor (outside 50m).
+  // (5, 10) is inside the 100m Home circle; (18, 10) is 135m from anchor (outside 100m).
   assert.eq(Render.roadInfluenceVariant(e, 5, 10, true), null, 'Home suppresses road influence variant');
   assert.eq(Render.roadInfluenceGroundFamily(e, 5, 10), -1, 'Home suppresses road ground family');
   assert.eq(StreetVariants.streetNameAt(e, 5, 10), null, 'Home suppresses themed street name lookup');

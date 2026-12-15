@@ -89,7 +89,7 @@
   test('street hives: a kiln beside Home spawns its fire slime outside the Home boundary', () => fixture(({ scene, house, entry }) => {
     house.hive = 'kiln';
     house.hiveRoll = 0;
-    scene.save.starterCratesAt = { x: 4, y: 28 };
+    scene.save.starterCratesAt = { x: -50, y: 52 };
     HomeVariant.apply(scene, entry, 0, 0);
     assert.falsy(HomeVariant.contains(scene, house.x, house.y));
     assert.truthy(HomeVariant.contains(scene, 44, 44), 'the first candidate is inside Home');

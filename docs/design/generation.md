@@ -198,7 +198,7 @@ access or tile lifecycle mechanics.
   open, moss slimes in woods; unlisted ground such as a grove's thicket holds
   none). Each mode shows the bushes whose roll is under its own share
   (`bushAmbushVisible` in `EnemySpawns.surfaceActive`), so easy's are a subset
-  of hard's. The safe area and pest amnesty hide them through `_surfaceSpawn`.
+  of hard's. The Home sanctuary and demotion overlay apply through `_surfaceSpawn`.
 - Runtime births share `CreatureSpawns.canPlaceAt` for terrain, optional live
   clearance and duplicate checks, then `register` for a single insertion by ID.
   Registration never rolls or relocates. Interaction, rare-visit, summon, hive,
@@ -1436,14 +1436,21 @@ Higher-priority placements and their access space take precedence in this order:
    A later Home move can adopt a building within three cells or use a clear 2×2
    site. `clearHomeFooting` removes incidental clutter only:
    existing building cells, objects and outlines are never erased for Home.
-   Starter supplies, the soil plot, pond, softwood, enemy distance bands
-   and Easy's quiet guard radius use the initial GPS fix. The save keeps that
-   point in `starterCratesAt` across repairs, Home moves and reloads. Offline
-   and simulated starts use their settled map origin. `HomeVariant` reserves a
-   50 m surface circle around that same point. It overrides road, Nexus and ordinary biome
-   content with the curated starter area: Tilly and other unlocked story
-   neighbours, the arriving starter chicken, starter supplies and authored starter
-   placements. Player possessions and mapped buildings remain. Physical roads
+   Starter supplies, the soil plot, pond, softwood, enemy distance bands,
+   55 m Hammer chest, 75 m Throwing Spears stack and 155 m Golden Drake runner
+   use the initial GPS fix. The save keeps that point in `starterCratesAt`
+   across repairs, Home moves and reloads. Offline and simulated starts use
+   their settled map origin. `HomeVariant` reserves a 100 m surface circle
+   around that same point for non-creature terrain/props/traps/lairs (clearing
+   ambient creatures only inside the inner 50 m doorstep circle on Casual and
+   Adventure, and leaving creatures untouched on Hard). It overrides road,
+   Nexus and ordinary biome content with the curated starter area: Tilly and
+   other unlocked story neighbours, the arriving starter chicken, starter
+   supplies, Hammer chest, Throwing Spears, Golden Drake and authored starter
+   placements. On Casual and Adventure, hostiles are hidden in `0–100 m` and
+   demoted to `slime`/`mini_slime`/`goblin_runt` in `100–250 m`; on Hard,
+   `0–100 m` demotes without hiding and `100 m+` uses regular bands. Legacy
+   `pestAmnesty` and `quietHomeM` are retired. Player possessions and mapped buildings remain. Physical roads
    keep their geometry and safety rules but lose their themes inside Home.
    A live street-index copy uses the same boundary intervals as Nexus road
    suppression, including paths; pavement, labels, stories and hot-road effects
@@ -1678,8 +1685,9 @@ Higher-priority placements and their access space take precedence in this order:
 
 ### The first onward wreck
 
-`Starter.tickIntroductions` reserves a reachable unclaimed wreck beyond both
-the thief's 250 m starter-anchor minimum and Easy's 350 m quiet-Home radius.
+`Starter.tickIntroductions` reserves a reachable unclaimed wreck beyond the
+starting ring (`> 250 m` on Casual/Adventure; `> 100 m` and `homeAllows('thief')`
+on Hard).
 The reservation stores only `starter.thiefWreck` (the building identity and
 stable authored lair id). `Starter.introductionLair` holds that candidate until
 `trail.firstWeaponClaimed`, then substitutes the fixed one-member

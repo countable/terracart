@@ -1,7 +1,24 @@
 // Home is a player's surface overlay, never an input to shared world generation.
 (function (root) {
   'use strict';
-  const RADIUS_M = 50;
+  const RADIUS_M = 100;
+  const DOORSTEP_CREATURE_RADIUS_M = 50;
+  function isHardMode(scene) {
+    if (!root.Difficulty) return false;
+    return scene?.save?.mode ? root.Difficulty.of(scene.save).id === root.Difficulty.HARD : !!root.Difficulty.isHard?.();
+  }
+  function isCreature(object) {
+    return !!object && (!!object._surfaceSpawn || !!object.lair
+      || Number.isFinite(object.hp) || Number.isFinite(object._hp)
+      || !!root.EnemyRoster?.get?.(object.kind)
+      || !!root.SpriteLayout?.creatureBehaviour?.(object.kind)
+      || !!root.SpriteLayout?.creatureWanders?.(object.kind));
+  }
+  function withinRadius(scene, x, y, radiusM) {
+    const p = anchor(scene);
+    return !!p && Number.isFinite(x) && Number.isFinite(y)
+      && (x - p.x) ** 2 + (y - p.y) ** 2 <= radiusM ** 2;
+  }
   function anchor(scene) {
     if (root.FloorSandbox?.isScenario()) return null;
     if ((scene?.depth || 0) !== 0) return null;
@@ -11,15 +28,14 @@
     return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
   }
   function contains(scene, x, y) {
-    const p = anchor(scene);
-    return !!p && Number.isFinite(x) && Number.isFinite(y)
-      && (x - p.x) ** 2 + (y - p.y) ** 2 <= RADIUS_M ** 2;
+    return withinRadius(scene, x, y, RADIUS_M);
   }
   function isCurated(scene, object, saved) {
     if (!object) return false;
     if (root.SpawnOwnership?.isProtected(object, scene.save, saved) || object.pet || object.summoned || root.SpriteLayout?.isSummoned(object.kind)) return true;
     const id = String(object.id || '');
     if (scene.save?.starterHome?.tamed?.includes(id)) return true;
+    if (id === 'chest_key_hammer' || object.keyItemId === 'hammer') return true;
     if (/^(starter_|chest_start_|stash_start_|stash_pile_|homeup_)/.test(id) || object._homeFootprint) return true;
     if (/_greeter_-?\d+_-?\d+$/.test(id)) return true;
     // Story neighbours are deliberately seated by Starter, unlike generic NPCs.
@@ -37,8 +53,30 @@
     const ix = Math.floor((x / edge - tx) * N), iy = Math.floor((y / edge - ty) * N);
     return !!entry.variantDiscarded[iy * N + ix];
   }
+  function isFaunaCreature(object) {
+    if (!object) return false;
+    const b = root.SpriteLayout?.creatureBehaviour?.(object.kind);
+    return !!(object.kind !== 'npc' && !object.pet && !object.summoned && b
+      && (b.animal || b.game || !root.Combat?.isEnemyKind?.(object.kind)));
+  }
   function allows(scene, object, x = object?.x, y = object?.y) {
-    return !object || !(contains(scene, x, y) || discardedAt(scene, x, y)) || isCurated(scene, object);
+    if (!object || isCurated(scene, object)) return true;
+    if (isCreature(object)) {
+      if (isFaunaCreature(object)) {
+        return !(withinRadius(scene, x, y, DOORSTEP_CREATURE_RADIUS_M) || discardedAt(scene, x, y));
+      }
+      if (isHardMode(scene)) return true;
+      const seat = arguments.length < 3
+        ? (object._surfaceSpawn || object._featureHome
+          || (object.lair && Number.isFinite(object.lairX) ? { x: object.lairX, y: object.lairY } : null))
+        : null;
+      const cx = seat ? seat.x : x, cy = seat ? seat.y : y;
+      const p = anchor(scene);
+      const inSanctuary = !!p && Number.isFinite(cx) && Number.isFinite(cy)
+        && (cx - p.x) ** 2 + (cy - p.y) ** 2 < RADIUS_M ** 2;
+      return !(inSanctuary || discardedAt(scene, cx, cy));
+    }
+    return !(contains(scene, x, y) || discardedAt(scene, x, y));
   }
   function overlaps(scene, entry, object, tx, ty, mask) {
     if (!object || !Number.isFinite(object.x) || !Number.isFinite(object.y)) return false;
@@ -143,19 +181,32 @@
       }
     }
     const saved = root.SpawnOwnership?.savedIds(scene.save);
+    const inDiscarded = at => {
+      if (!hasDiscarded || !Number.isFinite(at?.x) || !Number.isFinite(at?.y)) return false;
+      const ix = Math.floor(at.x / unit - tx * N), iy = Math.floor(at.y / unit - ty * N);
+      if (ix >= 0 && iy >= 0 && ix < N && iy < N && entry.variantDiscarded[iy * N + ix]) return true;
+      return !!root.SpawnOwnership?.tileCells(scene, entry, at, tx, ty).some(i => entry.variantDiscarded[i]);
+    };
     const keep = object => {
       const at = object && !Number.isFinite(object.x) && Number.isFinite(object.lx)
         ? { ...object, x: tx * scene.tileEdgeM + object.lx, y: ty * scene.tileEdgeM + object.ly } : object;
       if (isCurated(scene, object, saved)) return true;
       if (overlaps(scene, entry, at, tx, ty, mask)) return false;
-      if (!hasDiscarded || !Number.isFinite(at?.x) || !Number.isFinite(at?.y)) return true;
-      const ix = Math.floor(at.x / unit - tx * N), iy = Math.floor(at.y / unit - ty * N);
-      if (ix >= 0 && iy >= 0 && ix < N && iy < N && entry.variantDiscarded[iy * N + ix]) return false;
-      return !root.SpawnOwnership?.tileCells(scene, entry, at, tx, ty).some(i => entry.variantDiscarded[i]);
+      return !inDiscarded(at);
+    };
+    const keepCreature = creature => {
+      const at = creature && !Number.isFinite(creature.x) && Number.isFinite(creature.lx)
+        ? { ...creature, x: tx * scene.tileEdgeM + creature.lx, y: ty * scene.tileEdgeM + creature.ly } : creature;
+      if (isCurated(scene, creature, saved)) return true;
+      if (isHardMode(scene) && !isFaunaCreature(creature)) return true;
+      if (withinRadius(scene, at?.x, at?.y, DOORSTEP_CREATURE_RADIUS_M)) return false;
+      return !inDiscarded(at);
     };
     const lists = ['objects', 'wildplants', 'traps', 'extraTreasures', 'parkingTreasures', 'streetLairs', 'reefCorals', 'spiderPathWebs', 'pathVents', 'laidTraps'];
-    if (phase !== 'prepare') lists.push('creatures');
     for (const key of lists) if (Array.isArray(entry[key])) entry[key] = entry[key].filter(keep);
+    if (phase !== 'prepare' && Array.isArray(entry.creatures)) {
+      entry.creatures = entry.creatures.filter(keepCreature);
+    }
     // Home keeps the mapped house and clears the roadside encounter on the live copy.
     if (hasCleared && entry.objects) {
       for (let i = 0; i < entry.objects.length; i++) {
@@ -188,5 +239,5 @@
       if (Number.isFinite(tx) && Number.isFinite(ty)) apply(scene, entry, tx, ty);
     }
   }
-  root.HomeVariant = { RADIUS_M, anchor, contains, discardedAt, isCurated, allows, prepareSteps, apply, refresh };
+  root.HomeVariant = { RADIUS_M, DOORSTEP_CREATURE_RADIUS_M, anchor, contains, discardedAt, isCurated, allows, prepareSteps, apply, refresh };
 })(typeof window !== 'undefined' ? window : globalThis);

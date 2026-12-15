@@ -33,33 +33,19 @@
   }
   const saZone = (scene, tx = 0, ty = 0) => pestFreeZone.call(scene, tx, ty);
 
-  test('pest amnesty: a save that has never harvested gets a pest-free home area', () => {
-    const zone = saZone(saScene());
-    assert.truthy(zone, 'the grace period is running');
-    assert.eq(zone.cx, 100, 'centred on the anchor cell (x)');
-    assert.eq(zone.cy, 100, 'centred on the anchor cell (y)');
-    assert.truthy(zone.has(100, 100), 'home itself is inside it');
-    assert.truthy(zone.has(100 + PEST_FREE_CELLS, 100), 'and so is the far edge');
-    assert.falsy(zone.has(100 + PEST_FREE_CELLS + 1, 100), 'one cell past it is not');
-    assert.falsy(zone.has(100, 100 - PEST_FREE_CELLS - 1), 'in any direction');
-  });
-
-  test('pest amnesty: it covers everything the opening asks the player to walk to', () => {
-    // The trail runs a screen out (the relic chest at VIEW_CELLS) and the
-    // starter home seats its trees and wrecks out to RING_MAX_CELLS. A grace
-    // radius shorter than those would leave pests standing on the tutorial.
-    assert.gte(PEST_FREE_CELLS, HomeArea.RING_MAX_CELLS, 'covers the home ring');
-    assert.gte(PEST_FREE_CELLS, VIEW_CELLS, 'and the walk to the relic chest');
-  });
-
-  test('pest amnesty: it ENDS — the first harvest makes the map itself again', () => {
-    assert.falsy(saZone(saScene({ save: { hasHarvested: true } })),
-      'once a crop is in there is no zone at all');
-    assert.truthy(saZone(saScene({ save: { hasHarvested: false } })),
-      'still on while the first crop is ahead');
-    // Missing harvest state reads as un-harvested.
-    assert.truthy(saZone(saScene({ save: {} })), 'an unstamped save still has the grace ahead');
-    assert.falsy(saZone(saScene({ save: null })), 'and a missing save is not a crash');
+  test('pest amnesty: legacy grace flag is retired across all modes (replaced by 0-100m sanctuary)', () => {
+    for (const mode of Object.keys(Difficulty.PROFILES)) {
+      assert.falsy(Difficulty.PROFILES[mode].pestAmnesty, `${mode}: pestAmnesty disabled`);
+    }
+    const prev = Difficulty.mode();
+    try {
+      for (const mode of ['casual', 'easy', 'hard']) {
+        Difficulty.setMode(mode);
+        assert.eq(saZone(saScene()), null, `${mode}: pestFreeZone returns null`);
+        assert.eq(saZone(saScene({ save: { hasHarvested: true } })), null);
+        assert.eq(saZone(saScene({ save: {} })), null);
+      }
+    } finally { Difficulty.setMode(prev); }
   });
 
   test('pest amnesty: crows are culled and all enemy kinds use the personal overlay', () => {
@@ -118,39 +104,7 @@
     assert.falsy(Difficulty.PROFILES.easy.cropPests, 'easy: no deer is ever dispatched');
   });
 
-  test('pest amnesty: it follows the frozen trail anchor, not the projection origin', () => {
-    // A save whose home capture landed somewhere else plays around
-    // starterCratesAt, not startWorldM (see _starterTrailAnchor). The clear
-    // area has to be where the player actually is.
-    const scene = saScene({
-      save: { hasHarvested: false, starterCratesAt: { x: 40 * SA_CELL_M, y: 60 * SA_CELL_M } },
-    });
-    const zone = saZone(scene);
-    assert.eq(zone.cx, 40, 'centred on the anchor, not the origin (x)');
-    assert.eq(zone.cy, 60, 'centred on the anchor, not the origin (y)');
-  });
-
-  test('pest amnesty: a tile away from home is untouched', () => {
-    // The centre comes back in TILE-LOCAL cells and is free to be off the tile
-    // — which is what makes a neighbouring tile answer "no" everywhere without
-    // a special case, and what keeps the amnesty working across a seam.
-    const zone = saZone(saScene(), 3, 3);
-    assert.truthy(zone, 'the grace period is still running');
-    let inside = 0;
-    for (let cy = 0; cy < SA_N; cy += 5) {
-      for (let cx = 0; cx < SA_N; cx += 5) if (zone.has(cx, cy)) inside++;
-    }
-    assert.eq(inside, 0, 'no cell of a distant tile is inside the zone');
-  });
-
-  test('pest amnesty: the tile next door still shares the edge of it', () => {
-    // An anchor near a seam has to clear ground on BOTH sides of it, or the
-    // pests simply queue up over the line.
-    const scene = saScene({
-      save: { hasHarvested: false, starterCratesAt: { x: 5 * SA_CELL_M, y: 5 * SA_CELL_M } },
-    });
-    const west = saZone(scene, -1, 0);          // the tile to the west of home
-    assert.truthy(west.has(SA_N - 1, 5), 'the cell just over the seam is covered');
-    assert.falsy(west.has(SA_N - PEST_FREE_CELLS - 10, 5), 'and the far side of it is not');
+  test('pest amnesty: permanent sanctuary protects Home without changing raw tile seeds (no temporary harvest zone needed)', () => {
+    assert.truthy(saZone(saScene(), 3, 3) === null);
   });
 })();

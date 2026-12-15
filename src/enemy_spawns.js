@@ -47,7 +47,19 @@
   // Skeleton waits for 1500 m). Distance is from the FROZEN starter anchor —
   // the bands' own origin — to where the foe was GENERATED (its seat, or its
   // ruin), so a foe that chases you home does not vanish mid-fight.
-  // Easy's quietHomeM adds a larger guard-free radius around the same start.
+  // Safe area around Home: on Casual & Adventure, 0–100m is an enemy-free
+  // sanctuary (except exempted ambient wildlife/pests & golden drake), and
+  // 100–250m demotes hostile foes to slimes / mini slimes / goblin runts.
+  // On Hard (Aaarrrggghhh), there is no enemy-free sanctuary at all: 0–100m
+  // uses demoted slimes / goblin runts, and 100m+ uses the regular world bands.
+  const HOME_SANCTUARY_RADIUS_M = 100;
+  const DEMOTE_EXEMPT_KINDS = new Set(['crow', 'raven', 'chicken', 'deer', 'golden_drake']);
+  const DEMOTE_SMALL_KINDS = new Set(['mini_spider', 'rat', 'bat', 'bee', 'gull', 'storm_gull', 'gremling', 'spook']);
+  const DEMOTE_HUMANOID_RE = /(goblin|orc|thief|pirate|skeleton|zombie|farmer|club|spear|archer|bomb|brute|minotaur|necromancer|dryad|lich|ogre|troll|bugbear|reaper|mage|judge|witch|fiend|succubus|demon)/;
+  function isHardMode(scene) {
+    if (!root.Difficulty) return false;
+    return scene?.save?.mode ? root.Difficulty.of(scene.save).id === root.Difficulty.HARD : !!root.Difficulty.isHard?.();
+  }
   function tierOf(kind) {
     const m = root.Combat && root.Combat.monster ? root.Combat.monster(kind) : null;
     const t = m && m.tier != null ? m.tier : root.EnemyRoster.get(kind)?.tier;
@@ -99,7 +111,11 @@
       && inHomeFaunaCircle(anchor, c.x, c.y);
   }
   function homeFaunaAllows(scene, c, x = c?.x, y = c?.y) {
-    if (root.HomeVariant && !root.HomeVariant.allows(scene, c, x, y)) return false;
+    if (root.HomeVariant) {
+      const explicitPos = arguments.length >= 3;
+      const hvOk = explicitPos ? root.HomeVariant.allows(scene, c, x, y) : root.HomeVariant.allows(scene, c);
+      if (!hvOk) return false;
+    }
     if (!homeFaunaSubject(c) || root.RareEncounters?.isEncounter(c)) return true;
     const anchor = homeFaunaAnchor(scene);
     if (!inHomeFaunaCircle(anchor, x, y)) return true;
@@ -171,12 +187,61 @@
     }
     return scene._homeFaunaDeerId;
   }
+  function isSanctuaryExempt(scene, creature, kind) {
+    if (!creature || !kind) return true;
+    if (DEMOTE_EXEMPT_KINDS.has(kind)) return true;
+    if (homeFaunaSubject(creature) && (kind === 'crow' || kind === 'raven' || kind === 'chicken' || kind === 'deer')) return true;
+    if (root.RareEncounters?.isEncounter?.(creature) || creature._starterRare || creature.boss) return true;
+    if (creature.castle && scene?.save && root.Houses?.citadelBattleActive?.(scene.save, creature.castle)) return true;
+    if (!root.EnemyRoster.get(kind)) return true;
+    return false;
+  }
+  function homeDemoteKind(kind, distM, sceneOrOpts, creature) {
+    const scene = sceneOrOpts && 'save' in sceneOrOpts ? sceneOrOpts : sceneOrOpts?.scene;
+    const hard = sceneOrOpts && typeof sceneOrOpts.hard === 'boolean' ? sceneOrOpts.hard : isHardMode(scene);
+    const baseKind = creature?._baseKind || kind;
+    if (!baseKind || !Number.isFinite(distM)) return baseKind;
+    if (DEMOTE_EXEMPT_KINDS.has(baseKind) || baseKind === 'slime' || baseKind === 'mini_slime' || baseKind === 'goblin_runt') return baseKind;
+    if (creature && isSanctuaryExempt(scene, creature, baseKind)) return baseKind;
+    if (!root.EnemyRoster.get(baseKind)) return baseKind;
+    const inDemoteBand = hard
+      ? distM < HOME_SANCTUARY_RADIUS_M
+      : distM >= HOME_SANCTUARY_RADIUS_M && distM < HOME_FAUNA_RADIUS_M;
+    if (!inDemoteBand) return baseKind;
+    if (creature?.lair || creature?._featureHome || DEMOTE_HUMANOID_RE.test(baseKind)) return 'goblin_runt';
+    if (baseKind.startsWith('mini_') || DEMOTE_SMALL_KINDS.has(baseKind)) return 'mini_slime';
+    return 'slime';
+  }
+  function applyHomeDemotion(scene, creature, distM) {
+    if (!creature) return;
+    const baseKind = creature._baseKind || creature.kind;
+    const target = (scene?.depth || 0) === 0 && Number.isFinite(distM)
+      ? homeDemoteKind(baseKind, distM, scene, creature)
+      : baseKind;
+    if (target !== creature.kind) {
+      if (!creature._baseKind) creature._baseKind = creature.kind;
+      creature.kind = target;
+      delete creature._renderAppearance;
+      if (Number.isFinite(creature._hp) && root.Combat?.maxHp) {
+        creature._hp = Math.min(creature._hp, root.Combat.maxHp(creature));
+      }
+    } else if (creature._baseKind && target === creature._baseKind) {
+      creature.kind = creature._baseKind;
+      delete creature._baseKind;
+      delete creature._renderAppearance;
+    }
+  }
   // Permanent player-geography eligibility, separate from temporary daylight
-  // and pest-amnesty visibility. Temple census reads this before activation.
-  function creatureHomeAllows(creature, distance) {
+  // and overlay visibility. Temple census reads this before activation.
+  function creatureHomeAllows(creature, distance, scene = null) {
     // A rare visit encounter ignores the Home bands (owner, Nov 2026): it is
     // a once-per-visit event, so hiding it near Home meant never seeing it.
     if (root.RareEncounters?.isEncounter(creature)) return true;
+    const origKind = creature?._baseKind || creature?.kind;
+    if (scene && !isHardMode(scene) && Number.isFinite(distance) && distance < HOME_SANCTUARY_RADIUS_M
+        && !isSanctuaryExempt(scene, creature, origKind)) {
+      return false;
+    }
     const row = root.EnemyRoster.get(creature.kind);
     const declaration = root.HabitatSpawns?.enemyDeclaration(creature);
     const lastBand = root.EnemyRoster.SURFACE_TIERS[root.EnemyRoster.SURFACE_TIERS.length - 1];
@@ -195,17 +260,28 @@
     const at = creature?._surfaceSpawn;
     const feature = anchoredHome(creature);
     if (!at && !feature) return true;
-    if (feature?.castle && scene?.save && root.Houses?.citadelBattleActive(scene.save, feature.castle)) return true;
+    if (feature?.castle && scene?.save && root.Houses?.citadelBattleActive(scene.save, feature.castle)) {
+      applyHomeDemotion(scene, creature, NaN);
+      return true;
+    }
     const anchor = homeAnchor(scene);
+    const pt = feature || at;
+    const distM = anchor && Number.isFinite(pt?.x) && Number.isFinite(pt?.y)
+      ? Math.hypot(pt.x - anchor.x, pt.y - anchor.y) : NaN;
+    applyHomeDemotion(scene, creature, distM);
     if (feature?.quiet) {
       const quietM = root.Difficulty?.get?.().quietHomeM || 0;
-      if (quietM > 0 && creature.kind !== 'slime' && anchor
-          && Math.hypot(feature.x - anchor.x, feature.y - anchor.y) < quietM) return false;
+      if (quietM > 0 && creature.kind !== 'slime' && Number.isFinite(distM) && distM < quietM) return false;
     }
-    const { x, y } = feature || at;
-    return !anchor || !Number.isFinite(x) || !Number.isFinite(y)
-      || (feature ? homeAllows(creature.kind, Math.hypot(x - anchor.x, y - anchor.y))
-        : creatureHomeAllows(creature, Math.hypot(x - anchor.x, y - anchor.y)));
+    if (!anchor || !Number.isFinite(distM)) return true;
+    if (feature) {
+      if (!isHardMode(scene) && distM < HOME_SANCTUARY_RADIUS_M
+          && !isSanctuaryExempt(scene, creature, creature._baseKind || creature.kind)) {
+        return false;
+      }
+      return homeAllows(creature.kind, distM);
+    }
+    return creatureHomeAllows(creature, distM, scene);
   }
   // Is this SURFACE FOE here for this player? One lane, several reasons, all
   // per-player overlays that HIDE a generated foe and never re-roll it: the
@@ -239,7 +315,8 @@
     const share = profile?.enemyCountMul ?? 1;
     if (!(share < 1) || !creature?.id) return true;
     if (creature.lair || creature.summoned || root.Combat?.isTame?.(creature)) return true;
-    if (root.RareEncounters?.isEncounter?.(creature)) return true;
+    if (root.RareEncounters?.isEncounter?.(creature) || creature._starterRare || creature.kind === 'golden_drake') return true;
+    if (homeFaunaSubject(creature) && DEMOTE_EXEMPT_KINDS.has(root.SpriteLayout.baseKind(creature.kind))) return true;
     if (!root.Combat?.isEnemyKind?.(creature.kind)) return true;
     return roll(creature.id + ':headcount') < share;
   }
@@ -301,11 +378,15 @@
       creature._surfaceInactive = !active;
       return active;
     }
-    const row = root.EnemyRoster.get(creature.kind);
+    const habitatKind = creature._baseKind || creature.kind;
+    const row = root.EnemyRoster.get(habitatKind);
     const declaration = root.HabitatSpawns?.enemyDeclaration(creature);
     const habitat = row?.surface || declaration;
     active = !!habitat;
-    if (active && anchor) active = creatureHomeAllows(creature, Math.hypot(at.x - anchor.x, at.y - anchor.y));
+    const distM = anchor && Number.isFinite(at?.x) && Number.isFinite(at?.y)
+      ? Math.hypot(at.x - anchor.x, at.y - anchor.y) : NaN;
+    applyHomeDemotion(scene, creature, distM);
+    if (active && anchor && Number.isFinite(distM)) active = creatureHomeAllows(creature, distM, scene);
     if (active && habitat.time === 'night') {
       active = !!root.Lighting && root.Lighting.daylight(scene, Date.now()) < SURFACE_NIGHT_DAYLIGHT;
     }
@@ -368,11 +449,11 @@
     if (root.RareEncounters?.isEncounter(c)) return false;
     if (!c || c._sharedId !== true || typeof c.id !== 'string' || !SHARED_ID_RE.test(c.id)) return false;
     // The original body becomes one private half; exclude the entire species.
-    if (root.EnemyRoster.get(c.kind)?.ability?.type === 'split') return false;
+    if (root.EnemyRoster.get(c._baseKind || c.kind)?.ability?.type === 'split') return false;
     // A BOSS's piece (`boss` — the serpent's key, scene_boss.js) likewise
     // only while that save holds its fight live (BossEncounters).
     if (c.boss) return !!save && typeof BossEncounters !== 'undefined'
-      && BossEncounters.active(save, root.EnemyRoster.get(c.kind)?.boss, c.boss);
+      && BossEncounters.active(save, root.EnemyRoster.get(c._baseKind || c.kind)?.boss, c.boss);
     return !c.castle || (!!save && !!root.Houses?.citadelBattleActive(save, c.castle));
   }
   // AN ELITE, OR NOT: an eligible kind at the world's elite rate (off the
@@ -413,7 +494,7 @@
     if (!WG || !(cellM > 0) || !(tileEdgeM > 0)) return null;
     const p = typeof root.playerWorldM === 'function' ? root.playerWorldM(scene) : scene.playerM;
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
-    if (depth === 0 && root.HomeVariant?.contains?.(scene, p.x, p.y)) return null;
+    if (depth === 0 && !isHardMode(scene) && root.HomeVariant?.contains?.(scene, p.x, p.y)) return null;
 
     const caught = new Set(scene.save.caught || []);
     const capR2 = Math.pow(16 * cellM, 2);
@@ -449,7 +530,7 @@
       const ang = baseAngle + (i * Math.PI * 2) / tries;
       const wx = p.x + Math.cos(ang) * halfCells * cellM;
       const wy = p.y + Math.sin(ang) * halfCells * cellM;
-      if (depth === 0 && root.HomeVariant?.contains?.(scene, wx, wy)) continue;
+      if (depth === 0 && !isHardMode(scene) && root.HomeVariant?.contains?.(scene, wx, wy)) continue;
       if (scene._cellBlocked?.(wx, wy)) continue;
       const tx = Math.floor(wx / tileEdgeM), ty = Math.floor(wy / tileEdgeM);
       const entry = WG.tileCache.get(WG.tileKey(tx, ty));
@@ -471,6 +552,7 @@
         const candidates = surfaceRows(genGrid[liy * N + lix], { beach: entry.scenic?.shore?.mask || entry.scenic?.shore })
           .filter(r => homeAllows(r.id, distHome) && (r.time !== 'night' || isNight));
         kind = candidates.length ? candidates[Math.floor(rng() * candidates.length)].id : 'slime';
+        kind = homeDemoteKind(kind, distHome, scene);
         if (!homeAllows(kind, distHome)) continue;
       } else {
         kind = caveKind(depth, caveContextAt(entry, tx, ty, lix, liy, depth), rng()) || 'slime';
@@ -480,13 +562,14 @@
       if (!root.CreatureSpawns.canPlaceAt(scene, entry, cx, cy, kind, { overrides: spawnOpts })) continue;
       const id = `ambient_${depth}_${state.nonce}_${++state.serial}`;
       const foe = WG.makeCreature(kind, cx, cy, id, { depth, _ambient: true, _provoked: true, shiny: false });
+      applyHomeDemotion(scene, foe, distHome);
       (entry.creatures ||= []).push(foe);
       return foe;
     }
     return null;
   }
 
-  const api = { CONCEALMENT, concealment, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, modeShowsEnemy, busyRoadAllows, isSurfaceResident, homeEligible, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, ELITE_STAIR_CLEAR_CELLS, rollsElite, ambientSpawnStep };
+  const api = { CONCEALMENT, concealment, HOME_SANCTUARY_RADIUS_M, HOME_FAUNA_RADIUS_M, homeAnchor, homeFaunaSubject, homeFaunaAllows, refreshHomeFauna, caveContextAt, SURFACE_NIGHT_DAYLIGHT, hash, roll, surfaceRows, surfaceActive, modeShowsEnemy, busyRoadAllows, isSurfaceResident, homeEligible, homeDemoteKind, applyHomeDemotion, maxTierAt, homeAllows, caveRows, caveKind, caveDensityRate, caveDensityRows, surfaceId, caveId, SHARED_ID_RE, markShared, isSharedId, ELITE_STAIR_CLEAR_CELLS, rollsElite, ambientSpawnStep };
   root.EnemySpawns = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

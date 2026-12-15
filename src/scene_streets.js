@@ -980,7 +980,22 @@ class SceneStreets {
     // names itself ("Choose one gift"). One picture row, one line, one button.
     // The kept gift's card carries no thanks line either (owner, Oct 2026):
     // the header said it once; the card is the gift alone.
-    this._offerTreasurePick({ kind: 'trail', header, art: 'trail_prize', choices, onDismiss });
+    const afterPick = n === 1 ? () => this._presentPendingMilestoneBoots(onDismiss) : onDismiss;
+    this._offerTreasurePick({ kind: 'trail', header, art: 'trail_prize', choices, onDismiss: afterPick });
+  }
+
+  _presentPendingMilestoneBoots(onDismiss) {
+    if (this._pendingMilestoneBoots) {
+      delete this._pendingMilestoneBoots;
+      if (typeof Rewards !== 'undefined' && Rewards.present(this, { kind: 'armor', slot: 'boots', tier: 1 }, {
+        extra: {
+          header: 'Road Repaired',
+          sub: 'The survivors rewarded you with Wood Boots! You can now ghost-walk using the movement stick.',
+          onDismiss,
+        },
+      })) return;
+    }
+    if (typeof onDismiss === 'function') onDismiss();
   }
 
   // The button face for one option: the reward's own icon over its name, so
@@ -1051,6 +1066,12 @@ class SceneStreets {
       // An early find may already be better. Keep its tier and equip the
       // player's selected slot rather than downgrading or converting the gift.
       Gear.selectWeapon(this.save, reward.slot);
+      if ((this.save.armor?.boots?.tier ?? 0) < 1) {
+        Gear.equip(this.save, 'armor', 'boots', 1);
+        this.markRelicsDirty?.();
+        this.syncMovePad?.();
+        this._pendingMilestoneBoots = true;
+      }
       const st = this.save.trail ||= {};
       st.firstWeaponClaimed = true;
       st.firstWeaponPending = false;

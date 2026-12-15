@@ -569,6 +569,8 @@ class SceneCreatures {
     // repaints it on every build (see _carveStarterPond).
     this._carveStarterPond(entry, tx, ty);
     Starter.placeHammerChest?.(this, entry, tx, ty);
+    Starter.placeStarterSpears?.(this, entry, tx, ty);
+    Starter.placeStarterRareDrake?.(this, entry, tx, ty);
     stage('spawn commit starter overlays');
     // One shared zone-table pass; no legacy singleton, tile quota or deficit
     // refill. Candidate identities and seats were fixed before player overlays.

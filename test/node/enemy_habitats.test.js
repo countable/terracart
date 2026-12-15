@@ -321,15 +321,19 @@ test('enemy habitats: every selected cave theme has an eligible family through d
   test('surface encounters: actual spawn pass preserves defeat identities and Home protections', () => {
     const body = SPAWN_IN_TILE_SRC.slice(0, SPAWN_IN_TILE_SRC.indexOf('    // (Starter-cow'));
     const generate = spawnPassFn(body + '\nreturn creatures;');
-    const run = (caught = [], near = false) => {
+    const run = (caught = [], nearAt = null) => {
       const scene = Object.assign(new SceneCreatures(), { tileEdgeM: edge, save: { caught },
-        startWorldM: { x: near ? 0 : -5000, y: 0 }, _pestFreeZone: () => null });
+        startWorldM: nearAt || { x: -5000, y: 0 }, _pestFreeZone: () => null });
       return generate.call(scene, entry(), 0, 0).filter(c => c.id.startsWith('zone_encounter_'));
     };
     const cs = run();
     assert.gt(cs.length, 0);
     assert.eq(signature(run([cs[0].id])), signature(cs.slice(1)));
-    assert.truthy(run([], true).some(c => c._surfaceInactive), 'strong foes remain hidden near Home');
+    const nearCs = run([], { x: cs[0].x, y: cs[0].y });
+    assert.truthy(nearCs[0]._surfaceInactive, 'foes within 100m Home sanctuary remain hidden');
+    const midCs = run([], { x: cs[0].x + 150, y: cs[0].y });
+    assert.falsy(midCs[0]._surfaceInactive, '100-250m Ring 2 foe demotes and stays active');
+    assert.eq(midCs[0].kind, 'goblin_runt');
   });
   test('surface encounters: rebuild admits new zone enemies without moving or healing survivors', () => {
     const creatures = zoneEncounters(entry(), 0, 0, new Set());
