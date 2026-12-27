@@ -708,4 +708,33 @@
     assert.falsy(s.save.conditions.poison, 'flight avoids a ground surface');
   }));
 
+  test('dark dead trees: one entry stuns three seconds and leaves a longer dizziness', () => fixture((s, entries) => {
+    const e = entries[0]; e.status = 'ready'; e.depth = s.depth;
+    const tree = { id: 'snag', kind: 'tree', species: 'maple', variant: 3, _objectArt: 'dead_tree', x: 28, y: 28 };
+    e.objects = [tree];
+    const state = EnvironmentHazards.state(s), C = Conditions;
+    const step = (x, ms = 1000) => { C.tick(s.save, ms); state.elapsedMs += ms; s.playerM.x = x; EnvironmentHazards.wildplantContact(s, state); };
+    const clear = () => { step(36, 100); C.clearDebuffs(s.save); C.tick(s.save, 4000); };
+    step(36);
+    assert.falsy(C.hasDebuffs(s.save), 'the neighbouring cell is safe');
+    step(28);
+    assert.eq(s.save.conditions.paralysis.remainingMs, 3000);
+    assert.eq(s.save.conditions.confused.remainingMs, C.DEFINITIONS.confused.durationMs);
+    step(28, 3000);
+    assert.falsy(C.movementBlocked(s.save), 'free after three seconds');
+    assert.truthy(C.active(s.save, 'confused'), 'still dizzy');
+    for (let i = 0; i < 12; i++) step(28);
+    assert.falsy(C.hasDebuffs(s.save), 'standing in the tree never stuns again');
+    clear(); step(28);
+    assert.truthy(C.active(s.save, 'paralysis'), 'walking back in does');
+    clear(); s.save.chopped = ['snag']; step(28);
+    assert.falsy(C.hasDebuffs(s.save), 'a felled tree is harmless');
+    clear(); s.save.chopped = []; delete tree._objectArt; step(28);
+    assert.falsy(C.hasDebuffs(s.save), 'a living tree is harmless');
+    clear(); tree._objectArt = 'dead_tree'; s.save.flightPotionUntil = Date.now() + 100000; step(28);
+    assert.falsy(C.hasDebuffs(s.save), 'flight passes over');
+    s.save.flightPotionUntil = 0; step(28);
+    assert.truthy(C.active(s.save, 'paralysis'), 'landing in it is a touch');
+  }));
+
 })();

@@ -2,6 +2,8 @@
 (function (root) {
   'use strict';
   const CONFIG = Object.freeze({ contactMs: 1000, damage: 8, maxStepMs: 100,
+    // The dark leafless tree: a stun, and a dizziness that outlasts it.
+    deadTree: Object.freeze({ stun: 'paralysis', stunMs: 3000, dizzy: 'confused' }),
     quicksand: Object.freeze({ sinkMs: 4000, riseMs: 2000, escapeMps: 1, hatPixels: 4, damage: 2, damageMs: 1000 }),
     vent: Object.freeze({ texture: 'vent_cycle', chance: .12, inactiveMs: 5000, gasInactiveMs: 20000, warningMs: 3000, activeMs: 3000,
       frameSize: 24, renderAnchor: [0.5, 18.5 / 24], widthCells: 1, heightCells: 1, maxPresent: 24, retainRadiusCells: 24 }),
@@ -371,15 +373,42 @@
       scene._igniteGroundCell({ ...cell, depth: h.depth }, now, { durationMs: row.groundFireMs, relight: true });
     }
   }
+  function land(scene, id, options) {
+    if (scene._applyCondition) scene._applyCondition(id, options);
+    else root.Conditions.apply(scene.save, id, Date.now(), options);
+  }
+  // Walking into a dead tree's cell stuns once per entry, so a body standing
+  // there is never held in a loop; paralysis' own recovery window covers GPS
+  // wobble across the edge. Dizziness lands only with a stun that took hold.
+  function deadTreeContact(scene, e, c) {
+    const rule = CONFIG.deadTree, C = root.Conditions;
+    if (C.active(scene.save, rule.stun)) return;
+    let spent = null;
+    for (const tree of e.objects || []) {
+      if (tree.kind !== 'tree' || treeStumpLook(tree) !== 'dead') continue;
+      const at = worldMetersToTileCell(scene, tree.x, tree.y);
+      if (at.ix !== c.ix || at.iy !== c.iy || at.tx !== c.tx || at.ty !== c.ty) continue;
+      spent ||= typeof spentSets === 'function' ? spentSets(scene, scene.save) : {};
+      if (tree.chopped || (typeof isSpent === 'function' && isSpent(tree, spent))) continue;
+      if (root.HomeVariant && !root.HomeVariant.allows(scene, tree)) continue;
+      land(scene, rule.stun, { durationMs: rule.stunMs });
+      if (C.active(scene.save, rule.stun)) land(scene, rule.dizzy);
+      return;
+    }
+  }
   // Authored ground pickups can be a contact surface rather than a harvest.
   // Reuse the plant rule and canonical feet cell; a slick never poisons from a neighbouring cell.
   function wildplantContact(scene, s) {
-    if (root.Conditions.flying(scene.save) || root.Combat.playerDowned(scene.save.energy)) return;
+    if (root.Conditions.flying(scene.save) || root.Combat.playerDowned(scene.save.energy)) {
+      s.contactPlantCell = null; // landing is a fresh contact
+      return;
+    }
     const p = playerFeetWorldM(scene), c = worldMetersToTileCell(scene, p.x, p.y);
     const e = root.WorldGen.tileCache.get(root.WorldGen.tileKey(c.tx, c.ty));
     if (!e || e.status !== 'ready' || (e.depth || 0) !== (scene.depth || 0)) return;
     const key = `${c.tx}:${c.ty}:${c.ix}:${c.iy}`;
     if (s.contactPlantCell === key && s.elapsedMs < (s.nextPlantContactMs || 0)) return;
+    if (s.contactPlantCell !== key) deadTreeContact(scene, e, c);
     s.contactPlantCell = key; s.nextPlantContactMs = s.elapsedMs + CONFIG.contactMs;
     const spent = typeof spentSets === 'function' ? spentSets(scene, scene.save) : null;
     for (const plant of e.wildplants || []) {
@@ -388,8 +417,7 @@
       const at = worldMetersToTileCell(scene, plant.x, plant.y);
       if (at.ix !== c.ix || at.iy !== c.iy || at.tx !== c.tx || at.ty !== c.ty) continue;
       if (root.HomeVariant && !root.HomeVariant.allows(scene, plant)) continue;
-      if (scene._applyCondition) scene._applyCondition(rule.id, { durationMs: rule.durationMs });
-      else root.Conditions.apply(scene.save, rule.id, Date.now(), { durationMs: rule.durationMs });
+      land(scene, rule.id, { durationMs: rule.durationMs });
     }
   }
 

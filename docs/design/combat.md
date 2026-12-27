@@ -141,6 +141,11 @@ mechanics.
   Harvesting the source stops future bursts. Flat green slicks are ground
   contact surfaces, not pickups: touching their cell applies three seconds of
   poison without shortening a longer dose; flight avoids contact.
+  Walking into the cell of a standing dark leafless tree (`dead_tree` look, any
+  street or grove) stuns the player for three seconds (`paralysis`) and starts
+  the ordinary `confused` dose, which outlasts it. It lands once per entry,
+  honours paralysis recovery and flight, and ends when the tree is felled
+  (`EnvironmentHazards.CONFIG.deadTree`).
   Dark urns always contain one tier-three magic item. Opening one inflicts
   a ten-energy poison sting once, using the same damage and immunity path as
   stinging plants. It does not add the ordinary minute-long poison condition.

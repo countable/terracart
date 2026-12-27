@@ -480,7 +480,7 @@
       terrain: 'FOREST', groundFamily: 'brownSoil', affinities: ["woodland", "ruined"],
       stone: { weathered: '#524f5c', restored: '#524f5c' }, lampGlow: '#d8cf9c',
       story: 'street_haunted_forest_path', art: 'street_haunted_forest_path', title: 'Haunt',
-      body: 'Dead trees crowd the way. Old headstones stand among the mushrooms.', flash: 'Haunt.' },
+      body: 'Dead trees crowd the way, and their touch leaves you stunned and dizzy. Old headstones stand among the mushrooms.', flash: 'Haunt.' },
     { id: 'way_of_variety', hiveKind: 'briar', habitatEnemies: { kinds: ['snake'], count: 3 }, materialLooks: { tree: 'mossy_tree' }, baseline: true, size: 'minor', share: 0.16, pathWeight: 0.16, rung: 'common',
       terrain: 'GRASS', affinities: ["cultivated", "woodland"],
       stone: { weathered: '#9a9278', restored: '#9a9278' }, lampGlow: '#d8cf9c',
