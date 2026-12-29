@@ -31,9 +31,9 @@
   const REGEN_PER_SECOND = 1;
   const WAND_TIER = 6;
   const MINING_TIER = 7;
-  // The wheelbarrow's push: a factor on stick-walking speed, beside the bike
-  // rack's and the horse's (app.js _walkRelics — the fastest one counts).
-  const BARROW_SPEED_MUL = 1.5;
+  // The wheelbarrow divides the owned pick's own time, where the drill lends a
+  // whole tier: weaker, longer. The two never stack (gear.js workDurationMs).
+  const BARROW_MINING_MUL = 2;
   // Each special street independently receives a shrine with this chance;
   // safe seating still decides whether it can stand there. Scenic paths keep
   // their separate per-tile limit.
@@ -105,8 +105,8 @@
       name: 'Confusion path shrine', body: 'The lantern offers a steady light among the swirling vapours.' },
     wheelbarrow: { art: 'street_grassy_lane', sprite: { key: 'wheelbarrow', frame: 0, scale: 1.6 }, light: 0xd9b27a,
       lever: 'barrow', durationMs: 5 * MIN, boon: 'Barrow', streets: ['grassy_lane'],
-      name: 'Wheelbarrow', flash: 'Your steps roll lighter.',
-      body: 'An old wheelbarrow leans by the lane. You give it a push, and your feet keep rolling after it.' },
+      name: 'Wheelbarrow shrine', flash: 'Your pick swings lighter.',
+      body: 'An old wheelbarrow leans by the lane. You grip its worn handles, and your pick swings lighter in your hands.' },
     golden_idol: { art: 'street_golden', frame: 10, light: 0xefc46a, reward: 'coins', fillScreen: true, path: true,
       streets: ['golden'], streetChance: 1, name: 'Golden shrine', flash: 'Coins spill along the road.', spent: 'The shrine is dull today',
       body: 'You touch the gilded shrine. Green coins spill from its hands and roll along both sides of the road.' },
@@ -215,7 +215,7 @@
   }
 
   root.Shrines = {
-    SHRINE_KINDS, REWARD_KINDS, kindForObject, KIND_IDS, LEVERS, FORTUNE_LUCK_BONUS, WORK_SPEED_MUL, REGEN_PER_SECOND, WAND_TIER, MINING_TIER, BARROW_SPEED_MUL, STREET_SHRINE_CHANCE, SCENIC_SHRINES_PER_TILE,
+    SHRINE_KINDS, REWARD_KINDS, kindForObject, KIND_IDS, LEVERS, FORTUNE_LUCK_BONUS, WORK_SPEED_MUL, REGEN_PER_SECOND, WAND_TIER, MINING_TIER, BARROW_MINING_MUL, STREET_SHRINE_CHANCE, SCENIC_SHRINES_PER_TILE,
     kindForZoneVariant, kindForStreet, leverUntil, leverActive, grant, extend, boonFlash, cardBody, normalize,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

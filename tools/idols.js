@@ -18,6 +18,7 @@
         melee: () => `+${Combat.TRAINING_KINDS.melee.drill} melee damage and +${Combat.TRAINING_KINDS.ranged.drill} bow damage.`,
         fortune: () => `+${Math.round(Shrines.FORTUNE_LUCK_BONUS * 100)} percentage points of luck on treasure rolls.`,
         mining: () => 'Frost mining speed. Tool-tier access limits are unchanged.',
+        barrow: () => `${Shrines.BARROW_MINING_MUL}× mining speed. Does not stack with the drill; tool-tier access limits are unchanged.`,
         work: () => `${Shrines.WORK_SPEED_MUL}× all work speed. Tool-tier access limits are unchanged.`,
         regen: () => `Regenerate ${Shrines.REGEN_PER_SECOND} HP per second.`,
         wand: () => `Virtual T${Shrines.WAND_TIER} wand; a stronger owned wand is preserved. Choose another weapon freely.`,

@@ -6978,12 +6978,9 @@ class MapScene extends Phaser.Scene {
     // factor; a horse and a rack do not stack, the faster one counts. Only the
     // horse charges for it: its energyMul rides the boots' costTier to
     // steerEnergyCost.
-    // A WHEELBARROW shrine's push (Shrines.BARROW_SPEED_MUL, boon `barrow`)
-    // joins them on the same terms.
     const bike = (this.save.bikeUntil ?? 0) > Date.now() ? BIKE_RACK_SPEED_MUL : 1;
-    const barrow = Shrines.leverActive(this.save, 'barrow') ? Shrines.BARROW_SPEED_MUL : 1;
     const riding = isRiding(this.save);
-    const boost = Math.max(bike, barrow, riding ? HORSE_RIDE.speedMul : 1);
+    const boost = Math.max(bike, riding ? HORSE_RIDE.speedMul : 1);
     const costMul = riding ? HORSE_RIDE.energyMul : 1;
     return { boots: { tier: speedTier, costTier, boost, costMul } };
   }

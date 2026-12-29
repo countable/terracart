@@ -98,8 +98,12 @@
   // Applied at the two work-wheel entry points, after the owned tool has
   // passed its access gate. Combat uses its own damage clock, not this rate.
   function workDurationMs(save, durationMs, now = Date.now(), toolSlot = null) {
-    if (toolSlot === 'pickaxe' && Shrines.leverActive(save, 'mining', now)) {
-      durationMs = Math.min(durationMs, toolDurationMs({ pickaxe: { tier: Shrines.MINING_TIER } }, 'pickaxe'));
+    if (toolSlot === 'pickaxe') {
+      // The drill's lent tier and the wheelbarrow's factor: the faster counts.
+      const drill = Shrines.leverActive(save, 'mining', now)
+        ? toolDurationMs({ pickaxe: { tier: Shrines.MINING_TIER } }, 'pickaxe') : Infinity;
+      const barrow = Shrines.leverActive(save, 'barrow', now) ? Shrines.BARROW_MINING_MUL : 1;
+      durationMs = Math.min(durationMs / barrow, drill);
     }
     return durationMs / (Shrines.leverActive(save, 'work', now) ? Shrines.WORK_SPEED_MUL : 1);
   }

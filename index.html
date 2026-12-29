@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#111" />
   <script>
     // Derived with sw.js SHELL_VERSION by tools/cachebust.js.
-    window.__shellVersion = 'shell-659c6671';
+    window.__shellVersion = 'shell-f6dc9052';
     // Sandbox local reset must run before any saved setting or slot is read.
     (function () {
       const params = new URLSearchParams(location.search);
@@ -105,7 +105,7 @@
        the preload only removes its later network wait. cachebust.js owns both
        versions, just as it owns the matching script and APP_SRC URLs. -->
   <link rel="preload" as="script" fetchpriority="high" href="vendor/phaser.js?v=3fa1b12c" />
-  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=11b989cd" />
+  <link rel="preload" as="script" fetchpriority="high" href="src/app.js?v=9dea36ca" />
   <script>
     // ── Boot profiler ────────────────────────────────────────────────────
     // FIRST thing on the page, so it is recording before a single byte of the
@@ -3297,9 +3297,9 @@
   <script src="src/zones.js?v=c5c36e39"></script>
   <script src="src/zone_variant_data.js?v=315567e4"></script>
   <script src="src/zone_variants.js?v=0a854cbc"></script>
-  <script src="src/shrines.js?v=61a7d708"></script>
+  <script src="src/shrines.js?v=0ec99819"></script>
   <script src="src/status_icons.js?v=da50d68a"></script>
-  <script src="src/buffs.js?v=f9ddcc6e"></script>
+  <script src="src/buffs.js?v=739dce61"></script>
   <script src="src/zone_coverage.js?v=b0afa5bb"></script>
   <script src="src/quarry_layout.js?v=aa071387"></script>
   <script src="src/zone_dressing.js?v=87f5d869"></script>
@@ -3355,7 +3355,7 @@
   <script src="src/rest.js?v=6c0c70e0"></script>
   <script src="src/delivery.js?v=365bfa8f"></script>
   <script src="src/save_state.js?v=c2decf9b"></script>
-  <script src="src/gear.js?v=6af4e871"></script>
+  <script src="src/gear.js?v=e588a016"></script>
   <script src="src/rewards.js?v=3ff8a6ee"></script>
   <script src="src/shops_math.js?v=bee5174f"></script>
   <script src="src/shops.js?v=9481e71e"></script>
@@ -3520,7 +3520,7 @@
     // tracking joins that same watch — one watchPosition per page, one prompt.
     (function () {
       if (window.__bootRecovery.failed) return;
-      const APP_SRC = 'src/app.js?v=11b989cd';
+      const APP_SRC = 'src/app.js?v=9dea36ca';
       // Sandbox scripts only load when ?sandbox or ?sandboxMap is requested; normal players skip ~2.5k LOC on boot.
       const SANDBOX_SRCS = [
         'src/sandbox_destinations.js?v=f5747d9b',

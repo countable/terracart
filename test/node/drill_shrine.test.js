@@ -28,6 +28,20 @@
     assert.eq(Gear.workDurationMs(save, 4000, now, 'pickaxe'), frost / Shrines.WORK_SPEED_MUL);
   });
 
+  test('wheelbarrow: five minutes of doubled mining, weaker than the drill and never stacked on it', () => {
+    const save = {}, now = 1000, base = 4000, until = now + 5 * 60000;
+    const work = (slot, t = now) => Gear.workDurationMs(save, base, t, slot);
+    Shrines.grant(save, 'wheelbarrow', now);
+    assert.eq(save.boonUntil.barrow, until);
+    assert.eq(work('pickaxe'), base / 2, 'twice the speed');
+    assert.eq(work('axe'), base, 'mining only');
+    assert.eq(work('pickaxe', until), base, 'gone once it lapses');
+    const frost = toolDurationMs({ pickaxe: { tier: Shrines.MINING_TIER } }, 'pickaxe');
+    assert.gt(work('pickaxe'), frost, 'weaker than the drill');
+    Shrines.grant(save, 'drill', now);
+    assert.eq(work('pickaxe'), frost, 'the faster one counts, never both');
+  });
+
   test('shrines: bike stands use the shared shrine designation; an ATM is a bank, no shrine', () => {
     assert.eq(Shrines.kindForObject({ kind: 'chest', poiClass: 'atm' }), null);
     for (const [poiClass, id] of [['bicycle_parking', 'bike']]) {
