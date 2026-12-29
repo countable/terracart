@@ -11,8 +11,13 @@
     return h >>> 0;
   }
   const roll = key => hash(key) / 4294967296;
+  const VENT_CHANCE = .05;
   const QUARTZ_KEEP = 1 / 3;
-  function gem(depth, key) {
+  // Two shrines never share the widest view (VIEW_CELLS, 11 across).
+  const SHRINE_GAP = 11;
+  // `themed`: a place NAMED for its gems always holds them; only ordinary
+  // rolls thin the quartz.
+  function gem(depth, key, themed = false) {
     const rows = typeof GEM_DEPOSITS === 'undefined' ? []
       : [...new Map(Object.values(GEM_DEPOSITS).map(g => [g.item, g])).values()];
     const eligible = rows.filter(g => g.yieldTier <= depth);
@@ -24,8 +29,21 @@
     // time and otherwise leaves no gem (the rock stays plain, the pocket
     // empty). On the first floor it is the only eligible gem, so the pool
     // weight alone could not make it rarer there.
-    if (g.yieldTier === 1 && roll(`${key}/quartz-keep`) >= QUARTZ_KEEP) return null;
+    if (!themed && g.yieldTier === 1 && roll(`${key}/quartz-keep`) >= QUARTZ_KEEP) return null;
     return { deposit: g.item, yieldTier: g.yieldTier, requiredTier: g.requiredTier };
+  }
+  // A cell predicate that keeps every shrine SHRINE_GAP from the last. The
+  // half-gap margin at the tile's rim holds the rule across the seam, where
+  // neither tile can read the other's seats.
+  function shrineSpacing(taken, N) {
+    const rim = Math.ceil(SHRINE_GAP / 2), seats = [...taken];
+    const clear = i => {
+      const x = i % N, y = Math.floor(i / N);
+      return x >= rim && y >= rim && x < N - rim && y < N - rim
+        && seats.every(j => Math.max(Math.abs(x - j % N), Math.abs(y - Math.floor(j / N))) >= SHRINE_GAP);
+    };
+    clear.add = i => seats.push(i);
+    return clear;
   }
   function surfaceData(surface) {
     const source = surface.zone?.caveSource || surface.caveSource;
@@ -112,6 +130,10 @@
     for (let k = objects.length - 1; k >= 0; k--) if (objects[k].kind === 'mineralrock' && !objects[k].caveArea && !mineralDeposit(objects[k]) && reserved.has(index(objects[k]))) {
       occupied.delete(index(objects[k])); objects.splice(k, 1);
     }
+    // Theme pieces by cell: a passage is named only within sight of one
+    // (UndergroundStories.at). `vents` are live hazard seats, not objects
+    // (EnvironmentHazards.syncPathVents).
+    plan.dressed = new Map(); plan.vents = [];
     const coverage = data.zone?.coverage || data.zone?.idx;
     const gemstoneRegion = i => {
       const anchor = data.zone?.anchors?.[(coverage?.[i] || 0) - 1];
@@ -126,8 +148,11 @@
       const bonus = street || data.grid[i] === W.T.SAND || data.grid[i] === W.T.COMMERCIAL;
       const ordinary = !coverage?.[i] && roll(`${key}/gem`) < (profile.streetGems?.ordinary || 0) * (bonus ? 2 : 1);
       if ((themed && roll(`${key}/pocket`) < .6) || ordinary) {
-        const deposit = gem(depth, `${key}/gem-kind`);
-        if (deposit) { delete o.caveVariant; Object.assign(o, deposit, { depth }); }
+        const deposit = gem(depth, `${key}/gem-kind`, themed);
+        if (deposit) {
+          delete o.caveVariant; Object.assign(o, deposit, { depth });
+          if (route?.theme === 'gemstone_path') plan.dressed.set(i, route.theme);
+        }
       }
     }
     const put = (i, kind, id, props = {}) => {
@@ -167,7 +192,10 @@
       const guardIndex = cluster.findIndex(i => allowed(data, i, true, creatureSpawnClass(row.id)));
       if (guardIndex < 0) continue;
       const guardSeat = cluster.splice(guardIndex, 1)[0];
-      for (const i of cluster) put(i, 'bone_cache', `underground/${keyAt(i)}/bone-cache`, { undergroundTheme: 'bone_gallery' });
+      for (const i of cluster) {
+        put(i, 'bone_cache', `underground/${keyAt(i)}/bone-cache`, { undergroundTheme: 'bone_gallery' });
+        plan.dressed.set(i, r.theme);
+      }
       {
         occupied.add(guardSeat);
         plan.boneGuards.push({ id: `${r.routeKey}/bone-guard`, kind: row.id, shiny: !!row.eliteEligible,
@@ -175,40 +203,51 @@
           y: ty * tileEdgeM + (Math.floor(guardSeat / N) + .5) * cellM });
       }
     }
-    const seen = new Set();
+    const seen = new Set(), shrineClear = shrineSpacing(objects.filter(o => o.kind === 'grove_shrine').map(index), N);
     for (const r of plan.routes) {
       if (seen.has(r.routeKey)) continue; seen.add(r.routeKey);
       if (Math.floor(r.owner.x / tileEdgeM) !== tx || Math.floor(r.owner.y / tileEdgeM) !== ty
         || roll(`${r.routeKey}/shrine`) >= .5) continue;
       const cells = new Set(plan.routes.filter(other => other.routeKey === r.routeKey).flatMap(other => other.cells));
-      const seats = [...cells].filter(i => !reserved.has(i) && !occupied.has(i) && allowed(data, i, r.street, 'attractor') && plan.routeAt.get(i)?.routeKey === r.routeKey);
+      const seats = [...cells].filter(i => !reserved.has(i) && !occupied.has(i) && shrineClear(i) && allowed(data, i, r.street, 'attractor') && plan.routeAt.get(i)?.routeKey === r.routeKey);
       seats.sort((a, b) => hash(`${r.routeKey}/seat/${keyAt(a)}`) - hash(`${r.routeKey}/seat/${keyAt(b)}`));
-      if (seats.length) put(seats[0], 'grove_shrine', `${r.routeKey}/shrine`, { shrineKind: 'wayfarer_post' });
+      if (!seats.length) continue;
+      put(seats[0], 'grove_shrine', `${r.routeKey}/shrine`, { shrineKind: 'wayfarer_post' });
+      shrineClear.add(seats[0]);
     }
+    const vents = profile.vents || [];
     for (const [i, r] of plan.routeAt) {
       if (occupied.has(i) || reserved.has(i)) continue;
       const key = keyAt(i), street = plan.streetCells.has(i);
+      // Vents take the footpaths and calm street edges: hazards never seat
+      // on Passing ground, which is most of a street.
+      if (vents.length && roll(`${key}/vent`) < VENT_CHANCE && allowed(data, i, street, 'hazard')) {
+        occupied.add(i);
+        plan.vents.push({ id: `underground/${key}/vent`, kind: vents[hash(`${key}/vent-kind`) % vents.length], _street: 'underground',
+          startShare: roll(`${key}/vent-start`), x: tx * tileEdgeM + (i % N + .5) * cellM, y: ty * tileEdgeM + (Math.floor(i / N) + .5) * cellM, cell: i });
+        continue;
+      }
       if (street && roll(`${key}/hazard`) < .10) {
-        const kind = ['inactive_poison_vent', 'stalagmites', 'ground_hole'][hash(`${key}/hazard-kind`) % 3];
+        const kind = ['stalagmites', 'ground_hole'][hash(`${key}/hazard-kind`) % 2];
         if (kind === 'ground_hole' && !root.DungeonProgression.ropeCanDescend(depth)) continue;
         put(i, kind, `underground/${key}/${kind}`, { active: false });
       } else if (r.theme === 'gemstone_path' && roll(`${key}/gem-pocket`) < .12) {
-        const deposit = gem(depth, `${key}/pocket-kind`);
-        if (deposit) put(i, 'mineralrock', `underground/${key}/gem`, deposit);
+        const deposit = gem(depth, `${key}/pocket-kind`, true);
+        if (deposit) { put(i, 'mineralrock', `underground/${key}/gem`, deposit); plan.dressed.set(i, r.theme); }
       } else if (r.theme === 'miners_way' && roll(`${key}/ore-pocket`) < .08) {
-        put(i, 'mineralrock', `underground/${key}/ore`, { yieldTier: 2, requiredTier: 1 });
+        put(i, 'mineralrock', `underground/${key}/ore`, { yieldTier: 2, requiredTier: 1 }); plan.dressed.set(i, r.theme);
       } else if (r.theme === 'warren_run' && roll(`${key}/stores`) < .06) {
-        put(i, 'chest', `underground/${key}/barrel`, { barrel: true });
+        put(i, 'chest', `underground/${key}/barrel`, { barrel: true }); plan.dressed.set(i, r.theme);
       } else if (r.theme === 'seep_passage' && !street && roll(`${key}/pool`) < .12) {
         // Side pools never replace the through lane. Keep the bank accessible.
-        grid[i] = W.T.WATER; occupied.add(i);
+        grid[i] = W.T.WATER; occupied.add(i); plan.dressed.set(i, r.theme);
       } else if (r.theme === 'root_passage' && roll(`${key}/mushroom`) < .08) {
         wildplants.push({ kind: 'wildplant', crop: 'mushroom', x: tx * tileEdgeM + (i % N + .5) * cellM,
           y: ty * tileEdgeM + (Math.floor(i / N) + .5) * cellM,
           id: `underground/${key}/mushroom`, _ix: i % N, _iy: Math.floor(i / N), _cave: true });
-        occupied.add(i);
+        occupied.add(i); plan.dressed.set(i, r.theme);
       }
     }
   }
-  root.Underground = { THEMES, STREET_THEMES: [...THEMES, 'bone_gallery'], project, decorate, gem, surfaceData, allowed, segmentKey };
+  root.Underground = { THEMES, STREET_THEMES: [...THEMES, 'bone_gallery'], project, decorate, gem, shrineSpacing, SHRINE_GAP, surfaceData, allowed, segmentKey };
 })(typeof window !== 'undefined' ? window : globalThis);

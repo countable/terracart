@@ -9195,6 +9195,12 @@
         }
         if (L.cityDrillsPlaced) return [];
         const reserved = new Set(), seats = [];
+        // Ten are promised, so spacing is a preference: a cramped floor still
+        // fills every seat it has.
+        L.drillClear = global.Underground.shrineSpacing(L.objects.filter(o => o.kind === 'grove_shrine').map(o => {
+          const { lix, liy } = cellIndexOf(L.tx, L.ty, o.x, o.y, L.tileEdgeM, L.N);
+          return liy * L.N + lix;
+        }), L.N);
         for (const o of L.objects) if (o.kind === 'staircase') {
           const { lix, liy } = cellIndexOf(L.tx, L.ty, o.x, o.y, L.tileEdgeM, L.N);
           for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -9211,9 +9217,10 @@
       count: () => global.Shrines.SHRINE_KINDS.drill.perTile, tries: 1,
       pick: (rng, px, py, L, seats) => {
         if (!seats.length) return null;
-        const at = Math.floor(rng() * seats.length), idx = seats[at];
-        seats[at] = seats[seats.length - 1];
-        seats.pop();
+        const roomy = seats.filter(L.drillClear), pool = roomy.length ? roomy : seats;
+        const idx = pool[Math.floor(rng() * pool.length)];
+        seats.splice(seats.indexOf(idx), 1);
+        L.drillClear.add(idx);
         return { lix: idx % L.N, liy: Math.floor(idx / L.N) };
       },
       emit: (L, c, p) => L.objects.push(makeObject('grove_shrine', p.x, p.y,
@@ -9487,11 +9494,13 @@
     // still walkable, but nothing is born or strewn in the water. Barrels
     // heap up here (the sewer is the town's bin cellar), vines creep along
     // its walls, and its vermin (EnemyHabitats.FAMILIES.sewer: rats, bats and
-    // half a dozen slimes) teem above the depth formula's rate.
+    // half a dozen slimes) teem above the depth formula's rate: about one
+    // group per two resting screens walked. The rate counts eligible cells,
+    // and private and Passing ground take half or more of a town tile.
     Object.freeze({ depth: 1, trapDensityMul: 1, arrivalStory: 'cave', entryKey: null, vents: Object.freeze(['confusion']),
       pressureTraps: false, caveAreas: caveAreaProfile(GROVE_MENUS[1], false), streetGems: null, biome: 'sewer', terrain: 'city', streetMirror: true,
       channelWater: true, fishPool: 'sewer', barrels: Object.freeze({ min: 54, span: 20 }),
-      enemyHabitat: 'sewer', creatureRate: 4.4, vines: Object.freeze({ pivot: 12, p: .45, min: 3, span: 4 }),
+      enemyHabitat: 'sewer', creatureRate: 26, vines: Object.freeze({ pivot: 12, p: .45, min: 3, span: 4 }),
       fallLandings: false, chestSource: 'above', quarryProvenance: false, lava: false }),
     // The original natural cave geology reads the surface directly, so adding
     // the sewer above cannot change its Small-road/building/water wall mask.

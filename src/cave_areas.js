@@ -7,7 +7,7 @@
     mushroomRadius: 5, stoneRadius: 8, ringHalfWidth: 0.4, approachHalfWidth: 0.6
   });
   const BUDGETS = Object.freeze({ referenceCells: 625, referenceRooms: 25,
-    mushrooms: 8, harvest: 32, gems: 16, ore: 24 });
+    mushrooms: 8, harvest: 32, gems: 40, ore: 24 });
   // THE FOUR-PER-FLOOR GROVE PROGRAM (implemented from the reviewed draft,
   // docs/data/underground-zone-variants.draft.json levelProgram): floors 1
   // and 4-8 select their own grove variants beside the floor-2/3 classics.
@@ -655,7 +655,7 @@
         mineral: (c, art, extra = {}) =>
           put(c, 'mineralrock', { requiredTier: 1, caveVariant: 0, ...(art ? { _streetArt: art, yieldTier: 1 } : {}), ...extra }),
         pot: (c, style) => put(c, 'chest', { barrel: true, ...(style ? { barrelStyle: style } : {}) }),
-        gem: c => { const g = root.Underground.gem(depth, `${id}|${c.u},${c.v}`); if (g) put(c, 'mineralrock', g); },
+        gem: c => { const g = root.Underground.gem(depth, `${id}|${c.u},${c.v}`, true); if (g) put(c, 'mineralrock', g); },
       });
     } else {
       const pockets=order(usable.filter(c=>free(c)&&!court(c)&&
@@ -663,7 +663,7 @@
       const count=Math.max(1,Math.round(usable.length*(mine?BUDGETS.ore:BUDGETS.gems)/BUDGETS.referenceCells));
       for(const c of pockets.slice(0,count)) {
         const mineral = mine ? {yieldTier:Math.max(2,depth),requiredTier:Math.max(1,depth-1)}
-          : root.Underground.gem(depth,`${id}|${c.u},${c.v}`);
+          : root.Underground.gem(depth,`${id}|${c.u},${c.v}`,true);
         if(mineral) put(c,'mineralrock',mineral);
       }
       // depth+1 seats cycle the three kinds: floor 3 asks for a fourth.

@@ -60,8 +60,8 @@
   function eligible(scene, h, checkCharacters = true) {
     const W = root.WorldGen;
     if (h.depth !== scene.depth) return false;
-    const pathVent = h.type === 'vent' && h.depth === 0 && !!VENTS[h.kind]
-      && root.StreetVariants?.VARIANT_BY_ID[h._street]?.ventKind === h.kind;
+    const pathVent = h.type === 'vent' && !!h._street && !!VENTS[h.kind] && (h.depth > 0 ? ventKinds(h.depth).includes(h.kind)
+      : root.StreetVariants?.VARIANT_BY_ID[h._street]?.ventKind === h.kind);
     if (h.type === 'vent' && !pathVent && !ventKinds(scene.depth).includes(h.kind)) return false;
     const arenaDepth = W.ARENA_DEPTH;
     if (h.type !== 'vent' && (h.depth === arenaDepth || h.depth + 1 === arenaDepth)) return false;
@@ -290,9 +290,9 @@
   // Path seats are tile data, never ambient discovery rolls or saved hazards.
   // Returning to an evicted seat restarts its harmless warning cycle.
   function syncPathVents(scene, s, px, py) {
-    if (scene.depth !== 0) return;
+    const seats = entry => scene.depth === 0 ? entry.pathVents : entry.underground?.vents;
     const live = new Map(), radius = CONFIG.vent.retainRadiusCells * scene.cellM;
-    for (const entry of root.WorldGen.tileCache.values()) for (const vent of entry.pathVents || []) {
+    for (const entry of root.WorldGen.tileCache.values()) for (const vent of seats(entry) || []) {
       if (!VENTS[vent.kind] || !vent._street || Math.hypot(vent.x - px, vent.y - py) > radius) continue;
       const cell = scene.cellAt(vent.x, vent.y);
       if (cell.loaded) live.set(vent.id, { vent, cell });
@@ -305,6 +305,9 @@
       if (old) s.vents.splice(s.vents.indexOf(old), 1);
       const h = create(scene, 'vent', cell, id, undefined, vent.kind);
       h._street = vent._street;
+      // Cave seats start partway through their quiet phase, so a passage is
+      // already breathing when reached; the warning still precedes each burst.
+      if (vent.startShare) { h.elapsedMs = vent.startShare * (VENTS[h.kind].gas ? CONFIG.vent.gasInactiveMs : CONFIG.vent.inactiveMs); update(h); }
       if (!eligible(scene, h, false)) continue;
       if (s.vents.some(other => other.cellIX === h.cellIX && other.cellIY === h.cellIY)) continue;
       s.vents.push(h);

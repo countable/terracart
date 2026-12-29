@@ -214,7 +214,7 @@ access or tile lifecycle mechanics.
 - Cave ambient rows use `EnemySpawns.caveDensityRows`: total candidate rate
   `min(7.84, 2.94 + 0.49 × (depth − 1))` per 1,000 eligible floor cells (a
   floor row's own `creatureRate` replaces the formula: the sewer's teeming
-  vermin), split by declared habitat/floor weights with the existing 5% giant
+  vermin, set so a walk meets about one group per two screens), split by declared habitat/floor weights with the existing 5% giant
   share. A floor row's `enemyHabitat` gives every region one family (the
   sewer's rats, bats and six slimes; L7's dragons); only such a named family
   admits a surface signature-only row (the moss and mini slimes). Depth,
@@ -463,6 +463,13 @@ spawn-rate roll.
   their source access restrictions. Eligible field rims remain measured from
   source footprints; roads, POIs and later paint cannot create interior edges.
 
+- A named place shows what it is named for. `Underground.decorate` records each
+  route theme's pieces in `plan.dressed`, and `UndergroundStories.at` names a
+  passage only while one is in sight. Gem-themed places pass `themed` to
+  `Underground.gem`, which skips the ordinary quartz thinning. Route and drill
+  shrines share `Underground.shrineSpacing`: never two in one view, tile seams
+  included (drills relax it only when a cramped floor would miss its ten).
+
 - L3 fills eligible ground between authored areas with connected goblin-warren
   rooms (`CaveAreas.planCity`, configured by `floorProfile(3).warren`).
   Shared walls have two-cell doors; clipped rooms retain open rims, and route
@@ -570,7 +577,9 @@ spawn-rate roll.
   one owning table keyed by floor, never a depth literal at a call site.
   `WorldGen.floorProfile(depth)` owns cave terrain, street projection and gem
   probabilities, flint-bearing rock frequency, authored cave-area weights/carving/garrisons, pressure traps,
-  the vent kinds a floor erupts, the generated barrel allocation (`barrels`
+  the vent kinds a floor erupts (ambient finds, and the seeded
+  `entry.underground.vents` beside projected routes, live seats that
+  `EnvironmentHazards.syncPathVents` runs), the generated barrel allocation (`barrels`
   `{ min, span }`, read by `caveBarrelBudget` and the shared container budget;
   the sewer's heap, the natural cave's dozen-odd, none elsewhere), wall-hugging
   static creeping-vine runs (`vines`, the sewer; the `vines` cave pass, after

@@ -35,6 +35,24 @@
     assert.eq(JSON.stringify(s.save), '{"energy":100}');
     entry.pathVents = []; EnvironmentHazards.observe(s); assert.eq(vents().length, 0, 'replaced tile removes old seats');
   }));
+  test('underground vents: a passage seat erupts its gas on its own floor, after a warning', () => fixture((s, entry) => {
+    const emit = MushroomGas.emit, calls = [];
+    MushroomGas.emit = (_s, x, y, density, kind) => calls.push(kind);
+    try {
+      s.depth = 1; entry.depth = 1; entry.grid.fill(WorldGen.T.CAVE_FLOOR);
+      entry.underground = { vents: [{ id: 'cave-vent', x: 12, y: 28, kind: 'confusion', _street: 'underground', startShare: .5 }] };
+      EnvironmentHazards.observe(s);
+      const vent = EnvironmentHazards.lists(s).vents.find(h => h.id === 'cave-vent');
+      assert.truthy(vent, 'the seat is live');
+      assert.eq(vent.phase, 'inactive'); assert.eq(vent.elapsedMs, 10000, 'partway through its quiet phase');
+      const phases = new Set();
+      for (let n = 0; n < 140; n++) { EnvironmentHazards.tick(s, .1); phases.add(vent.phase); }
+      assert.eq([...phases].join(), 'inactive,warning,active');
+      assert.eq(calls.join(), 'confusion', 'one burst');
+      s.depth = 0; EnvironmentHazards.observe(s);
+      assert.falsy(EnvironmentHazards.lists(s).vents.some(h => h.id === 'cave-vent'), 'never on the surface');
+    } finally { MushroomGas.emit = emit; }
+  }));
   test('geyser paths: eruption uses matching gas/fire and validates live safety before emission', () => fixture((s, entry) => {
     const emit = MushroomGas.emit, calls = [], fires = [];
     MushroomGas.emit = (_s, x, y, density, kind) => calls.push(kind);

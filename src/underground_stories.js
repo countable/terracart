@@ -16,6 +16,16 @@
     depth2_rock_scatter: { art: 'underground_depth2_rock_scatter', title: "Crystals in the Rock", body: "Pink and violet crystals show among the loose stones. You kneel to inspect them." },
     bone_gallery: { art: 'underground_bone_gallery', title: "Bone Cache", body: "The floor is littered with bones. Perhaps you should go another way..." },
   };
+  // Half the resting view (DEFAULT_VIEW_CELLS, 7 across): a passage is named
+  // only while a piece of its own dressing is on screen, so the panel never
+  // promises crystals or bones the player cannot see.
+  const SIGHT_CELLS = 3;
+  function dressingInSight(plan, theme, x, y, N) {
+    for (let v = Math.max(0, y - SIGHT_CELLS); v <= Math.min(N - 1, y + SIGHT_CELLS); v++)
+      for (let u = Math.max(0, x - SIGHT_CELLS); u <= Math.min(N - 1, x + SIGHT_CELLS); u++)
+        if (plan.dressed?.get(v * N + u) === theme) return true;
+    return false;
+  }
   function at(entry, x, y) {
     const N = entry?.cellsPerEdge;
     if (!(N > 0) || x < 0 || y < 0 || x >= N || y >= N) return null;
@@ -23,7 +33,8 @@
     const route = plan?.routeAt?.get(y * N + x);
     // Region/route authors name the same catalog; absent variants never show.
     const nexus = entry.caveAreas?.areas.find(area => area.reserved.has(y * N + x));
-    const variant = nexus?.kind || plan?.variantAt?.get(y * N + x) || route?.theme;
+    const variant = nexus?.kind || plan?.variantAt?.get(y * N + x) 
+      || (route && dressingInSight(plan, route.theme, x, y, N) ? route.theme : null);
     return KINDS[variant] || null;
   }
   function tick(scene) {

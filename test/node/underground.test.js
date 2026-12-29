@@ -26,8 +26,8 @@
     assert.truthy(s.plan.streetCells.size > s.N * 2, 'side floor participates even with a one-cell physical band');
     assert.eq(s.grid[32 * s.N + 20], T.CAVE_FLOOR, 'small street opens');
     const out = []; Underground.decorate(s.plan, s.grid, out, [], new Set());
-    const hazards = out.filter(o => ['ground_hole', 'stalagmites', 'inactive_poison_vent'].includes(o.kind));
-    assert.truthy(hazards.length > 5, 'street has all three scatter candidates at real cell scale');
+    const hazards = out.filter(o => ['ground_hole', 'stalagmites'].includes(o.kind));
+    assert.truthy(hazards.length > 5, 'street has its scatter candidates at real cell scale');
     for (const o of hazards) {
       const i = Math.floor(o.y / 7) * s.N + Math.floor(o.x / 7);
       assert.truthy(!s.plan.lane.has(i), 'through lane is clear');
@@ -177,10 +177,45 @@
     for (const o of objects) {
       const x = Math.floor(o.x / 7), y = Math.floor(o.y / 7), i = y * s.N + x;
       assert.truthy(!seats.has(i), 'never overlap an occupied object'); seats.add(i);
-      if (['ground_hole', 'stalagmites', 'inactive_poison_vent'].includes(o.kind)) {
+      if (['ground_hole', 'stalagmites'].includes(o.kind)) {
         assert.truthy(Math.max(Math.abs(x - 20), Math.abs(y - 31)) > 1, 'reserve full stair approach');
       }
     }
+  });
+  test('underground: vents are live hazard seats of the floor\'s own kinds, never inert props', () => {
+    let count = 0;
+    for (const depth of [1, 2, 3]) for (let id = 1; id < 12; id++) {
+      const s = sample(depth, 'path', id), out = [], taken = new Set();
+      Underground.decorate(s.plan, s.grid, out, [], taken);
+      for (const v of s.plan.vents) {
+        count++;
+        assert.includes(WorldGen.floorProfile(depth).vents, v.kind);
+        assert.truthy(Underground.allowed(s.plan.data, v.cell, false, 'hazard'), 'off Passing ground');
+        assert.falsy(s.plan.lane.has(v.cell), 'the through lane stays clear');
+        assert.truthy(taken.has(v.cell));
+        assert.falsy(out.some(o => o.x === v.x && o.y === v.y), 'nothing shares the seat');
+      }
+    }
+    assert.gt(count, 20);
+  });
+  test('underground: a gemstone passage always yields its gem, and is dressed in sight', () => {
+    for (let n = 0; n < 200; n++) assert.truthy(Underground.gem(1, n, true), 'themed rolls are never thinned');
+    for (let id = 1; id < 40; id++) {
+      const s = sample(1, 'path', id), out = [];
+      Underground.decorate(s.plan, s.grid, out, [], new Set());
+      if (s.plan.routes[0].theme !== 'gemstone_path') continue;
+      const gems = out.filter(o => o.deposit);
+      assert.gt(gems.length, 0); assert.eq(s.plan.dressed.size, gems.length);
+      return;
+    }
+    assert.truthy(false, 'fixture finds a gemstone passage');
+  });
+  test('underground: shrines keep a full view apart, across the tile rim too', () => {
+    const N = 64, gap = Underground.SHRINE_GAP, clear = Underground.shrineSpacing([20 * N + 20], N);
+    assert.falsy(clear(20 * N + 20 + gap - 1)); assert.truthy(clear(20 * N + 20 + gap));
+    clear.add(40 * N + 40); assert.falsy(clear(41 * N + 41));
+    const reach = [...Array(N).keys()].filter(x => clear(50 * N + x));
+    assert.gte(reach[0] + N - reach.at(-1), gap, 'seats either side of a seam still clear the gap');
   });
   // Every kind the street scatter seats must have art. A kind without a
   // RENDER_SPEC row draws nothing (and once reused a pooled slot's stale
@@ -193,7 +228,7 @@
       Underground.decorate(s.plan, s.grid, out, [], new Set());
       for (const o of out) if (!kinds.has(o.kind)) kinds.set(o.kind, o);
     }
-    for (const kind of ['stalagmites', 'inactive_poison_vent']) assert.truthy(kinds.has(kind), kind + ' is placed');
+    assert.truthy(kinds.has('stalagmites'), 'stalagmites are placed');
     for (const [kind, o] of kinds) {
       const ap = art.resolveAppearance(o);
       assert.truthy(ap && ap.visible && ap.texKey, kind + ' has drawable art');

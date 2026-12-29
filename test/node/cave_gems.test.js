@@ -37,6 +37,5 @@
     assert.eq(inventoryIconSource('amethyst').frame, SelectedItemArt.icons.amethyst.frame);
     assert.truthy(SCENE_SRC.includes("gems:        { url: 'assets/Icons/RPG icons/Extras/Gemstones.png'"));
     assert.eq(pngDims('assets/Objects/Cave/props.png').w, 144);
-    assert.eq(pngDims('assets/Objects/Cave/poison_vent_inactive.png').w, 24);
   });
 })();

@@ -296,7 +296,6 @@
     'cave_props:27': { fw: 24, fh: 24, minX: 2, minY: 3, maxX: 22, maxY: 20 },
     'cave_props:28': { fw: 24, fh: 24, minX: 2, minY: 3, maxX: 22, maxY: 20 },
     'cave_props:29': { fw: 24, fh: 24, minX: 2, minY: 3, maxX: 22, maxY: 20 },
-    'poison_vent_inactive:0': { fw: 24, fh: 24, minX: 5, minY: 8, maxX: 19, maxY: 18 },
     'beach_palms:0': { fw: 24, fh: 24, minX: 6, minY: 13, maxX: 15, maxY: 23 },
     'beach_palms:1': { fw: 24, fh: 24, minX: 9, minY: 13, maxX: 18, maxY: 23 },
     'beach_palms:2': { fw: 24, fh: 24, minX: 1, minY: 1, maxX: 23, maxY: 23 },

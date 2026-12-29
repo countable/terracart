@@ -319,7 +319,8 @@ and its connected arms, seated on the cells' terrain slots, rising by the
 step-over lift (walls) or separate `heightPx` (walk-through hedges) in
 `ObstacleStep.PROFILES`, with thickness from
 `Render.CONNECTED_WALL_ART` and surfaces from `WallMaterials`. Those pieces leave the sprite pools for the frame;
-they still interact from their data cells. Walls support steps; hedges are walked
+they still interact from their data cells, and the batch runs on every floor
+(`renderDepth`), so sewer vines turn with the ground. Walls support steps; hedges are walked
 through without a hop, balancing slowdown or body crop. An isolated
 wall cell keeps its rubble sprite; a lone clipped hedge cell joins the batch as
 its core block, so it turns with the ground like the runs beside it.

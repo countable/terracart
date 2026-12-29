@@ -18,7 +18,7 @@ test('underground stories: every draft variant has a distinct painted panel', ()
 test('underground stories: route discovery retries a busy modal and respects the story ledger', () => {
   const key = WorldGen.tileKey(71, 72), previous = WorldGen.tileCache.get(key);
   WorldGen.tileCache.set(key, { _spawned: true, cellsPerEdge: 4,
-    underground: { routeAt: new Map([[5, { theme: 'bone_gallery' }]]) } });
+    underground: { dressed: new Map([[6, 'bone_gallery']]), routeAt: new Map([[5, { theme: 'bone_gallery' }]]) } });
   let calls = 0;
   const scene = { depth: 1, startWorldM: { x: 0, y: 0 }, save: { storySeen: {} },
     playerToWorldCell: () => ({ tx: 71, ty: 72, cx: 1.5, cy: 1.5 }),
@@ -39,9 +39,18 @@ test('underground stories: route discovery retries a busy modal and respects the
 test('underground stories: placed nexus takes priority over crossing routes', () => {
   for (const kind of ['spring_cave', 'goblin_warrens', 'mushroom_cavern', 'gemstone_cavern', 'mine_tunnels']) {
     const entry = { cellsPerEdge: 4, caveAreas: { areas: [{ kind, reserved: new Set([5]) }] },
-      underground: { routeAt: new Map([[5, { theme: 'root_passage' }], [6, { theme: 'root_passage' }]]) } };
+      underground: { dressed: new Map([[7, 'root_passage']]), routeAt: new Map([[5, { theme: 'root_passage' }], [6, { theme: 'root_passage' }]]) } };
     assert.eq(UndergroundStories.at(entry, 1, 1), UndergroundStories.KINDS[kind]);
     assert.eq(UndergroundStories.at(entry, 2, 1), UndergroundStories.KINDS.root_passage);
     assert.eq(UndergroundStories.at(entry, 0, 0), null);
   }
+});
+
+test('underground stories: a passage is named only while its own dressing is in sight', () => {
+  const routeAt = new Map([[0, { theme: 'gemstone_path' }]]);
+  const entry = dressed => ({ cellsPerEdge: 9, underground: { routeAt, dressed: new Map(dressed) } });
+  assert.eq(UndergroundStories.at(entry([]), 0, 0), null, 'no phantom gems');
+  assert.eq(UndergroundStories.at(entry([[4, 'gemstone_path']]), 0, 0), null, 'off the resting view');
+  assert.eq(UndergroundStories.at(entry([[3, 'root_passage']]), 0, 0), null, 'another theme\'s piece');
+  assert.eq(UndergroundStories.at(entry([[3, 'gemstone_path']]), 0, 0), UndergroundStories.KINDS.gemstone_path);
 });

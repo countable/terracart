@@ -806,6 +806,7 @@ class SceneCreatures {
       if (idx >= 0) occupiedIdx.add(idx);
     }
     for (const i of entry.undergroundReserved || []) occupiedIdx.add(i);
+    for (const vent of entry.underground?.vents || []) occupiedIdx.add(vent.cell);
     for (const resident of entry.undergroundResidents || []) {
       const { x, y, id, culture, dwarf } = resident;
       if (!CreatureSpawns.gateAtEntry(this, entry, x, y, 'npc', { occupied: null })) continue;

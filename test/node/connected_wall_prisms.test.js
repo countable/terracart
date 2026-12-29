@@ -116,6 +116,15 @@
     } finally { globalThis.Phaser = previous; }
   });
 
+  test('connected wall prisms: vines stay fixed to the ground on every floor', () => {
+    const s = makeScene(), vine = plant(vineAt(0, 0, 0)); s.depth = 1;
+    assert.truthy(Render.drawConnectedWallPrisms(s, [], [vine], new Map()).has(vine), 'the sewer vine leaves the billboard pool');
+    WallPerspective.update(s);
+    assert.truthy(s._wallPerspective.props.gfx.visible, 'and its mesh shows on that floor');
+    s.depth = 0; WallPerspective.update(s);
+    assert.falsy(s._wallPerspective.props.gfx.visible, 'never on another');
+  });
+
   test('connected wall prisms: neighbouring pieces share their seam exactly and the batch is retained while panning', () => {
     const s = makeScene();
     const items = [item(wallAt(0, 0, 0)), item(wallAt(1, 0, 0))];
@@ -169,7 +178,7 @@
     }
   });
 
-  test('connected wall prisms: north-up and underground keep the sprites', () => {
+  test('connected wall prisms: only north-up keeps the sprites', () => {
     const s = makeScene();
     const items = [item(wallAt(0, 0, 0))], art = new Map([[items[0].o, { variant: 0 }]]);
     Render.drawConnectedWallPrisms(s, items, [], art);
@@ -178,7 +187,7 @@
     assert.eq(Render.drawConnectedWallPrisms(s, items, [], art).size, 0);
     assert.eq(s._wallPerspective.props.blocks.length, 0, 'leaving heading-up empties the batch');
     s._headingUp = true; s.depth = 1;
-    assert.eq(Render.drawConnectedWallPrisms(s, items, [], art).size, 0);
+    assert.eq(Render.drawConnectedWallPrisms(s, items, [], art).size, 1, 'ruin walls join the batch underground');
   });
 
   test('connected wall prisms: the sprite pools skip prism-drawn pieces', () => {

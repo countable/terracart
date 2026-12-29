@@ -3110,7 +3110,9 @@ Render.connectedWallOutline = function (mask, thickness) {
 // bands, the viewport or the set of visible pieces changes.
 Render.drawConnectedWallPrisms = function (scene, objectItems, plantItems, connectedArt) {
   const drawn = new Set();
-  const active = typeof WallPerspective !== 'undefined' && WallPerspective.active(scene);
+  // Every floor turns under the camera, so these stay fixed to the ground
+  // underground too (WallPerspective.active answers for the surface only).
+  const active = typeof WallPerspective !== 'undefined' && !!scene._headingUp;
   const pieces = [], keys = [];
   if (active) {
     const collect = (item, o, art) => {
@@ -3133,6 +3135,7 @@ Render.drawConnectedWallPrisms = function (scene, objectItems, plantItems, conne
       const onlyVines = pieces.length > 0 && pieces.every(({ piece }) => piece.art.profile === 'vine');
       const cacheVines = onlyVines && typeof Phaser !== 'undefined'
         && scene.sys?.game?.renderer?.type === Phaser.CANVAS;
+      group.renderDepth = scene.depth ?? 0;
       group.perWall = !cacheVines;
       group.gfx._wallCanvasCache = cacheVines;
       if (!cacheVines) group.gfx._wallCanvasLayer = null;
@@ -5891,10 +5894,9 @@ const { RENDER_SPEC, resolveAppearance, _houseRole, _houseKey, _houseScale, _hou
     ground_hole: { key: 'cave_chasm', frame: o => o._chasmMask ?? 15, origin: [0.5, 0.5], scale: 1, seat: false, layer: WorldLayers.GROUND_DECAL },
     // UNDERGROUND STREET SCATTER (src/underground.js decorate): the triple
     // stalagmites prop and an inert poison vent, 24px art at one cell like
-    // the stakes. A vent lies flat; the stalagmites stand and cast a shadow.
+    // the stakes. The stalagmites stand and cast a shadow.
     bone_cache: { key: 'bone_cache', frame: 0, origin: [0.5, 0.5], scale: 1.6, seat: true, layer: WorldLayers.GROUND_DECAL },
     stalagmites: { key: 'cave_props', frame: 1, origin: [0.5, 0.5], scale: 4 / 3, seat: true, shadow: true },
-    inactive_poison_vent: { key: 'poison_vent_inactive', frame: 0, origin: [0.5, 0.5], scale: 4 / 3, seat: true, layer: WorldLayers.GROUND_DECAL },
     tar:      { key: 'tar',      frame: 0, origin: [0.5, 0.5], scale: 1.6, seat: true, layer: WorldLayers.GROUND_DECAL },
     // POI PROPS (worldgen.js). A NOTICE BOARD (an information POI) stands like
     // other low props and reads a Book page (INTERACTABLES.infoboard);
@@ -6056,7 +6058,7 @@ Render.objectAppearance = function (scene, houseRoles) {
 // The non-enumerable stamp never enters saves, spreads or deterministic data;
 // its scene token prevents a review scene from reusing another scene's tuple.
 const CACHED_APPEARANCE_KINDS = new Set([
-  'zone_prop', 'reef_coral', 'tree', 'mineralrock', 'waystone', 'stakes', 'tar', 'stalagmites', 'inactive_poison_vent',
+  'zone_prop', 'reef_coral', 'tree', 'mineralrock', 'waystone', 'stakes', 'tar', 'stalagmites',
   'roadsign', 'infoboard', 'bottle', 'gatepost', 'hive', 'headstone', 'vista_scope', 'well',
   'groundstack',
 ]);
