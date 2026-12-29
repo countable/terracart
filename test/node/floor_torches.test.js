@@ -104,7 +104,6 @@ test('floor torches: rolled LAST, so no level already walked rearranges', () => 
 test('floor torches: drawn with the Torch\'s own icon, off a sheet the renderer loads', () => {
   const ov = CROP_SPRITE.torch;
   assert.truthy(ov && ov.custom, 'a custom-sheet crop');
-  assert.truthy(wildplantRule('torch').unpickable, 'floor and grove torches stay dressing, not free inventory items');
   const assets = new Function('window', 'EnemyRoster', 'SpriteLayout', ASSETS_SRC + '\nreturn ASSETS;')({}, EnemyRoster, SpriteLayout);
   const alias = assets[ov.sheet];
   const frame = wildplantFrame({ crop: 'torch', id: 'ctorch_1_0_0_1_1' });
@@ -117,6 +116,27 @@ test('floor torches: drawn with the Torch\'s own icon, off a sheet the renderer 
   assert.eq(rect.y, Math.floor(icon.frame / SelectedItemArt.cols) * 16);
   assert.eq(rect.width, 16);
   assert.eq(rect.height, 16);
+});
+
+test('floor torches: a tap picks up a loose torch once; a grove\'s standing flame stays put', () => {
+  const original = globalThis.WorldGen;
+  const handler = TAP_HANDLERS.find((h) => h.name === 'wildplant');
+  const tap = (extra) => {
+    const plant = { kind: 'wildplant', crop: 'torch', id: 'ctorch_1_0_0_2_2', x: 2.5, y: 2.5, ...extra };
+    const save = { picked: [], energy: 100, relics: {} }, flashes = [];
+    globalThis.WorldGen = { ...original, forEachItem: (layer, cb) => { if (layer === 'wildplants') cb(plant); } };
+    const scene = makeGridScene({ save, flash: (m) => flashes.push(m) });
+    for (let i = 0; i < 2; i++) handler.try({ scene, save, wm: { x: 2.5, y: 2.5 }, sx: 0, sy: 0 });
+    return { held: scene.invCount('torch'), picked: save.picked, flashes };
+  };
+  try {
+    const loose = tap({});
+    assert.eq(loose.held, 1, 'one Torch, not two');
+    assert.eq(loose.picked.join(), 'ctorch_1_0_0_2_2');
+    const flame = tap({ _streetArt: 'flame_pillar' });
+    assert.eq(flame.held, 0);
+    assert.eq(flame.flashes[0], 'Cannot pick this up.');
+  } finally { globalThis.WorldGen = original; }
 });
 
 // ── The lowtier roadside box ───────────────────────────────────────────────

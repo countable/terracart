@@ -290,7 +290,9 @@ const WILDPLANT_RULES = {
   driftwood: { output: 'wood' },
   bone_fragments: { output: 'bone' },
   slime_slick: { name: 'Poison slick', unpickable: true, contactCondition: { id: 'poison', durationMs: 3000 } },
-  torch: { unpickable: true },
+  // A loose floor torch is the Torch item; one dressed as a cave grove's
+  // standing flame (cave_areas.js `_streetArt`) is scenery.
+  torch: { unpickable: (p) => !!p._streetArt },
   longgrass: { treasure: { chance: 0.01, coins: 1 }, hiddenItem: { chance: 0.01, item: 'egg' } },
   // Stone debris. The pick relic's ladder times the wheel the same way a rock
   // does — but gathering loose rubble off the ground costs no energy, so no
@@ -302,6 +304,10 @@ const WILDPLANT_RULES = {
   mushroom:  { light: 'mushroom' },
 };
 function wildplantRule(crop) { return WILDPLANT_RULES[crop] || null; }
+function wildplantUnpickable(p) {
+  const u = wildplantRule(p.crop)?.unpickable;
+  return typeof u === 'function' ? u(p) : !!u;
+}
 // THE GOLDEN BERRY BUSH: a bush placement (BUSH_CROPS — a shrub, a berry or
 // a poisonberry bush) whose id hashes under its share is the rare golden
 // berry bush instead — GOLDEN_BUSH_SHARE.street of a Berry Lane's bushes
