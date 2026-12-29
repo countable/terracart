@@ -38,16 +38,22 @@
     assert.truthy(scene._pendingMilestoneBoots);
   });
 
-  test('unlock gates: hammer gates both road repair and building wreck repair, with legacy migration', () => {
+  test('unlock gates: bare hands may repair, and only pre-hammer repairs earn the migrated Hammer', () => {
     const fresh = {};
     SaveState.normalize(fresh);
     assert.falsy(Gear.hasHammer(fresh));
-    assert.falsy(Trail.canRepairRoads(fresh));
     assert.falsy(Trail.repairEnabled(fresh));
 
     Gear.equip(fresh, 'relic', 'hammer', 1);
     assert.truthy(Gear.hasHammer(fresh));
-    assert.truthy(Trail.canRepairRoads(fresh));
+
+    // A bare-handed repair opts in to road work, and a reload grants nothing.
+    const bare = {};
+    SaveState.normalize(bare);
+    bare.trail = { metres: 50, prizes: 0 };
+    assert.truthy(Trail.repairEnabled(bare));
+    SaveState.normalize(bare);
+    assert.falsy(Gear.hasHammer(bare), 'no free hammer for repairing without one');
 
     // Legacy save with existing repairs receives T1 Hammer automatically on normalize.
     const legacy = { restoredHouses: { h1: 'plain' }, trail: { metres: 50, prizes: 0 } };

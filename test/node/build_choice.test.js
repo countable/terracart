@@ -39,7 +39,7 @@ test('build choice: wreck restore repairs into a plain House and delays speciali
     showOfferModal: (offer) => { modal = offer; },
     iconSpanHTML: () => '[ico]', worldIconHTML: () => '', flash() {},
     _clampSelSlot() {}, _houseBlastGeometry: () => ({ x: 0, y: 0 }),
-    _blastAt() {}, buildInventoryDOM() {}, questEvent() {}, _afterWreckGather(fn) { fn(); }, flashLoot() {},
+    _blastAt() {}, buildInventoryDOM() {}, questEvent() {}, _repairEnergyCost: liftSceneMethod('_repairEnergyCost'), _afterWreckGather(fn) { fn(); }, flashLoot() {},
   };
   const house = { kind: 'house', tier: 9, id: 'new' };
   present.call(scene, 0, 0, house);
@@ -147,7 +147,7 @@ test('build choice: a shining wreck says so on both screens and on the Restored!
     showOfferModal: (offer) => { modal = offer; }, showChestRewardModal: (r) => { reward = r; },
     iconSpanHTML: () => '', worldIconHTML: () => '', flash() {},
     _clampSelSlot() {}, _houseBlastGeometry: () => ({ x: 0, y: 0 }), shopLine: () => ({}),
-    _blastAt() {}, buildInventoryDOM() {}, questEvent() {}, _afterWreckGather(fn) { fn(); }, flashLoot() {},
+    _blastAt() {}, buildInventoryDOM() {}, questEvent() {}, _repairEnergyCost: liftSceneMethod('_repairEnergyCost'), _afterWreckGather(fn) { fn(); }, flashLoot() {},
   };
   for (const offer of Houses.WRECK_OFFERS) {
     let house;

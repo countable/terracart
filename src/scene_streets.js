@@ -16,13 +16,17 @@ const STREET_SWEEP_STEP_CELLS = 0.25;
 // to pay anything.
 const TAP_RELIGHT_FRESH_LINE = 'These lamps are already lit.';
 
+// A repair's length with a Wood hammer; other tiers and bare hands scale it
+// along the shared tool ladder (_runRepairAnimation).
 const ROAD_REPAIR_MS = 1500;
 
-function drawRepairHammer(tool, x, y, scale, angle) {
+// The hammer's head wears its tier's metal; bare hands swing nothing.
+function drawRepairHammer(tool, x, y, scale, angle, tier) {
   tool.clear().setPosition(x, y).setRotation(angle).setScale(scale);
+  if (!tier) return;
   tool.fillStyle(0x765d43, 1).fillRect(-1, -10, 3, 12);
-  tool.fillStyle(0xb9bdba, 1).fillRect(-5, -14, 10, 5);
-  tool.fillStyle(0xe0ddd1, 1).fillRect(-5, -14, 10, 1);
+  tool.fillStyle(TIER_BY_NUM[tier].color, 1).fillRect(-5, -14, 10, 5);
+  tool.fillStyle(0xffffff, 0.4).fillRect(-5, -14, 10, 1);
 }
 
 class SceneStreets {
@@ -65,7 +69,7 @@ class SceneStreets {
   _offerRoadRepair(hit) {
     if (Trail.repairEnabled(this.save)) return false;
     this.showConfirmModal({ id: 'road-repair-confirm', kind: 'note',
-      body: 'Road is in disrepair. Fix it?', acceptLabel: 'Yes', cancelLabel: 'No',
+      body: `Road is in disrepair. Fix it for ${this._repairEnergyCost()}⚡?`, acceptLabel: 'Yes', cancelLabel: 'No',
       onAccept: () => {
         if (Trail.repairEnabled(this.save)) return;
         this._trailIntroAt = 0;
@@ -134,10 +138,10 @@ class SceneStreets {
         this._playDirected(this.player, 'idle', hit.wx - feet.x, hit.wy - feet.y);
         const side = target && target.x < p.x ? -1 : 1;
         const scale = Math.max(1, this.player.displayHeight / 30);
-        const beat = work.elapsed / ROAD_REPAIR_MS * 4;
+        const beat = work.elapsed / work.durationMs * 4;
         const swing = (1 - Math.cos(beat * Math.PI * 2)) / 2;
         drawRepairHammer(tool, p.x + side * 6 * scale, p.y + this.playerBodyDy(), scale,
-          side * (-0.45 + swing * 2.1));
+          side * (-0.45 + swing * 2.1), work.tier);
         const strike = Math.floor(beat + 0.5);
         if (strike > 0 && strike !== work.strike) {
           work.strike = strike;
@@ -146,7 +150,7 @@ class SceneStreets {
       }, () => {
         if (!Trail.repairEnabled(this.save)) this._showTrailIntro();
         this._restoreStreetRuns([{ key: hit.key, meta: hit.meta, intervals: hit.todo }], Date.now(), true);
-      });
+      }, hit.wx, hit.wy);
       return true;
     }
     if (hit.lamps > 0) {
@@ -636,7 +640,7 @@ class SceneStreets {
       { x: bg.x + w, y: bg.y - h }, { x: bg.x - w, y: bg.y - h }];
     const origin = playerWorldM(this);
     this._runRepairAnimation('wreck', WRECK_GATHER_MS, (work, tool) => {
-      const stepMs = WRECK_GATHER_MS / sides.length;
+      const stepMs = work.durationMs / sides.length;
       const step = Math.min(3, Math.floor(work.elapsed / stepMs));
       const phase = work.elapsed / stepMs - step;
       const target = sides[step], from = step ? sides[step - 1] : origin;
@@ -664,19 +668,38 @@ class SceneStreets {
         const side = center && center.x < p.x ? -1 : 1;
         const scale = Math.max(1, this.player.displayHeight / 30);
         drawRepairHammer(tool, p.x + side * 6 * scale, p.y + this.playerBodyDy(), scale,
-          side * (-0.65 + swing * 0.9));
+          side * (-0.65 + swing * 0.9), work.tier);
         const strike = step * 2 + Math.floor((phase - 0.42) / 0.58 * 2);
         if (strike !== work.strike) {
           work.strike = strike;
           this._burstAtWorld('timber', at.x, at.y, { count: 3 });
         }
       }
-    }, fn);
+    }, fn, house.x, house.y);
   }
 
-  _runRepairAnimation(kind, durationMs, draw, fn) {
+  // What one repair costs right now, for a dialog's quote: the hammer's rung
+  // under the weather's surcharge, as spendEnergy will charge it.
+  _repairEnergyCost() {
+    const cost = effectiveRepairCost(this.save.relics);
+    return typeof Weather !== 'undefined' ? Weather.workCost(this, cost) : cost;
+  }
+
+  // The one lane every repair runs through (road, wreck, castle), so here is
+  // where the hammer's tier counts: energy up front (effectiveRepairCost,
+  // handed back if the work is cut short) and the shared tool ladder's pace,
+  // `woodMs` being a Wood hammer's.
+  _runRepairAnimation(kind, woodMs, draw, fn, wx, wy) {
     if (this._repairWork) return;
-    const work = this._repairWork = { kind, elapsed: 0, depth: this.depth, strike: -1 };
+    const relics = this.save.relics, before = this.save.energy;
+    const at = this.worldMetersToScreen(wx, wy) || this.playerScreen();
+    if (!this.spendEnergy(effectiveRepairCost(relics), at.x, at.y)) return;
+    const paid = before - this.save.energy;
+    this._barehandMutter?.('hammer', wx, wy);
+    const durationMs = Gear.workDurationMs(this.save,
+      woodMs * toolDurationMs(relics, 'hammer') / TOOL_DURATION_MS[1], Date.now(), 'hammer');
+    const work = this._repairWork = { kind, durationMs, tier: relics?.hammer?.tier || 0,
+      elapsed: 0, depth: this.depth, strike: -1 };
     const tool = this.add.graphics().setDepth(this.player.depth + 1);
     this.playerWorldContainer?.add(tool);
     const finish = (complete) => {
@@ -691,6 +714,12 @@ class SceneStreets {
       this.player.anims.timeScale = 1;
       this.playerShadow?.setPosition(p.x, p.y - 1);
       if (complete) fn();
+      // A collapse keeps the price: refunding it would stand the player up.
+      else if (paid > 0 && !Combat.playerDowned(this.save.energy)) {
+        Energy.set(this.save, this.save.energy + paid, this.getMaxEnergy?.());
+        this._popEnergy?.(paid);
+        this.updateEnergyDOM?.();
+      }
     };
     const cancel = () => finish(false);
     // Phaser's first delta can include loading time from before the tap.

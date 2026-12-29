@@ -29,20 +29,22 @@ pixels and decorative details do not define additional tap cells.
   collapse cancels) and clears the frame the player stands up. Test:
   `work_action_label`.
 
-- Repairing any tier-9 wreck requires a Hammer (`Gear.hasHammer`), always
+- Repairing any tier-9 wreck needs no tool: its offer quotes the stone and the
+  energy (`_repairEnergyCost`). It always
   repairs into a plain House first (`Repair this house?`), and invites a move
   in when Home can move. Further specialization (`Houses.UPGRADE_TREE`) and rank
   ups live on every restored building's **Upgrade** tab (`_buildingTabs` /
   `presentBuildingUpgrade`), with `renovation_permit` acting as a free-upgrade
   toggle on that tab.
 
-- Restoring a wreck runs a three-second work sequence before charging materials:
+- Restoring a wreck runs a three-second (Wood hammer; the tier scales it) work sequence before charging materials:
   the player's sprite scurries around all four footprint sides and swings a
   pixel hammer. The body/GPS and interaction origin stay put while movement
   and taps are held. Completion revalidates the choice and inventory, saves
   the restoration, then reveals the building with timber and green sparks
   and its Restored card. Scene shutdown, depth changes or being downed cancel
-  the work without charging; effects and listeners are removed on every exit.
+  the work without charging materials, and the energy paid up front comes back
+  except on a collapse; effects and listeners are removed on every exit.
 
 - A quest castle starts as a large house wreck. Its Restore offer costs 9 stone;
   the same three-second work sequence rechecks stock before charging and saves
@@ -759,7 +761,7 @@ pixels and decorative details do not define additional tap cells.
 - The first road-repair panel shows the Hood working alone: “You Start Fixing
   The Roads” / “They are the arteries of civilization.” New saves repair no
   roads until the player taps a damaged road and accepts “Road is in disrepair.
-  Fix it?” Yes starts the hammer animation and opens the story when the section is mended.
+  Fix it for N⚡?” Yes starts the hammer animation and opens the story when the section is mended.
   Choosing No leaves roads untouched and a later tap can ask again. The story's existing
   `trail.greeted` flag remembers consent; saves with restored metres, prizes,
   or a streets epoch count as having consented. After consent each road tap

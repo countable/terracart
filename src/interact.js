@@ -1801,10 +1801,6 @@ const TAP_HANDLERS = [
     if ((scene.depth ?? 0) !== 0) return false;
     if (!cell.underRoad && !WorldGen.isRoadTerrain(cell.type) && cell.type !== TERRAIN.PATH) return false;
     if (roadUnderTap(ctx) === null) return false;   // the ground beside the band
-    if (typeof Gear !== 'undefined' && !Gear.hasHammer(scene.save)) {
-      scene.flash?.('You need a hammer to repair roads.', ctx.sx, ctx.sy);
-      return true;
-    }
     const hit = ctx.wm ? scene._roadSectionAt?.(ctx.wm.x, ctx.wm.y) : null;
     if (!Trail.repairEnabled(scene.save)) {
       if (hit && !hit.todo.length) return false;

@@ -1181,10 +1181,10 @@ const HOUSE_WRECK_MUTTERS = ["It's a fixer upper.", 'I would fix that.', 'Needs 
 // owner's copy, Oct 2026). The bare-handed rung of the tool ladder
 // (toolDurationMs: 9 s against a Wood tool's 3) is the slow way, and the grunt
 // is the hint — one line per job, cycling, on the job's own cell. Only the
-// three WORK tools (BAREHAND_MUTTER_TOOLS, the same three _barehandWorkStory
-// tells of) grunt: a bare-handed catch or fight is the normal way of those.
+// WORK tools (BAREHAND_MUTTER_TOOLS: the three _barehandWorkStory tells of,
+// and the hammer) grunt: a bare-handed catch or fight is the normal way of those.
 const BAREHAND_MUTTERS = ['Oof!', 'Ghhhh!', 'Need tools!'];
-const BAREHAND_MUTTER_TOOLS = ['axe', 'pickaxe', 'hoe'];
+const BAREHAND_MUTTER_TOOLS = ['axe', 'pickaxe', 'hoe', 'hammer'];
 const WORK_ACTION_LABELS = { axe: 'chopping...', pickaxe: 'mining...', hoe: 'tilling...',
   fishing_rod: 'fishing...', net: 'catching...', sword: 'hunting...' };
 // The same head note on an empty bar (Combat.playerDowned). A body lying in
@@ -9810,7 +9810,7 @@ class MapScene extends Phaser.Scene {
       get: 'A house for the lane',
       art: houseCard.art,
       blurb: [siteBlurb, 'Complete a delivery here later to upgrade it into a Workshop, Market, or Turret.'].filter(Boolean).join('<br>') || undefined,
-      cost: costLine(cost),
+      cost: `${costLine(cost)} · ${this._repairEnergyCost()}⚡`,
       canAfford: affords(cost),
       acceptLabel: 'Repair house',
       cancelLabel: 'Later',
@@ -10557,7 +10557,7 @@ class MapScene extends Phaser.Scene {
       sheetCols = 7; sheetRows = 1; frame = tier - 1;
     } else if (kind === 'relic' && slot === 'amulet') {
       sheetCols = 6; sheetRows = 4; frame = AMULET_FRAME_BY_TIER[tier];
-    } else if (kind === 'relic' && (slot === 'net' || slot === 'hammer')) {
+    } else if (kind === 'relic' && (slot === 'net')) {
       sheetCols = 1; sheetRows = 1; frame = 0;
     } else {
       sheetCols = 2; sheetRows = 1; frame = 0;

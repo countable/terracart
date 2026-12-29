@@ -32,6 +32,16 @@ test('toolDurationMs: every rung is ~1.5× the one below it', () => {
   assert.eq(toolDurationMs({}, 'pickaxe') / TOOL_DURATION_MS[1], 2.25, 'bare hands = 2.25× wood');
 });
 
+test('effectiveRepairCost: three times any other job at every hammer tier, in whole energy', () => {
+  assert.eq(effectiveRepairCost({}), 27, 'bare hands');
+  for (let t = 1; t <= 7; t++) {
+    assert.eq(effectiveRepairCost({ hammer: { tier: t } }), 10 - t);
+    assert.inRange(toolEnergyExpected(t) * 3, 10 - t - 1e-9, 10 - t + 1e-9, 'the shared curve');
+    const path = gearAssetPath('relic', 'hammer', t);
+    assert.eq(pngDims(path).w, 32, `tier ${t} has its own sheet`);
+  }
+});
+
 test('effectivePickCost: cheaper as the pick tier climbs', () => {
   const bare = effectivePickCost({});
   const t7 = effectivePickCost({ pickaxe: { tier: 7 } });

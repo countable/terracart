@@ -67,8 +67,12 @@
       }
     }
     if (typeof KeyItems !== 'undefined') KeyItems.state(save);
-    if (Object.keys(save.restoredHouses || {}).length > 0 || (save.streetsEpoch || 0) > 0
-        || (save.trail?.metres || 0) > 0 || (save.trail?.prizes || 0) > 0) {
+    // Once per save, for repairs made before the hammer existed. Bare hands
+    // mend too now, so a later repair is no proof of owning one.
+    const hammerChecked = save.hammerChecked;
+    save.hammerChecked = 1;
+    if (!hammerChecked && (Object.keys(save.restoredHouses || {}).length > 0 || (save.streetsEpoch || 0) > 0
+        || (save.trail?.metres || 0) > 0 || (save.trail?.prizes || 0) > 0)) {
       if (!(save.relics?.hammer?.tier > 0)) {
         save.relics.hammer = { tier: 1 };
         needsPersist = true;

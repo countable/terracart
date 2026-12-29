@@ -285,19 +285,11 @@ class SceneShops {
       return;
     }
     if (Houses.isCastleWreck(this.save, house)) {
-      if (!Gear.hasHammer(this.save)) {
-        this.flash('Need a hammer to repair this.', sx, sy);
-        return;
-      }
       this.presentCastleRestoreModal(sx, sy, house);
       return;
     }
     // Ordinary house wrecks always restore to a plain house first.
     if (house && this._isHouseWreck && this._isHouseWreck(house)) {
-      if (!Gear.hasHammer(this.save)) {
-        this.flash('Need a hammer to repair this.', sx, sy);
-        return;
-      }
       this.presentWreckRestoreModal(sx, sy, house);
       return;
     }
@@ -1821,7 +1813,7 @@ class SceneShops {
       itemId: 'rubble', need, title: 'Restore this castle?',
       get: CastleStyles.get(this._castleKey(house)).name,
       blurb: 'Rebuild the castle, then complete its quest to unlock the castellan’s tithe.',
-      cost: (have, ok) => `${need} stone` + (ok ? '' : ` (have ${have})`),
+      cost: (have, ok) => `${need} stone · ${this._repairEnergyCost()}⚡` + (ok ? '' : ` (have ${have})`),
       acceptLabel: 'Restore',
       stillLocked: () => Houses.isCastleWreck(this.save, house) && !this._repairWork,
       onCommit: () => this._afterWreckGather(() => {

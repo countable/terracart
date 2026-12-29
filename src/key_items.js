@@ -35,7 +35,7 @@
       owned: save => !!(root.Gear?.hasHammer?.(save) || save?.relics?.hammer?.tier > 0 || save?.keyItems?.found?.hammer),
       countOf: save => state(save).rolls,
       header: 'Key Item',
-      sub: 'You found a Hammer! You can now repair roads and ruined buildings.',
+      sub: 'You found a Hammer! Repairs now take far less out of you, and you can upgrade buildings.',
     },
     commerce_key: {
       id: 'commerce_key',

@@ -1356,7 +1356,7 @@ the reach rim within the existing player-light radius.
   state. Without the Engineer's Ring a street restores only by tap, one
   `Streets.TAP_SECTION_M` rung per tap (`_roadSectionAt` / `_tapRoadSection`,
   sharing the sweep's line catalogue `_streetLinesOf` and restore-and-bank
-  path `_restoreStreetRuns`). The player holds position for 1.5 seconds as a hammer
+  path `_restoreStreetRuns`). The player holds position as a hammer (1.5 seconds at Wood, scaled by tier)
   kicks up gravel at the tap. The section and its metres are credited on completion.
   The reach/dwell sweep and walk-by lamp visits
   run only while `Gear.roadAutoRepair(save)` holds, and the sweep also waits

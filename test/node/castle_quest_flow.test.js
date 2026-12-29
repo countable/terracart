@@ -14,6 +14,7 @@
     save: { starterShopId: 'home', money: 0, claimedCastles: {}, restoredCastles: {}, inv: [] }, offers: [], guardChecks: 0,
     _castleKey: Houses.castleKey,
     talkRestored(x, y, h) { this.save.restoredCastles[h.castle] = true; this.showQuestBoard(x, y, h); },
+    _repairEnergyCost: liftSceneMethod('_repairEnergyCost'),
     _afterWreckGather(fn) { this.finishWork = fn; },
     _clampSelSlot() {},
     _houseBlastGeometry() { return { x: 0, y: 0 }; },

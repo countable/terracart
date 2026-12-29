@@ -494,6 +494,8 @@ mechanics.
   `Combat.playerDamage` with no armour, so mode and the damage shield apply.
 - Job costs use `spendEnergy`; passive restoration pauses while `working`
   (work wheel or rest hold). Walking drains and enemy blows are not jobs.
+  Tool jobs share one tier curve (`toolEnergyExpected`); a repair costs three
+  times it (`effectiveRepairCost`), charged once in `_runRepairAnimation`.
   Surface heat above 28°C doubles only tapped/cell work before that Energy
   spend; silent combat drains retain their ordinary cost. The `work`
   (Hardworking) `Buffs.KINDS` row cancels the multiplier while active. Surface

@@ -1386,6 +1386,7 @@
       if (beat !== 1) rows.push({ label: 'Attack speed', value: times(beat) });
       return rows;
     }
+    if (slot === 'hammer') return [{ label: 'Repair', value: `${effectiveRepairCost(relics)}⚡` }];
     return [];
   }
   // The sheet as lines of text, `Label: value`, for a dialog body.

@@ -816,8 +816,10 @@ ECONOMY (buying & selling)
    (`STARTING_MONEY`) in every mode. Earn by selling, coin pickups, chests,
    bank deposits, deliveries and enemy bounties.
  - WRECK-HOUSE RESTORATION & BUILDING UPGRADE TREE: every small house starts as a
-   derelict WRECK and requires a Hammer (`Gear.hasHammer`, both building repairs
-   and road repairs require it). Repairing any tier-9 wreck always restores it
+   derelict WRECK. Repairs (wreck, castle, road section) cost energy, three
+   times any other tool job at the same tier: 27 bare-handed, then 9 (Wood)
+   down to 3 (Frost) (`items.js` `effectiveRepairCost`); the Hammer's tier also
+   sets their pace on the shared ladder. The Engineer's Ring mends free. Repairing any tier-9 wreck always restores it
    into a plain House first (`Houses.restoreAs(..., 'plain')`), priced in stone
    (`wreckRestoreQty`). Once a plain House receives its delivery
    (`Delivery.isSatisfied`), its **Upgrade** tab (`Houses.UPGRADE_TREE`) unlocks
@@ -929,7 +931,8 @@ GEAR: RELICS & ARMOR
  - GEAR REWARDS from any source: an upgrade auto-equips; a non-upgrade is
    cashed out. Always shown in a reward modal.
  - RELIC SLOTS (`items.js` `RELIC_DEFS`):
-     hammer — gates building and road repairs and building upgrades (`Starter`
+     hammer — cheapens and speeds repairs, which bare hands can also do, and
+              gates building upgrades (`Starter`
               places a deterministic Hammer chest at ~55 m in Ring 1 and
               `KeyItems` swaps it in as a 5th-roll pity prize on non-quest
               treasure rolls if still unowned)

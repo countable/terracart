@@ -2224,6 +2224,8 @@ function newBadgeHTML(fontPx = 9) {
 // Relic SLOT defs. icon=file under Icons/RPG icons/Weapons and Armor/<folder>/.
 // effectKey is read by gameplay code (interact.js / loot.js) to apply bonuses.
 const RELIC_DEFS = {
+  // Hammer — the repair tool. Not a gate on mending: bare hands do it at
+  // effectiveRepairCost's top rung. Upgrading a building still needs one.
   hammer:     { slot: 'hammer',    name: 'Hammer',  icon: 'Hammer.png',  baseCost:  80,
              effectKey: 'repair',        blurb: 'Its weighted head sets timber and stone back in place.' },
   pickaxe:    { slot: 'pickaxe',   name: 'Pickaxe', icon: 'Pickaxe.png', baseCost:  80,
@@ -2384,9 +2386,6 @@ function gearAssetPath(kind, slot, tier) {
   // The watering can only ships Wood-tier art — there is no per-tier file, so
   // higher tiers (iron, gold, …) would 404 and render broken/blank. Pin it to
   // the Wood folder so every tier shows the same (only) watering-can art.
-  if (kind === 'relic' && slot === 'hammer') {
-    return 'assets/Icons/Items/Hammer.png';
-  }
   if (kind === 'relic' && slot === 'watering_can') {
     return `assets/Icons/RPG icons/Weapons and Armor/1. Wood/${def.icon}`;
   }
@@ -2665,6 +2664,14 @@ function spotFish(id, stock) {
 // own — chop / mine / catch keep the plain ladder.
 function effectiveFishCost(relics, rng) {
   return probEnergy(FISH_COST_MULT * toolEnergyExpected(relics?.fishing_rod?.tier || 0), rng);
+}
+// Hammer: mending a road section, a wreck or a castle is the heaviest job on
+// the shared curve, REPAIR_COST_MULT times any other: 27 bare-handed, 9 with a
+// Wood hammer, 3 with a Frost one. Every rung lands whole, so a dialog's quote
+// is exactly what is charged.
+const REPAIR_COST_MULT = 3;
+function effectiveRepairCost(relics) {
+  return Math.round(REPAIR_COST_MULT * toolEnergyExpected(relics?.hammer?.tier || 0));
 }
 // Hoe relic: bare hands pay ENERGY_COST.till; any Hoe drops to tillHoe, then
 // each tier (1-7) gives a 12% chance of FREE tilling AND shaves floor(tier/3)

@@ -14,12 +14,14 @@
     const save = { starterShopId: 'home', restoredHouses: {}, inv: [{ id: 'rubble', count: 5 }] };
     const scene = {
       save, showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '',
+      _repairEnergyCost: liftSceneMethod('_repairEnergyCost'),
     };
     present.call(scene, 0, 0, { kind: 'house', tier: 9, id: 'site' });
     assert.truthy(modal.blurb.includes('This wreck shines') && modal.blurb.includes(offer.blurb), 'the screen says the wreck shines and names the offer');
     assert.falsy(modal.choices, 'initial restore always repairs into a plain House');
     assert.falsy(modal.secondary, 'no consumable hammer toggle');
     assert.eq(modal.title, 'Repair this house?');
+    assert.truthy(modal.cost.includes('27⚡'), 'quotes the bare-handed price');
   });
 
   test('wreck offers: borrowed house materials cannot start a rewarded build', () => {
@@ -27,7 +29,7 @@
     const scene = {
       save: { inv: [{ id: 'rubble', count: 9 }], scholarLoans: { rubble: 9 }, restoredHouses: {} },
       showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '', flash() {},
-      _afterWreckGather() { worked = true; },
+      _repairEnergyCost: liftSceneMethod('_repairEnergyCost'), _afterWreckGather() { worked = true; },
     };
     method('presentWreckRestoreModal').call(scene, 0, 0, { kind: 'house', tier: 9, id: 'loan-site' });
     assert.eq(modal.title, 'Repair this house?');
@@ -49,7 +51,7 @@
     assert.truthy(house, 'fixture finds a shiny site');
     const scene = {
       save, showOfferModal(o) { modal = o; }, iconSpanHTML: () => '', worldIconHTML: () => '', flash() {},
-      _afterWreckGather: fn => fn(), _clampSelSlot() {}, buildInventoryDOM() {}, questEvent() {},
+      _repairEnergyCost: liftSceneMethod('_repairEnergyCost'), _afterWreckGather: fn => fn(), _clampSelSlot() {}, buildInventoryDOM() {}, questEvent() {},
       _houseBlastGeometry: () => ({ x: 0, y: 0 }), _blastAt() {},
       flashLoot() {},
     };

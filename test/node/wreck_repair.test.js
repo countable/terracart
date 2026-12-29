@@ -13,9 +13,10 @@
     });
     const tool = shape();
     const scene = {
-      depth: 0, cellM: 10, save: { energy: 100 }, playerM: { x: 0, y: 30 },
+      depth: 0, cellM: 10, save: { energy: 100, relics: { hammer: { tier: 1 } } }, playerM: { x: 0, y: 30 },
       startWorldM: { x: 0, y: 0 },
       _runRepairAnimation: liftSceneMethod('_runRepairAnimation'),
+      spendEnergy(cost) { return Energy.spend(this.save, cost).ok; }, getMaxEnergy: () => 100,
       player: shape(), playerShadow: shape(), hits: [], modes: [],
       events: {
         on(k, fn) { listeners.set(k, fn); }, once(k, fn) { listeners.set(k, fn); },
@@ -103,6 +104,29 @@
     repair.call(f.scene, () => second++, { id: 'two' });
     f.advance(3000);
     assert.eq(first, 1); assert.eq(second, 0);
+    assert.eq(f.scene.save.energy, 91, 'and is charged once');
+  });
+  test('repair: bare hands pay 27 and take 2.25 times as long; a Frost hammer pays 3', () => {
+    for (const [relics, cost, ms] of [[{}, 27, 6750], [{ hammer: { tier: 7 } }, 3, 225]]) {
+      const f = fixture(); let done = 0;
+      f.scene.save.relics = relics;
+      repair.call(f.scene, () => done++, { id: 'wreck' });
+      assert.eq(f.scene.save.energy, 100 - cost);
+      f.advance(ms - 1); assert.eq(done, 0);
+      f.advance(1); assert.eq(done, 1);
+      assert.eq(f.scene.save.energy, 100 - cost, 'a finished repair refunds nothing');
+    }
+  });
+  test('repair: cut short hands the energy back; too tired never starts', () => {
+    const f = fixture();
+    repair.call(f.scene, () => {}, { id: 'wreck' });
+    f.scene.depth = 1; f.advance(10);
+    assert.eq(f.scene.save.energy, 100);
+    const tired = fixture();
+    tired.scene.save = { energy: 20, relics: {} };
+    repair.call(tired.scene, () => {}, { id: 'wreck' });
+    assert.falsy(tired.scene._repairWork);
+    assert.eq(tired.scene.save.energy, 20);
   });
 })();
 

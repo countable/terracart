@@ -1,7 +1,7 @@
 // Content-addressed resources survive deployments. HTML stays network-first;
 // tiles retain their independent offline cache. Keep two shell generations so
 // old tabs can still request their exact script URLs after a worker update.
-const SHELL_VERSION = 'shell-b9ded51a';
+const SHELL_VERSION = 'shell-83edc2f0';
 
 const RESOURCE_CACHE = 'terracart-resources-v1';
 const RESOURCE_MANIFEST = './__terracart_resource_manifest__';
@@ -210,6 +210,7 @@ const ASSET_HASHES = {
   "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Bug net.png": "622d82ed",
   "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Chestplate.png": "6deb282d",
   "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Fishing Rod.png": "27a1a902",
+  "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Hammer.png": "32cdf8bd",
   "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Helmet.png": "354605aa",
   "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Hoe.png": "d4c410c0",
   "assets/Icons/RPG icons/Weapons and Armor/1. Wood/Leggings.png": "89c87698",
@@ -222,6 +223,7 @@ const ASSET_HASHES = {
   "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Bow.png": "e95483a1",
   "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Chestplate.png": "4112036b",
   "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Fishing Rod.png": "07cbbef1",
+  "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Hammer.png": "5092584b",
   "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Helmet.png": "0ddf655f",
   "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Hoe.png": "a7194bd6",
   "assets/Icons/RPG icons/Weapons and Armor/2. Cooper/Leggings.png": "387d79a3",
@@ -233,6 +235,7 @@ const ASSET_HASHES = {
   "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Bow.png": "4d55c6a0",
   "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Chestplate.png": "eb67ae49",
   "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Fishing Rod.png": "fb7f830c",
+  "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Hammer.png": "2fa5d55b",
   "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Helmet.png": "55d387df",
   "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Hoe.png": "1ecd7a27",
   "assets/Icons/RPG icons/Weapons and Armor/3. Iron/Leggings.png": "bc320dba",
@@ -244,6 +247,7 @@ const ASSET_HASHES = {
   "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Bow.png": "520cf214",
   "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Chestplate.png": "27ed3bbf",
   "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Fishing Rod.png": "d560d556",
+  "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Hammer.png": "951db1e8",
   "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Helmet.png": "5b143eb8",
   "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Hoe.png": "afee5ae7",
   "assets/Icons/RPG icons/Weapons and Armor/4. Gold/Leggings.png": "d809bde3",
@@ -255,6 +259,7 @@ const ASSET_HASHES = {
   "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Bow.png": "9d5b7b84",
   "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Chestplate.png": "3c50fe6d",
   "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Fishing Rod.png": "b7a7081a",
+  "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Hammer.png": "2b8eebf7",
   "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Helmet.png": "7ce7a094",
   "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Hoe.png": "5c1e881c",
   "assets/Icons/RPG icons/Weapons and Armor/5. Platinum/Leggings.png": "adc61ca0",
@@ -266,6 +271,7 @@ const ASSET_HASHES = {
   "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Bow.png": "d474b658",
   "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Chestplate.png": "3d9f08b3",
   "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Fishing Rod.png": "6abe315c",
+  "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Hammer.png": "5f89c2a5",
   "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Helmet.png": "8a98b8d4",
   "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Hoe.png": "fc5b936c",
   "assets/Icons/RPG icons/Weapons and Armor/6. Crimson/Leggings.png": "2641988b",
@@ -277,6 +283,7 @@ const ASSET_HASHES = {
   "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Bow.png": "85bc0c2f",
   "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Chestplate.png": "f6507229",
   "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Fishing Rod.png": "11533f8e",
+  "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Hammer.png": "88f354e4",
   "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Helmet.png": "4da8b2ef",
   "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Hoe.png": "5c5e9e7f",
   "assets/Icons/RPG icons/Weapons and Armor/7. Frost/Leggings.png": "87909d2f",

@@ -642,6 +642,7 @@ const sweepScene = (over) => Object.assign({
   bursts: [],
   _burstAtWorld(kind, wmx, wmy, opts) { this.bursts.push({ kind, wmx, wmy, opts }); return 1; },
   ...SW,
+  _repairEnergyCost: liftSceneMethod('_repairEnergyCost'),
   _offerRoadRepair: liftSceneMethod('_offerRoadRepair'),
 }, over || {}, {
   // Existing restoration tests exercise an already-started legacy save that
@@ -700,7 +701,7 @@ test('streets: No leaves repair disabled; Yes opens the story immediately and en
     const s = sweepScene({ save: { streetsEpoch: 0 } }), decisions = [];
     s.showConfirmModal = decision => decisions.push(decision);
     assert.truthy(s._offerRoadRepair());
-    assert.eq(decisions[0].body, 'Road is in disrepair. Fix it?');
+    assert.eq(decisions[0].body, 'Road is in disrepair. Fix it for 9⚡?');
     assert.eq(decisions[0].acceptLabel, 'Yes'); assert.eq(decisions[0].cancelLabel, 'No');
     decisions[0].onCancel?.();
     clock.at(10000); s._sweepStreets();
@@ -776,10 +777,9 @@ test('streets: a road tap mends exactly its 100 m section and banks it', () => {
   });
 });
 
-test('streets: legacy progress retains automatic repair with a hammer; blocked without one', () => {
+test('streets: earlier road progress is the opt-in, hammer or none', () => {
   for (const save of [{ trail: { greeted: true } }, { trail: { metres: 1 } }, { trail: { prizes: 1 } }, { streetsEpoch: 1 }]) {
-    assert.falsy(Trail.repairEnabled(save), 'hammer is required before road repairs activate');
-    assert.truthy(Trail.repairEnabled({ ...save, relics: { hammer: { tier: 1 } } }));
+    assert.truthy(Trail.repairEnabled(save));
   }
   assert.falsy(Trail.repairEnabled({ relics: { hammer: { tier: 1 } }, trail: { greeted: false, metres: 0, prizes: 0 }, streetsEpoch: 0 }));
 });
